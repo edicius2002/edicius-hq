@@ -128,9 +128,42 @@ class Document(HTMLParser):
         self.current.parts.append(data)
 
 
+def _tu_cambista_static_rates(container: Node) -> tuple[str, str]:
+    rates: dict[str, str] = {}
+    for row in container.children:
+        if not row.has("tc-quote-rate-static"):
+            continue
+        labels = [n.text.casefold() for n in row.children if n.has("tc-quote-rate-static-label")]
+        amounts = [
+            n.text
+            for value in row.children
+            if value.has("tc-quote-rate-value")
+            for n in value.children
+            if n.has("tc-quote-roll")
+        ]
+        if (
+            len(labels) != 1
+            or labels[0] not in {"compra", "venta"}
+            or labels[0] in rates
+            or len(amounts) != 1
+            or not re.fullmatch(r"[0-9]+\.[0-9]+", amounts[0])
+        ):
+            raise ProviderError("missing-quote")
+        rates[labels[0]] = amounts[0]
+    return rates["compra"], rates["venta"]
+
+
 def html_rates(source: str, text: str) -> tuple[str, str]:
     nodes = Document(text).root.walk()
     values: dict[str, str] = {}
+    if source == "tu-cambista":
+        containers = [
+            n for n in nodes if n.has("tc-quote-rates-static") and n.has("tc-quote-rates")
+        ]
+        if len(containers) > 1:
+            raise ProviderError("missing-quote")
+        if containers:
+            return _tu_cambista_static_rates(containers[0])
     if source == "cambio-seguro":
         buttons = [n for n in nodes if n.tag == "button"]
         labeled = [

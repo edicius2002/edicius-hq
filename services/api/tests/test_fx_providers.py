@@ -69,6 +69,39 @@ def test_current_public_quote_buttons(source, body, buy, sell):
     assert (row.buy, row.sell) == (buy, sell)
 
 
+def test_tu_cambista_static_quote_reads_displayed_amounts_by_label():
+    from app.services.fx.providers import fetch
+
+    body = (FIXTURES / "tu-cambista-static.html").read_bytes()
+    with httpx.Client(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, content=body))
+    ) as client:
+        row = fetch("tu-cambista", client, NOW)[0]
+    assert (row.buy, row.sell) == (Decimal("3.4375"), Decimal("3.4700"))
+
+
+@pytest.mark.parametrize(
+    "old,new",
+    [
+        ("tc-quote-roll", "missing-value"),
+        (">Venta<", ">Compra<"),
+        (">3.4375<", ">3.43 / 3.44<"),
+    ],
+)
+def test_tu_cambista_static_quote_rejects_missing_or_ambiguous_values(old, new):
+    from app.services.fx.providers import ProviderError, fetch
+
+    body = (FIXTURES / "tu-cambista-static.html").read_text().replace(old, new, 1)
+    with (
+        httpx.Client(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, text=body))
+        ) as client,
+        pytest.raises(ProviderError) as error,
+    ):
+        fetch("tu-cambista", client, NOW)
+    assert (error.value.code, error.value.stage) == ("missing-quote", "html")
+
+
 @pytest.mark.parametrize(
     "source,body",
     [

@@ -226,6 +226,8 @@ class _FakeMouse:
 
 
 class _FakeReply:
+    status = 200
+
     def __init__(self, url, payload):
         self.url = url
         self._payload = payload
@@ -243,6 +245,7 @@ class _FakePage:
         self.url = ""
         self.mouse = _FakeMouse()
         self.handlers = []
+        self.main_frame = object()
 
     def on(self, _event, handler):
         self.handlers.append(handler)
@@ -255,13 +258,46 @@ class _FakePage:
         self.visited.append(url)
         operation, payload = self.answers[url]
         for handler in list(self.handlers):
-            await handler(_FakeReply(f"https://x.com/i/api/graphql/abc/{operation}", payload))
+            result = handler(_FakeReply(f"https://x.com/i/api/graphql/abc/{operation}", payload))
+            if result is not None:
+                await result
 
 
 def test_is_timeline_url_knows_both_tabs_operations():
     assert is_timeline_url("https://x.com/i/api/graphql/a/UserRepliesTimeline")
     assert is_timeline_url("https://x.com/i/api/graphql/a/UserOriginalsTimeline")
     assert not is_timeline_url("https://x.com/i/api/graphql/a/UserByScreenName")
+
+
+def test_main_document_refusal_survives_the_navigation_error(tmp_path):
+    from types import SimpleNamespace
+
+    class BlockedPage(_FakePage):
+        async def goto(self, url, **kwargs):
+            reply = SimpleNamespace(
+                url=url,
+                status=403,
+                frame=self.main_frame,
+                request=SimpleNamespace(resource_type="document"),
+            )
+            for handler in list(self.handlers):
+                result = handler(reply)
+                if result is not None:
+                    await result
+            raise RuntimeError("Download is starting")
+
+    async def scenario():
+        page = BlockedPage({})
+        watcher = TweetWatcher(data_dir=tmp_path)
+        watcher._page = page
+        watcher._context = object()
+        watcher._cycle = watcher._capture_on_browser_loop
+        await watcher.run_once("sample")
+        assert watcher.current().state == "failed"
+        assert "403" in watcher.current().error
+        assert page.handlers == []
+
+    asyncio.run(scenario())
 
 
 def test_a_capture_reads_the_posts_tab_as_well_as_the_replies_tab(tmp_path):

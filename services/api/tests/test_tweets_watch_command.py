@@ -31,7 +31,7 @@ def test_worker_replays_before_opening_the_browser_and_closes_on_stop():
     watcher.stop = AsyncMock()
     observer = None
 
-    def set_observer(callback):
+    def set_observer(callback, *, on_failure):
         nonlocal observer
         observer = callback
 
@@ -117,3 +117,35 @@ def test_once_captures_replays_and_exits_without_starting_watch_loop():
     watcher.run_once.assert_awaited_once_with("thsottiaux")
     watcher.watch.assert_not_called()
     watcher.stop.assert_awaited_once_with()
+
+
+def test_failed_capture_is_visible_during_backoff_and_recovers_in_a_new_run(tmp_path):
+    from app.services.tweet_watcher import TweetWatcher
+
+    async def scenario():
+        stopped = asyncio.Event()
+        attempts = 0
+
+        async def cycle(_handle):
+            nonlocal attempts
+            attempts += 1
+            if attempts == 1:
+                raise TimeoutError()
+            return [{"id": "recovered-post"}]
+
+        watcher = TweetWatcher(data_dir=tmp_path, cycle=cycle)
+        first, second = uuid.uuid4(), uuid.uuid4()
+        cloud = Mock()
+        cloud.begin_run.side_effect = [first, second]
+        cloud.fail_run.side_effect = lambda *_: watcher._wake.set()
+        cloud.heartbeat_run.side_effect = lambda *_: stopped.set()
+        worker = load_script().run_worker(
+            "sample", cloud, watcher, Mock(replay=Mock(return_value=0)), stopped
+        )
+        assert await asyncio.wait_for(worker, timeout=2) == 0
+        cloud.fail_run.assert_called_once_with(first, "timeline-timeout")
+        assert watcher.recent_ids("sample") == {"recovered-post"}
+        cloud.heartbeat_run.assert_called_once_with(second, {"seen": 1, "written": 1, "failed": 0})
+        cloud.finish_run.assert_called_once_with(second, {"seen": 1, "written": 1, "failed": 0})
+
+    asyncio.run(scenario())

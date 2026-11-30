@@ -47,6 +47,7 @@ from app.adapters.fares.models import (
     FareOffer,
     FareQuery,
     PricePoint,
+    SearchRefused,
     SearchResult,
 )
 from app.adapters.wire import (
@@ -201,7 +202,7 @@ def extract_payload(html: str) -> Any:
         raise FareError("unreadable", "ds:1 block carried no data section") from exc
 
     if raw.rstrip().endswith("errorHasStatus: true"):
-        raise FareError("upstream-error", "Google Flights reported an error for this search")
+        raise SearchRefused("upstream-error", "Google Flights reported an error for this search")
 
     try:
         return json.loads(raw)

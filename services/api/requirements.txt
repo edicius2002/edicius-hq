@@ -2,7 +2,7 @@ fastapi==0.162.5
 # `UploadFile` for the portable watched-route import is parsed as multipart.
 python-multipart==0.0.33
 uvicorn[standard]==0.54.0
-httpx==0.28.1
+httpx==0.29.0
 mcp==2.3.0
 supabase==2.34.1
 psycopg[binary]==3.3.9

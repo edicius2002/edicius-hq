@@ -25,6 +25,10 @@ class FareError(Exception):
         self.route = route
 
 
+class SearchRefused(FareError):
+    """Google returned an explicit error in the search payload of a successful HTTP response."""
+
+
 @dataclass(frozen=True, slots=True)
 class FareQuery:
     """One route on one set of dates. `return_date` absent means one way."""

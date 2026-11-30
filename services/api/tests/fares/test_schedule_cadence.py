@@ -13,7 +13,7 @@ Out of `test_fares_schedule.py`. What gets written when a poll comes back is in
 """
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -30,6 +30,105 @@ from app.services.fare_schedule import (
     poll_minutes,
     within_horizon,
 )
+
+
+@pytest.mark.parametrize("retry_ok", [True, False])
+def test_horizon_retry_survives_restart_and_resolves_at_329_days(tmp_path, monkeypatch, retry_ok):
+    departure = datetime(2027, 10, 1, 21, tzinfo=UTC)
+    start = departure - timedelta(days=330)
+    watch = FareWatch("LIM", "SCL", "2027-10")
+    history = FareHistory(tmp_path)
+    history.record_check(
+        "LIM", "SCL", "2027-09-30", at=start.isoformat(), outcome="unchanged", offers=3
+    )
+    refusal = '<script class="ds:1">callback({data:[],errorHasStatus: true,});</script>'
+    html = (FIXTURES / "google_flights_lim_scl.html").read_text(encoding="utf-8")
+    requests = []
+    monkeypatch.setattr("app.services.fare_collector.month_dates", lambda _: ["2027-10-01"])
+
+    def poll(now, body):
+        monkeypatch.setattr("app.services.fare_collector._now", lambda: now.isoformat())
+
+        async def run():
+            def reply(request):
+                requests.append(request)
+                return httpx.Response(200, text=body)
+
+            async with transport(reply) as client:
+                return await collect_due(
+                    [watch],
+                    history=FareHistory(tmp_path),
+                    client=client,
+                    now=now,
+                    gap_seconds=0,
+                    budget=1,
+                )
+
+        return asyncio.run(run())
+
+    first = poll(start, refusal)
+    assert first.failed == first.collected == 0
+    assert first.results[0].error_code == "horizon-pending"
+    assert history.read("LIM", "SCL") == []
+    assert not poll(start + timedelta(hours=5, minutes=59), refusal).results
+    retry = poll(start + timedelta(hours=6), html if retry_ok else refusal)
+    assert len(requests) == 2
+    assert retry.results[0].ok == retry_ok
+    assert retry.failed == int(not retry_ok)
+    assert retry.results[0].error_code == (None if retry_ok else "upstream-error")
+    assert not poll(start + timedelta(hours=12), refusal).results
+
+
+@pytest.mark.parametrize(
+    "status,body,age,neighbor,error",
+    [
+        (503, "outage", 1, "LIM", "upstream-error"),
+        (200, "no payload", 1, "LIM", "unreadable"),
+        (
+            200,
+            '<script class="ds:1">f({data:[],errorHasStatus: true,});</script>',
+            25,
+            "LIM",
+            "upstream-error",
+        ),
+        (
+            200,
+            '<script class="ds:1">f({data:[],errorHasStatus: true,});</script>',
+            1,
+            "CUZ",
+            "upstream-error",
+        ),
+    ],
+)
+def test_horizon_only_defers_search_refusal_with_recent_same_route_evidence(
+    tmp_path, monkeypatch, status, body, age, neighbor, error
+):
+    now = datetime(2026, 11, 5, 21, tzinfo=UTC)
+    monkeypatch.setattr("app.services.fare_collector._now", lambda: now.isoformat())
+    history = FareHistory(tmp_path)
+    history.record_check(
+        neighbor,
+        "SCL",
+        "2027-09-30",
+        at=(now - timedelta(hours=age)).isoformat(),
+        outcome="changed",
+        offers=2,
+    )
+
+    async def run():
+        async with transport(lambda _: httpx.Response(status, text=body)) as client:
+            return await collect_due(
+                [FareWatch("LIM", "SCL", "2027-10")],
+                now=now,
+                history=history,
+                client=client,
+                gap_seconds=0,
+                budget=1,
+            )
+
+    report = asyncio.run(run())
+    assert (report.failed, report.results[0].error_code) == (1, error)
+
 
 # ------------------------------------------------------------------ cadence --
 

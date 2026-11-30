@@ -1,4 +1,4 @@
-"""Bounded replica attempts that only follow complete local Airfare passes."""
+"""Publish available Airfare data after the local pass has been recorded."""
 
 import logging
 from typing import Protocol
@@ -28,9 +28,12 @@ def sync_completed_pass(
     data: _AirfareSyncFacade,
     *reports: CollectionReport | CalendarReport,
     allow_partial: bool = False,
+    allow_provider_failures: bool = False,
 ) -> bool:
-    """Sync a pass with useful local data; scheduled passes still require a clean pass."""
-    if not _is_complete(reports, allow_partial=allow_partial):
+    """Scheduled runs can publish successful reads alongside provider failures."""
+    if not any(report.collected for report in reports):
+        return False
+    if not allow_partial and not _can_publish(reports, allow_provider_failures):
         return False
     try:
         sync = data.sync_incremental()
@@ -47,26 +50,22 @@ def sync_completed_pass(
     return False
 
 
-def _is_complete(
-    reports: tuple[CollectionReport | CalendarReport, ...], *, allow_partial: bool = False
+def _can_publish(
+    reports: tuple[CollectionReport | CalendarReport, ...], allow_provider_failures: bool
 ) -> bool:
-    """A manual pass may publish successful departures alongside reported misses."""
-    return (
-        bool(reports)
-        and any(report.collected > 0 for report in reports)
-        # A lock refusal is represented in `skipped`, so it remains a completed
-        # no-op companion. A provider failure is a failed result instead and
-        # makes the combined scheduled pass ineligible.
-        and (allow_partial or all(report.failed == 0 for report in reports))
-        # Budget and pass-window refusals mean a collector was deliberately
-        # truncated, so no combined report may claim the pass was complete.
-        and (
-            allow_partial
-            or not any(
-                reason in WANTED_AND_REFUSED for report in reports for _, reason in report.skipped
-            )
-        )
-    )
+    for report in reports:
+        if any(reason in WANTED_AND_REFUSED for _, reason in report.skipped):
+            return False
+        if report.failed and not allow_provider_failures:
+            return False
+        # A calendar can exhaust the budget inside a range request, and a board
+        # can run out of time or budget while confirming an empty response.
+        if any(
+            result.error_code in {"budget-exhausted", "confirmation-unavailable", "write-failed"}
+            for result in report.results
+        ):
+            return False
+    return True
 
 
 def _uploaded_counts(report: SyncReport) -> str:

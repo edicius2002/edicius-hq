@@ -681,8 +681,17 @@ def test_the_scheduled_command_is_given_the_window_it_has_to_fit_inside(tmp_path
     assert seen["deadline_seconds"] == SCHEDULER_INTERVAL_MINUTES * 60 - 180.0
 
 
-def test_the_scheduled_command_syncs_once_only_after_its_successful_local_pass(
-    tmp_path, monkeypatch
+@pytest.mark.parametrize(
+    "has_miss,skips,should_sync",
+    [
+        (False, [], True),
+        (True, [], True),
+        (True, ["over-budget"], False),
+        (True, ["pass-window-full"], False),
+    ],
+)
+def test_scheduled_command_publishes_available_boards_after_recording_the_pass(
+    tmp_path, monkeypatch, has_miss, skips, should_sync
 ):
     """The scheduler uses the same façade and never makes a second sync client."""
     script = load_collect_script()
@@ -691,23 +700,29 @@ def test_the_scheduled_command_syncs_once_only_after_its_successful_local_pass(
     (soon,) = coming_months(1)
 
     async def fake_collect_due(watches, **kwargs):
+        results = [
+            RouteResult(
+                "AQP",
+                "LIM",
+                f"{soon}-01",
+                None,
+                True,
+                changed=True,
+                offers=1,
+                cheapest=123.45,
+                currency="USD",
+            )
+        ]
+        if has_miss:
+            results.append(
+                RouteResult("AQP", "LIM", f"{soon}-02", None, False, error_code="unreadable")
+            )
         return CollectionReport(
             started_at=NOW.isoformat(),
             finished_at=NOW.isoformat(),
             source="google-flights",
-            results=[
-                RouteResult(
-                    "AQP",
-                    "LIM",
-                    f"{soon}-01",
-                    None,
-                    True,
-                    changed=False,
-                    offers=1,
-                    cheapest=123.45,
-                    currency="USD",
-                )
-            ],
+            results=results,
+            skipped=[("AQP-LIM", reason) for reason in skips],
         )
 
     class Facade:
@@ -732,8 +747,9 @@ def test_the_scheduled_command_syncs_once_only_after_its_successful_local_pass(
     args = argparse.Namespace(dry_run=False, all=False, gap=0, no_calendar=True)
     recorder = PassRecorder(source="cron", kind="board", gap=0, ledger=ledger, now=NOW)
 
-    assert script._pass(args, recorder) == 0
-    assert calls == [True]
+    assert script._pass(args, recorder) == int(has_miss)
+    assert recorder.tally.failed == int(has_miss)
+    assert calls == ([True] if should_sync else [])
 
 
 def test_a_scheduled_dry_run_never_invokes_the_sync_facade(monkeypatch):
@@ -920,8 +936,8 @@ def test_a_board_success_and_calendar_lock_refusal_share_one_scheduled_sync(tmp_
     assert calls == [True]
 
 
-def test_a_board_success_and_calendar_provider_failure_do_not_sync(tmp_path, monkeypatch):
-    """A real calendar result failure keeps the combined pass out of the replica."""
+@pytest.mark.parametrize("error,sync", [("provider-refused", True), ("budget-exhausted", False)])
+def test_a_calendar_miss_is_reported_alongside_valid_boards(tmp_path, monkeypatch, error, sync):
     script = load_collect_script()
     calls: list[bool] = []
     ledger = PassLedger(tmp_path / "passes")
@@ -945,7 +961,7 @@ def test_a_board_success_and_calendar_provider_failure_do_not_sync(tmp_path, mon
                     "AQP",
                     "LIM",
                     False,
-                    error_code="provider-refused",
+                    error_code=error,
                     error_message="test fake only",
                 )
             ],
@@ -969,5 +985,5 @@ def test_a_board_success_and_calendar_provider_failure_do_not_sync(tmp_path, mon
     args = argparse.Namespace(dry_run=False, all=False, gap=0, no_calendar=False)
     recorder = PassRecorder(source="cron", kind="board+calendar", gap=0, ledger=ledger, now=NOW)
 
-    assert script._pass(args, recorder) == 0
-    assert calls == []
+    assert script._pass(args, recorder) == 1
+    assert calls == ([True] if sync else [])

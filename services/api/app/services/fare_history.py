@@ -473,7 +473,7 @@ class FareHistory:
         offers: int = 0,
         cheapest: float | None = None,
         error_code: str | None = None,
-    ) -> None:
+    ) -> bool:
         """
         One line saying we looked, whatever came of it.
 
@@ -503,19 +503,18 @@ class FareHistory:
             logger.warning(
                 "fare history could not record a check for %s-%s: %s", origin, destination, error
             )
+            return False
+        return True
 
     def last_checked(self) -> dict[tuple[str, str, str], str]:
-        """
-        When each watched departure was last looked at, from the heartbeats.
+        return {key: at for key, (at, _) in self.last_check_outcomes().items()}
 
-        The scheduler wants this and nothing else, so it reads the small files
-        rather than the archive — at a half-hourly cadence that is the
-        difference between scanning a day and scanning a year.
-        """
+    def last_check_outcomes(self) -> dict[tuple[str, str, str], tuple[str, str]]:
+        """Latest heartbeat timestamp and outcome per departure, including older archives."""
         directory = self.checks_directory
         if not directory.exists():
             return {}
-        seen: dict[tuple[str, str, str], str] = {}
+        seen: dict[tuple[str, str, str], tuple[str, str]] = {}
         for path in sorted(directory.glob("*.jsonl")):
             origin, _, destination = path.stem.partition("-")
             if not origin or not destination:
@@ -533,8 +532,8 @@ class FareHistory:
                     at = str(row["at"])
                 except (ValueError, KeyError, TypeError):
                     continue
-                if at > seen.get(key, ""):
-                    seen[key] = at
+                if key not in seen or at >= seen[key][0]:
+                    seen[key] = at, str(row.get("outcome", ""))
         return seen
 
     def checks(

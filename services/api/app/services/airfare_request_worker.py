@@ -314,7 +314,7 @@ class AirfareRequestWorker:
         # has: failing the whole request over a few unreadable days used to skip
         # the sync and throw the rest of the month away. What was missed travels
         # in the result's `failed` and `skipped` counts instead.
-        if len(report.results) - report.failed == 0:
+        if report.collected == 0:
             self._run_stats.failed += 1
             await self._fail(request.id, "collection-failed")
             recorder.finish(exit_code=1, collection_ms=collection_ms)

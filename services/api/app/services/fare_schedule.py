@@ -34,6 +34,8 @@ from app.config import (
 #: `YYYY-MM`, and nothing that only starts like one. `2027-3` would format
 #: back into `2027-3-01`, which is a departure no provider will parse.
 MONTH_PATTERN = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+HORIZON_PENDING = "horizon-pending"
+HORIZON_RETRY_MINUTES = 6 * 60
 
 
 def clamp_minutes(minutes: int) -> int:
@@ -143,6 +145,7 @@ def due_now(
     cadence: tuple[tuple[int, int], ...] = DEFAULT_CADENCE_MINUTES,
     budget: int | None = None,
     force: bool = False,
+    horizon_pending: frozenset[tuple[str, str, str]] = frozenset(),
 ) -> list[Due]:
     """
     Which departures to look at on this pass: the nearest first.
@@ -240,8 +243,9 @@ def due_now(
             )
             continue
 
-        every = poll_minutes(days_out, cadence)
-        seen = last_checked.get((origin, destination, flight_date))
+        key = (origin, destination, flight_date)
+        every = HORIZON_RETRY_MINUTES if key in horizon_pending else poll_minutes(days_out, cadence)
+        seen = last_checked.get(key)
         previous = _parse_stamp(seen)
         if previous is None:
             reason, ready = "never-collected", True

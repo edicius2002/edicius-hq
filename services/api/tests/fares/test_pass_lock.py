@@ -356,7 +356,9 @@ def test_a_pass_gives_the_lock_back_even_when_it_falls_over(tmp_path):
     session's own cleanup because at that point there is no session yet.
     """
     broken = FareHistory(tmp_path / "fares")
-    broken.last_checked = lambda: (_ for _ in ()).throw(RuntimeError("the archive fell over"))
+    broken.last_check_outcomes = lambda: (_ for _ in ()).throw(
+        RuntimeError("the archive fell over")
+    )
 
     async def run():
         async with transport(refuses) as client:
@@ -371,7 +373,7 @@ def test_a_pass_gives_the_lock_back_even_when_it_falls_over(tmp_path):
                 lock=a_lock(tmp_path),
             )
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(RuntimeError, match="the archive fell over"):
         asyncio.run(run())
     assert a_lock(tmp_path).acquire() is True
 

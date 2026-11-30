@@ -138,11 +138,15 @@ export async function fetchAirports(
 
 export async function searchAirports(
   query: string,
-  options: { limit?: number } = {},
+  options: { limit?: number; signal?: AbortSignal } = {},
 ): Promise<{ query: string; matches: AirportMatch[] }> {
-  const { data, error } = await supabase.rpc('search_owner_airports', {
+  const request = supabase.rpc('search_owner_airports', {
     p_query: query,
     p_limit: options.limit ?? 10,
   });
+  const { data, error } = options.signal
+    ? await request.abortSignal(options.signal)
+    : await request;
+  options.signal?.throwIfAborted();
   return rpcResult<{ query: string; matches: AirportMatch[] }>(data, error);
 }

@@ -1,8 +1,9 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { sharedQueryWrapper } from '@/test/queryWrapper';
 import { AirportField } from '@/features/airfare/ui/AirportField';
 
 /**
@@ -33,8 +34,10 @@ function stubSearch(matches = MATCHES) {
 function renderField(value = '', onChange = vi.fn()) {
   const view = render(
     <AirportField id="test-origin" label="Origin" value="" onChange={onChange} />,
+    { wrapper: sharedQueryWrapper() },
   );
   if (value) {
+    fireEvent.focus(screen.getByRole('combobox'));
     view.rerender(
       <AirportField id="test-origin" label="Origin" value={value} onChange={onChange} />,
     );
@@ -57,14 +60,14 @@ describe('AirportField', () => {
     // ignored when it finally does mean something.
     const fetchMock = stubSearch();
     renderField('M');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it('offers what the server found, with the place and not just the code', async () => {
     stubSearch();
     renderField('MAD');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
 
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
     expect(screen.getByText('Madrid, Spain')).toBeInTheDocument();
@@ -75,7 +78,7 @@ describe('AirportField', () => {
     const fetchMock = stubSearch();
     const { rerender } = renderField('MA');
     rerender(<AirportField id="test-origin" label="Origin" value="MAD" onChange={vi.fn()} />);
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -84,10 +87,28 @@ describe('AirportField', () => {
     // The origin field arrives pre-filled with the default airport. Searching
     // for it on mount opened a list over the map before anyone had typed.
     const fetchMock = stubSearch();
-    render(<AirportField id="test-origin" label="Origin" value="LIM" onChange={vi.fn()} />);
-    await vi.advanceTimersByTimeAsync(400);
+    render(<AirportField id="test-origin" label="Origin" value="LIM" onChange={vi.fn()} />, {
+      wrapper: sharedQueryWrapper(),
+    });
+    await act(() => vi.advanceTimersByTimeAsync(400));
 
     expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+  });
+
+  it('hides previous matches immediately and reuses a cached city search on refocus', async () => {
+    const fetchMock = stubSearch();
+    const { rerender } = renderField('Madrid');
+    const input = screen.getByRole('combobox');
+    expect(input).not.toHaveAttribute('maxlength');
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
+    fireEvent.blur(input);
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.focus(input);
+    expect(screen.getByRole('listbox')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    rerender(<AirportField id="test-origin" label="Origin" value="Lima" onChange={vi.fn()} />);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 
@@ -95,20 +116,41 @@ describe('AirportField', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     stubSearch();
     const { onChange } = renderField('MAD');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
 
     await user.click(screen.getByRole('combobox'));
     await user.keyboard('{ArrowDown}{Enter}');
 
-    expect(onChange).toHaveBeenCalledWith('MDE');
+    expect(onChange).toHaveBeenCalledWith('MDE', true);
+  });
+
+  it('keeps a delayed response closed after Escape and reopens it with ArrowDown', async () => {
+    let finish!: (response: Response) => void;
+    const request = vi.fn(
+      () =>
+        new Promise<Response>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    vi.stubGlobal('fetch', request);
+    renderField('mad');
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await waitFor(() => expect(request).toHaveBeenCalledOnce());
+    const input = screen.getByRole('combobox');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    await act(async () => finish(Response.json({ query: 'MAD', matches: MATCHES })));
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    fireEvent.keyDown(input, { key: 'ArrowDown' });
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
+    expect(request).toHaveBeenCalledOnce();
   });
 
   it('follows the highlight for a screen reader', async () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     stubSearch();
     renderField('MAD');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
 
     const box = screen.getByRole('combobox');
@@ -123,7 +165,7 @@ describe('AirportField', () => {
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     stubSearch();
     const { onChange } = renderField('MAD');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
 
     await user.click(screen.getByRole('combobox'));
@@ -134,23 +176,23 @@ describe('AirportField', () => {
   });
 
   it('keeps working when the lookup fails', async () => {
-    // The table is a convenience; the collector is the authority. A code the
-    // server could not look up still has to be typeable.
+    // A failed lookup preserves the draft.
     vi.stubGlobal(
       'fetch',
       vi.fn(() => Promise.reject(new Error('offline'))),
     );
     renderField('MAD');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveValue('MAD');
   });
 
-  it('says nothing when the server found nothing', async () => {
+  it('reports an empty search without offering an option', async () => {
     stubSearch([]);
     renderField('ZZZ');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(await screen.findByText('No matching airports.')).toBeInTheDocument();
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
@@ -179,7 +221,7 @@ describe('AirportField on a touch keyboard', () => {
         />
       );
     }
-    render(<Controlled />);
+    render(<Controlled />, { wrapper: sharedQueryWrapper() });
     const input = screen.getByRole('combobox', { name: 'Origin' });
 
     // Rewriting a controlled value mid-composition makes Android repeat or drop
@@ -195,7 +237,7 @@ describe('AirportField on a touch keyboard', () => {
   it('searches as the letters are typed, whatever their case', async () => {
     const fetchMock = stubSearch();
     renderField('ma');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
 
     expect(fetchMock).toHaveBeenCalled();
     await waitFor(() => expect(screen.getByRole('listbox')).toBeInTheDocument());
@@ -204,7 +246,7 @@ describe('AirportField on a touch keyboard', () => {
   it('takes a suggestion with a tap, without the field losing focus first', async () => {
     stubSearch();
     const { onChange } = renderField('MAD');
-    await vi.advanceTimersByTimeAsync(400);
+    await act(() => vi.advanceTimersByTimeAsync(400));
     const option = await screen.findByRole('option', { name: /Madrid, Spain/ });
 
     // Keeping focus is what stops the blur closing the list before the tap lands.
@@ -212,7 +254,7 @@ describe('AirportField on a touch keyboard', () => {
     expect(notPrevented).toBe(false);
     fireEvent.click(option);
 
-    expect(onChange).toHaveBeenLastCalledWith('MAD');
+    expect(onChange).toHaveBeenLastCalledWith('MAD', true);
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
   });
 });

@@ -1,4 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { airportLookup } from '../data/airportLookup';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import {
   collectableYears,
@@ -96,6 +98,30 @@ export function RouteEditor({
   const [year, setYear] = useState(() => (editing?.months[0] ?? nextMonth(today)).slice(0, 4));
   const [error, setError] = useState<string | null>(null);
 
+  const client = useQueryClient();
+  const selected = useRef({ origin: '', destination: '' });
+  const generation = useRef(0);
+  const [checking, setChecking] = useState(false);
+  useEffect(
+    () => () => {
+      generation.current++;
+    },
+    [],
+  );
+
+  function draftChanged() {
+    generation.current++;
+    setChecking(false);
+    setError(null);
+  }
+
+  function changeAirport(field: 'origin' | 'destination', code: string, picked = false) {
+    draftChanged();
+    selected.current[field] = picked ? code : '';
+    if (field === 'origin') setOrigin(code);
+    else setDestination(code);
+  }
+
   const thisMonth = monthOf(today);
   const years = collectableYears(today);
   const visibleYear = years.includes(Number(year)) ? year : String(years[0] ?? today.slice(0, 4));
@@ -122,12 +148,12 @@ export function RouteEditor({
         ? held.filter((candidate) => candidate !== month)
         : [...held, month].sort(),
     );
-    setError(null);
+    draftChanged();
   }
 
-  function submit(event: FormEvent) {
+  async function submit(event: FormEvent) {
     event.preventDefault();
-    if (editing && !changed) return;
+    if (checking || (editing && !changed)) return;
 
     if (!isAirportCode(origin) || !isAirportCode(destination)) {
       setError('Origin and destination must be three-letter IATA codes.');
@@ -193,6 +219,33 @@ export function RouteEditor({
       return;
     }
 
+    const attempt = ++generation.current;
+    setChecking(true);
+    setError(null);
+    try {
+      const fields = ['origin', 'destination'] as const;
+      const valid = await Promise.all(
+        fields.map(async (field) => {
+          const code = pair[field];
+          if (selected.current[field] === code) return true;
+          const { matches } = await client.fetchQuery(airportLookup(code));
+          return matches.some((match) => match.code === code);
+        }),
+      );
+      if (generation.current !== attempt) return;
+      const missing = fields.find((_, i) => !valid[i]);
+      if (missing) {
+        setError(`The ${missing} is not in the airport catalog. Choose an airport from the list.`);
+        return;
+      }
+    } catch {
+      if (generation.current === attempt)
+        setError('Could not verify the airports. Please try again.');
+      return;
+    } finally {
+      if (generation.current === attempt) setChecking(false);
+    }
+
     const next: FareRoute = {
       ...pair,
       months: [...months].sort(),
@@ -208,6 +261,7 @@ export function RouteEditor({
     }
 
     onAdd(next);
+    selected.current.destination = '';
     setDestination('');
     // A new route starts with no month selected, including after an add.
     setMonths([]);
@@ -218,7 +272,7 @@ export function RouteEditor({
   return (
     <form
       className={styles.form}
-      onSubmit={submit}
+      onSubmit={(event) => void submit(event)}
       aria-label={editing ? `Edit the watch on ${routeLabel(editing)}` : 'Add a route to watch'}
     >
       {/*
@@ -233,7 +287,7 @@ export function RouteEditor({
           id="airfare-origin"
           label="Origin"
           value={origin}
-          onChange={setOrigin}
+          onChange={(code, picked) => changeAirport('origin', code, picked)}
           align="left"
           layout="inline"
         />
@@ -241,7 +295,7 @@ export function RouteEditor({
           id="airfare-destination"
           label="Destination"
           value={destination}
-          onChange={setDestination}
+          onChange={(code, picked) => changeAirport('destination', code, picked)}
           align="right"
           layout="inline"
         />
@@ -254,11 +308,18 @@ export function RouteEditor({
         <Button
           type={editing && !changed ? 'button' : 'submit'}
           variant={editing && !changed ? 'secondary' : 'primary'}
+          disabled={checking}
           size="small"
           className={styles.submit}
           onClick={editing && !changed ? onCancel : undefined}
         >
-          {editing ? (changed ? 'Save changes' : 'Cancel') : 'Add route'}
+          {checking
+            ? 'Checking airports...'
+            : editing
+              ? changed
+                ? 'Save changes'
+                : 'Cancel'
+              : 'Add route'}
         </Button>
       </div>
 

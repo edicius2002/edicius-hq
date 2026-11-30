@@ -63,7 +63,8 @@
   text-transform: none;
 }
 
-.list {
+.list,
+.lookupStatus {
   position: absolute;
   z-index: 20;
   top: calc(100% + 2px);
@@ -99,6 +100,11 @@
   border-radius: var(--radius);
   background: var(--color-surface);
   box-shadow: 0 12px 28px var(--color-shadow);
+}
+
+.lookupStatus {
+  min-width: 0;
+  font-size: 0.82rem;
 }
 
 .option {

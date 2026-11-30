@@ -132,7 +132,12 @@ from app.services.fare_collector import (  # noqa: E402
 )
 from app.services.fare_history import HISTORY  # noqa: E402
 from app.services.fare_passes import PassRecorder  # noqa: E402
-from app.services.fare_schedule import days_until, month_dates, poll_minutes  # noqa: E402
+from app.services.fare_schedule import (  # noqa: E402
+    HORIZON_PENDING,
+    days_until,
+    month_dates,
+    poll_minutes,
+)
 from app.services.process_lock import (  # noqa: E402
     ProcessLockUnavailable,
     exclusive_process_lock,
@@ -641,6 +646,8 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
                 f"  {mark} {result.route} {result.flight_date}  "
                 f"{result.offers} offers, {price}{seeded}"
             )
+        elif result.error_code == HORIZON_PENDING:
+            print(f"  PENDING {result.route} {result.flight_date}  retry in six hours")
         else:
             print(
                 f"  FAIL    {result.route} {result.flight_date}  "
@@ -658,15 +665,14 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
     # assumed — so the code was being reported to nothing at all. The line in
     # `fares/passes/` is where it now lands, beside the duration and the gap and
     # everything the pass skipped.
-    code = 1 if report.failed else 0
+    code = int(recorder.tally.failed > 0)
     recorder.finish(exit_code=code)
-    if code == 0 and airfare_sync_enabled():
-        # The ledger has its successful local terminal state before the
-        # façade-locked replica attempt. A failed remote report changes neither.
+    if airfare_sync_enabled():
         sync_completed_pass(
             AIRFARE_DATA,
             report,
             *((calendar,) if calendar is not None else ()),
+            allow_provider_failures=True,
         )
     return code
 

@@ -68,6 +68,7 @@ from app.adapters.fares.models import (
     FareError,
     FareQuery,
     FareSnapshot,
+    SearchRefused,
 )
 from app.adapters.fares.registry import (
     CALENDAR_RANGE_DAYS,
@@ -91,7 +92,7 @@ from app.services.fare_budget import (
 )
 from app.services.fare_calendar import CALENDAR, CalendarCurve, FareCalendar
 from app.services.fare_history import HISTORY, FareHistory
-from app.services.fare_schedule import due_now, month_dates
+from app.services.fare_schedule import HORIZON_PENDING, due_now, month_dates
 
 logger = logging.getLogger(__name__)
 
@@ -319,7 +320,9 @@ class CollectionReport:
 
     @property
     def failed(self) -> int:
-        return sum(1 for result in self.results if not result.ok)
+        return sum(
+            1 for result in self.results if not result.ok and result.error_code != HORIZON_PENDING
+        )
 
     @property
     def no_offers(self) -> int:
@@ -783,10 +786,14 @@ async def collect_due(
             pass_id=pass_id,
         )
 
+        latest = store.last_check_outcomes()
         plan = due_now(
             list(by_key),
-            store.last_checked(),
+            {key: at for key, (at, _) in latest.items()},
             moment,
+            horizon_pending=frozenset(
+                key for key, (_, status) in latest.items() if status == HORIZON_PENDING
+            ),
             cadence=cadence,
             budget=allowance.remaining(),
             force=force,
@@ -1446,6 +1453,26 @@ async def _collect_calendar(
     )
 
 
+def _nearby_board_available(store: FareHistory, query: FareQuery, checked_at: str) -> bool:
+    now = datetime.fromisoformat(checked_at)
+    edge = now.date() + timedelta(days=MAX_DEPARTURE_HORIZON_DAYS)
+    if query.return_date or query.flight_date != edge.isoformat():
+        return False
+    previous_day = (edge - timedelta(days=1)).isoformat()
+    for row in reversed(store.checks(query.origin, query.destination, previous_day)):
+        if row.get("outcome") not in {"changed", "rebaselined", "unchanged"} or not row.get(
+            "offers"
+        ):
+            continue
+        try:
+            age = now - datetime.fromisoformat(str(row.get("at")))
+        except (TypeError, ValueError):
+            continue
+        if timedelta(0) <= age <= timedelta(days=1):
+            return True
+    return False
+
+
 async def _collect_one(
     client: httpx.AsyncClient,
     query: FareQuery,
@@ -1503,6 +1530,22 @@ async def _collect_one(
     except FareError as error:
         if error.code == "no-offers":
             return outcome(ok=False, error_code=error.code, error_message=error.message), None
+        if isinstance(error, SearchRefused) and _nearby_board_available(store, query, looked_at):
+            saved = store.record_check(
+                query.origin,
+                query.destination,
+                query.flight_date,
+                at=looked_at,
+                outcome=HORIZON_PENDING,
+                error_code=error.code,
+            )
+            if not saved:
+                return outcome(
+                    ok=False,
+                    error_code="write-failed",
+                    error_message="Could not save horizon retry",
+                ), None
+            return outcome(ok=False, error_code=HORIZON_PENDING, error_message=error.message), None
         logger.warning("fare collection refused %s: %s", query.route, error.message)
         store.record_check(
             query.origin,

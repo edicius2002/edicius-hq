@@ -138,6 +138,13 @@ def test_a_range_google_refuses_is_upstream_saying_no_and_not_drift():
     assert "further ahead than it will price" in caught.value.message
 
 
+def test_calendar_status_13_is_distinct_from_a_refused_date_range():
+    frame = [["wrb.fr", None, None, None, None, [13]]]
+    with pytest.raises(FareError) as caught:
+        google_flights._graph_data(google_flights._rpc_frames(")]}'\n" + json.dumps(frame)))
+    assert caught.value.code == "calendar-status-13"
+
+
 def test_zero_dates_where_a_whole_range_was_expected_is_drift_not_an_answer():
     """
     Decision 12.4, and the endpoint that needs it most.

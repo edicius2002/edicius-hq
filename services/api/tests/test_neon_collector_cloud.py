@@ -13,6 +13,43 @@ from app.services.collector_cloud import CollectorCloudUnavailable, new_collecto
 from app.services.neon_collector_cloud import NeonAirfareRequestCloud, NeonCollectorCloud
 
 
+def test_airfare_failure_writes_counts_and_route_details_in_one_terminal_update(monkeypatch):
+    cloud = NeonCollectorCloud("postgresql://fixture.neon.tech/test", UUID(int=1))
+    execute = MagicMock()
+    monkeypatch.setattr(cloud, "_execute", execute)
+    details = {"checks": [{"kind": "calendar", "route": "ZCO-SCL", "code": "calendar-status-13"}]}
+    cloud.fail_run(
+        UUID(int=2),
+        "pass-failed",
+        records={"seen": 44, "written": 25, "failed": 1},
+        failure_details=details,
+    )
+    execute.assert_called_once()
+    sql, values = execute.call_args.args
+    statement = sql.as_string()
+    assert all(
+        f'"{col}"=%s' in statement
+        for col in (
+            "status",
+            "records_seen",
+            "records_written",
+            "records_failed",
+            "failure_details",
+        )
+    )
+    assert "status='running'" in statement
+    assert values == (
+        "failed",
+        "pass-failed",
+        44,
+        25,
+        1,
+        details,
+        str(UUID(int=2)),
+        str(UUID(int=1)),
+    )
+
+
 def test_manual_queue_reuses_connection_and_recovers_without_replaying_a_write(monkeypatch):
     sessions = [MagicMock(closed=False), MagicMock(closed=False)]
     connect = MagicMock(side_effect=sessions)

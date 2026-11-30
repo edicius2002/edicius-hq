@@ -309,6 +309,7 @@ export type Database = {
           collector: string;
           completed_at: string | null;
           error_code: string | null;
+          failure_details: Json | null;
           heartbeat_at: string;
           owner_id: string;
           records_failed: number;
@@ -322,6 +323,7 @@ export type Database = {
           collector: string;
           completed_at?: string | null;
           error_code?: string | null;
+          failure_details?: Json | null;
           heartbeat_at?: string;
           owner_id: string;
           records_failed?: number;
@@ -335,6 +337,7 @@ export type Database = {
           collector?: string;
           completed_at?: string | null;
           error_code?: string | null;
+          failure_details?: Json | null;
           heartbeat_at?: string;
           owner_id?: string;
           records_failed?: number;

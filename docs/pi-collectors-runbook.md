@@ -314,6 +314,25 @@ match, the profile is private, and unit verification/one-shots are healthy.
 6. Check Supabase Realtime errors and Disk IO after rollout. Roll back the Pi
    release if private-channel joins fail or snapshot freshness exceeds 90 seconds.
 
+## Scheduled Airfare failures
+
+Apply [the collector run migration](../neon/migrations/20261130_airfare_run_failures.sql)
+to Neon before activating this Pi release. Existing runs keep their original
+counters and have null failure details.
+
+For a failed scheduled run, read `records_seen`, `records_written`,
+`records_failed` and `failure_details` together. The checks list gives the route,
+query kind, error code and, for boards, departure date. A calendar refusal
+with provider status 13 is recorded as `calendar-status-13`. A board response
+without its expected data block is recorded as `missing-board-data`. The Pi
+journal also reports the HTTP status, media type and byte count for that response.
+To verify recovery, match the route and query kind, and the board date when
+present, against a later collection. A successful pass can cover other routes.
+
+The daily retention job waits up to five minutes for the shared Airfare lock.
+If it still exits with status 75, check the active collector or sync job before
+rerunning retention.
+
 ## Manual Airfare request worker activation gate
 
 This branch only prepares the gate. It does not execute these commands against

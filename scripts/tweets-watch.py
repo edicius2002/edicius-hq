@@ -47,13 +47,28 @@ async def run_worker(
     try:
         records = {"seen": replayed, "written": replayed, "failed": 0}
 
+        def report_failure(code: str) -> None:
+            nonlocal run_id
+            LOGGER.warning("X collection failed (%s)", code)
+            if run_id is None:
+                return
+            try:
+                cloud.fail_run(run_id, code)
+            except Exception:  # noqa: BLE001 - cloud health must not interrupt local retries
+                LOGGER.error("X worker could not mark its run failed")
+                return
+            run_id = None
+            records.update(seen=0, written=0, failed=0)
+
         def heartbeat(refresh) -> None:
+            nonlocal run_id
+            if run_id is None:
+                run_id = cloud.begin_run("x-posts")
             records["seen"] += refresh.new
             records["written"] += refresh.new
-            if run_id is not None:
-                cloud.heartbeat_run(run_id, records)
+            cloud.heartbeat_run(run_id, records)
 
-        watcher.set_run_observer(heartbeat)
+        watcher.set_run_observer(heartbeat, on_failure=report_failure)
         if once:
             await watcher.run_once(handle)
         else:

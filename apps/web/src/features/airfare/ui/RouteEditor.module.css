@@ -205,21 +205,6 @@
   color: var(--color-muted);
 }
 
-/* The schedule-risk warning for the picked months, inside the shared status region. */
-.cost,
-.costLoud {
-  margin: 0;
-  font-size: 0.7rem;
-}
-
-.cost {
-  color: var(--color-muted);
-}
-
-.costLoud {
-  color: var(--color-expense);
-}
-
 /*
  * The warnings that are not refusals.
  *

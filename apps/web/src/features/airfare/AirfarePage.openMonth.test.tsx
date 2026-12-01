@@ -142,7 +142,7 @@ describe('pressing a month on another watched route', () => {
     render(<AirfarePage />);
     act(() => state.list!.onOpenMonth(routeId(LIM_MAD), '2027-06'));
 
-    fireEvent.click(screen.getByRole('heading', { name: 'Flight details' }));
+    fireEvent.click(screen.getByRole('region', { name: 'Flight details' }));
 
     expect(state.list?.selectedId).toBe(routeId(LIM_MAD));
     expect(state.projections.at(-1)).toEqual({ route: routeId(LIM_MAD), month: '2027-06' });

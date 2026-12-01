@@ -537,20 +537,14 @@ export function AnalysisPanel({
 
   return (
     <>
-      <div className={styles.head}>
-        <h2 className={styles.title}>
-          {/*
-            The visible chart, not the watch that contains it. Price history is
-            always the reading month, while departure costs reports its visible
-            frame month here; the largest label must never name March over an
-            April frame. One singular month says what is actually on screen.
-          */}
-          {route && titleMonth
-            ? `${routeLabel(route)} · ${formatFlightMonth(titleMonth)}`
-            : 'Price analysis'}
-        </h2>
-        {narrow && (
-          <div className={styles.switches}>
+      <h2 className={styles.srOnly}>
+        {route && titleMonth
+          ? `${routeLabel(route)} · ${formatFlightMonth(titleMonth)}`
+          : 'Price analysis'}
+      </h2>
+      {narrow ? (
+        <>
+          <div className={styles.head}>
             <div className={styles.switch} role="group" aria-label="Chart">
               <button
                 type="button"
@@ -569,27 +563,24 @@ export function AnalysisPanel({
                 {FLIGHTS_NAME}
               </button>
             </div>
+            {view === 'days' && (
+              <div className={`${styles.chartMeta} ${styles.chartMetaEnter}`}>
+                <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
+                <div ref={setChartMeta} className={styles.chartReading}>
+                  {departurePending ? <PendingFrameControls /> : null}
+                </div>
+              </div>
+            )}
+            {view === 'moves' && priceMonthSteps && (
+              <div className={styles.movesNavigation}>{priceMonthSteps}</div>
+            )}
           </div>
-        )}
-        {narrow && view === 'days' && (
-          <div className={`${styles.chartMeta} ${styles.chartMetaEnter}`}>
-            <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-            <div ref={setChartMeta} className={styles.chartReading}>
-              {departurePending ? <PendingFrameControls /> : null}
-            </div>
+          <div className={`${styles.body} ${view === 'moves' ? styles.movesBody : ''}`}>
+            {view === 'moves' ? priceChart : departureChart}
+            {view === 'days' ? expiredNotice : null}
+            {historyNotice}
           </div>
-        )}
-        {narrow && view === 'moves' && priceMonthSteps && (
-          <div className={styles.movesNavigation}>{priceMonthSteps}</div>
-        )}
-      </div>
-
-      {narrow ? (
-        <div className={`${styles.body} ${view === 'moves' ? styles.movesBody : ''}`}>
-          {view === 'moves' ? priceChart : departureChart}
-          {view === 'days' ? expiredNotice : null}
-          {historyNotice}
-        </div>
+        </>
       ) : (
         <div className={styles.columns}>
           <section className={styles.column} aria-labelledby="price-chart-title">

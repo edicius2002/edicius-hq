@@ -652,8 +652,7 @@ export function AirfarePage() {
           />
         </Panel>
 
-        <Panel className={`${styles.tall} ${styles.panel}`}>
-          <h2 className={styles.panelTitle}>Flight details</h2>
+        <Panel className={`${styles.tall} ${styles.panel}`} aria-label="Flight details">
           <RouteDetail
             route={selected}
             month={reading}

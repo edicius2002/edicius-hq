@@ -35,7 +35,7 @@
    * media rule further down takes over with its own shares.
    */
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.6fr) minmax(12.5rem, 0.65fr);
-  gap: var(--space-5);
+  gap: var(--space-2);
   /*
    * The map's 488px stage established this row's 520px height. Keep that
    * measured size explicit so loading content and later fetches cannot grow
@@ -93,12 +93,6 @@
   }
 }
 
-@media (min-width: 641px) and (max-width: 760px) {
-  .top > .panel .panelTitle {
-    font-size: 0.72rem;
-  }
-}
-
 /* The analysis panel's own head and switches moved to `AnalysisPanel.module.css`
    with the component, 12.170. */
 
@@ -128,13 +122,6 @@
   .top > .routesPanel {
     padding-inline: var(--space-3);
   }
-}
-
-.panelTitle {
-  margin: 0 0 var(--space-3);
-  font-size: 0.95rem;
-  color: var(--color-muted);
-  font-weight: 500;
 }
 
 .stats {
@@ -289,9 +276,6 @@
     margin-left: calc(max(4px, env(safe-area-inset-left, 0px)) - var(--space-3));
     margin-right: calc(max(4px, env(safe-area-inset-right, 0px)) - var(--space-3));
   }
-  .top {
-    gap: 12px;
-  }
   .top > .panel {
     padding: 12px 10px;
   }
@@ -302,10 +286,6 @@
   }
   .page .visualPanel {
     padding-inline: 0;
-  }
-  .panelTitle {
-    margin-block-end: 0;
-    font-size: 0.72rem;
   }
   .note,
   .reports {

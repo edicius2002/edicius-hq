@@ -560,7 +560,7 @@ describe('the controls that are gone', () => {
 
   it('places the period switch in chart metadata only for Flights seen', () => {
     render(<Harness />);
-    const head = screen.getByRole('group', { name: 'Chart' }).parentElement!;
+    const head = screen.getByRole('group', { name: 'Chart' });
     /*
      * The text and the controls, which are between them what sets this row's
      * width — not `innerHTML`, because pressing a chart button flips its own
@@ -612,7 +612,7 @@ describe('the controls that are gone', () => {
 
   it('shows the period switch only while Flights seen is active', () => {
     render(<Harness />);
-    const head = screen.getByRole('group', { name: 'Chart' }).parentElement!;
+    const head = screen.getByRole('group', { name: 'Chart' });
 
     openDeparture();
     const shown = screen.getByRole('group', { name: 'How much time one period covers' });

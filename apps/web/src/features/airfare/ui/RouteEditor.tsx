@@ -20,7 +20,6 @@ import {
   refusalText,
   staleText,
 } from '@/features/airfare/lib/monthChips';
-import { describeCost, passCost } from '@/features/airfare/lib/passCost';
 import { AirportField } from '@/features/airfare/ui/AirportField';
 import { Button } from '@/shared/ui/Button';
 
@@ -129,8 +128,6 @@ export function RouteEditor({
   const previousYear = years[yearIndex - 1];
   const nextYear = years[yearIndex + 1];
   const chips = monthChips(visibleYear, months, today);
-  const cost = passCost(months, today);
-  const costMessage = describeCost(cost);
 
   const pair = { origin: normalizeCode(origin), destination: normalizeCode(destination) };
   const nextId = routeId(pair);
@@ -389,13 +386,8 @@ export function RouteEditor({
         Warnings use a `status` region, so
         a screen reader is not interrupted by something the reader can act on at
         leisure — the `alert` node below stays reserved for what stops a save.
-        The cost warning belongs here too, and one permanent region avoids a
-        second grid row when there is nothing to say.
       */}
       <div className={styles.notes} role="status">
-        {costMessage ? (
-          <p className={cost.overrun ? styles.costLoud : styles.cost}>{costMessage}</p>
-        ) : null}
         {pairChanged ? (
           <p className={styles.note}>Saved fares stay with the original route.</p>
         ) : null}

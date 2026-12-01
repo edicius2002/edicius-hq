@@ -26,7 +26,7 @@ def test_retention_service_shares_the_pi_archive_and_collection_exclusion() -> N
         assert retention[setting] == collector[setting]
     assert "LOCAL_DATA_DIR=/var/lib/edicius-hq" in retention["Environment"]
     assert retention["ExecStart"].startswith(
-        "/usr/bin/flock -n -E 75 /var/lib/edicius-hq/locks/airfare.lock "
+        "/usr/bin/flock -w 300 -E 75 /var/lib/edicius-hq/locks/airfare.lock "
     )
     assert retention["ExecStart"].endswith("/scripts/fares-retention.py --apply")
     assert retention["TimeoutStartSec"] == "2h"

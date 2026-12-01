@@ -203,6 +203,7 @@ class NeonCollectorCloud(CollectorCloud):
             "heartbeat_at",
             "completed_at",
             "error_code",
+            "failure_details",
             "records_seen",
             "records_written",
             "records_failed",

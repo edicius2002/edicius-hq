@@ -124,6 +124,7 @@ def test_a_pass_that_sent_nothing_still_writes_a_line(tmp_path):
             "kind": "board+calendar",
             "gap": 1.75,
             "due": 0,
+            "written": 0,
             "sent": 0,
             "skipped": {"not-due": 154},
             "failed": 0,

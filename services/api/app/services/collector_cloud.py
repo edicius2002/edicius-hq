@@ -212,7 +212,14 @@ class CollectorCloud:
             {"heartbeat_at": _utc_timestamp(), **self._record_values(records)},
         )
 
-    def fail_run(self, run_id: UUID, code: str) -> None:
+    def fail_run(
+        self,
+        run_id: UUID,
+        code: str,
+        *,
+        records: Mapping[str, int] | None = None,
+        failure_details: dict[str, list[dict[str, str]]] | None = None,
+    ) -> None:
         self._validate_error_code(code)
         timestamp = _utc_timestamp()
         self._update(
@@ -223,6 +230,8 @@ class CollectorCloud:
                 "error_code": code,
                 "heartbeat_at": timestamp,
                 "completed_at": timestamp,
+                **(self._record_values(records) if records is not None else {}),
+                **({"failure_details": failure_details} if failure_details else {}),
             },
         )
 

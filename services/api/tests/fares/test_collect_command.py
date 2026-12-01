@@ -211,7 +211,12 @@ def test_real_cloud_pass_marks_failure_with_a_stable_code_and_closes(monkeypatch
         == 1
     )
 
-    cloud.fail_run.assert_called_once_with("run-id", "pass-failed")
+    cloud.fail_run.assert_called_once_with(
+        "run-id",
+        "pass-failed",
+        records={"seen": 0, "written": 0, "failed": 0},
+        failure_details=None,
+    )
     cloud.close.assert_called_once_with()
 
 
@@ -316,7 +321,12 @@ def test_real_cloud_pass_exception_marks_failure_and_closes(monkeypatch):
             PassRecorder(source="cron", kind="board", gap=0),
         )
 
-    cloud.fail_run.assert_called_once_with("run-id", "pass-failed")
+    cloud.fail_run.assert_called_once_with(
+        "run-id",
+        "pass-failed",
+        records={"seen": 0, "written": 0, "failed": 0},
+        failure_details=None,
+    )
     cloud.close.assert_called_once_with()
 
 
@@ -358,7 +368,12 @@ def test_failed_terminal_failure_keeps_the_local_failure_and_is_not_retried(monk
         == 1
     )
 
-    cloud.fail_run.assert_called_once_with("run-id", "pass-failed")
+    cloud.fail_run.assert_called_once_with(
+        "run-id",
+        "pass-failed",
+        records={"seen": 0, "written": 0, "failed": 0},
+        failure_details=None,
+    )
     cloud.close.assert_called_once_with()
     assert "cloud detail" not in caplog.text
     assert "could not mark its run failed" in caplog.text
@@ -772,6 +787,10 @@ def test_scheduled_command_publishes_available_boards_after_recording_the_pass(
 
     assert script._pass(args, recorder) == int(has_miss)
     assert recorder.tally.failed == int(has_miss)
+    if has_miss:
+        assert recorder.tally.failed_checks == [
+            {"kind": "board", "route": "AQP-LIM", "date": f"{soon}-02", "code": "unreadable"}
+        ]
     assert calls == ([True] if should_sync else [])
 
 
@@ -959,8 +978,10 @@ def test_a_board_success_and_calendar_lock_refusal_share_one_scheduled_sync(tmp_
     assert calls == [True]
 
 
-@pytest.mark.parametrize("error,sync", [("provider-refused", True), ("budget-exhausted", False)])
-def test_a_calendar_miss_is_reported_alongside_valid_boards(tmp_path, monkeypatch, error, sync):
+@pytest.mark.parametrize("error,sync", [("calendar-status-13", True), ("budget-exhausted", False)])
+def test_a_calendar_miss_is_reported_alongside_valid_boards(
+    tmp_path, monkeypatch, capsys, error, sync
+):
     script = load_collect_script()
     calls: list[bool] = []
     ledger = PassLedger(tmp_path / "passes")
@@ -971,7 +992,7 @@ def test_a_calendar_miss_is_reported_alongside_valid_boards(tmp_path, monkeypatc
             started_at=NOW.isoformat(),
             finished_at=NOW.isoformat(),
             source="google-flights",
-            results=[RouteResult("AQP", "LIM", f"{soon}-01", None, True)],
+            results=[RouteResult("AQP", "LIM", f"{soon}-01", None, True, changed=True)],
         )
 
     async def fake_collect_calendars(watches, **kwargs):
@@ -1002,11 +1023,29 @@ def test_a_calendar_miss_is_reported_alongside_valid_boards(tmp_path, monkeypatc
     monkeypatch.setattr(
         script,
         "load_routes",
-        lambda: [{"origin": "AQP", "destination": "LIM", "months": [soon], "currency": "USD"}],
+        lambda _source: [
+            {"origin": "AQP", "destination": "LIM", "months": [soon], "currency": "USD"}
+        ],
     )
 
-    args = argparse.Namespace(dry_run=False, all=False, gap=0, no_calendar=False)
+    cloud = Mock()
+    monkeypatch.setattr(script, "configured_collector_cloud", lambda: cloud)
+    args = argparse.Namespace(
+        dry_run=False, watch_source="supabase", all=False, gap=0, no_calendar=False
+    )
     recorder = PassRecorder(source="cron", kind="board+calendar", gap=0, ledger=ledger, now=NOW)
 
-    assert script._pass(args, recorder) == 1
+    assert script.run_pass(args, recorder) == 1
+    output = capsys.readouterr().out
+    assert "2 due, 1 changed, 1 failed" in output
+    assert f"AQP-LIM calendar  {error}" in output
+    local = json.loads(ledger.path_for(NOW.date()).read_text())
+    assert local["written"] == 1
+    assert local["failedChecks"] == [{"route": "AQP-LIM", "kind": "calendar", "code": error}]
+    cloud.fail_run.assert_called_once_with(
+        cloud.begin_run.return_value,
+        "pass-failed",
+        records={"seen": 2, "written": 1, "failed": 1},
+        failure_details={"checks": [{"route": "AQP-LIM", "kind": "calendar", "code": error}]},
+    )
     assert calls == ([True] if sync else [])

@@ -190,9 +190,8 @@ def extract_payload(html: str) -> Any:
     match = _SCRIPT.search(html)
     if match is None:
         raise FareError(
-            "unreadable",
-            "Google Flights returned a page with no ds:1 data block "
-            "(a consent interstitial, a challenge, or a changed page shape)",
+            "missing-board-data",
+            "Google Flights returned a page with no ds:1 data block",
         )
 
     body = match.group(1)
@@ -730,7 +729,23 @@ async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchRes
     if "consent.google.com" in str(response.url):
         raise FareError("blocked", "Google Flights redirected to consent; this address is flagged")
 
-    payload = extract_payload(response.text)
+    try:
+        payload = extract_payload(response.text)
+    except FareError as exc:
+        if exc.code != "missing-board-data":
+            raise
+        media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if media_type not in {
+            "text/html",
+            "text/plain",
+            "application/xhtml+xml",
+            "application/json",
+        }:
+            media_type = "other" if media_type else "unspecified"
+        raise FareError(
+            exc.code,
+            f"{exc.message} (HTTP {response.status_code}, {media_type}, {len(response.content)} bytes)",
+        ) from exc
     try:
         offers = parse_payload(payload, query.currency.upper())
     except FareError as exc:
@@ -938,7 +953,7 @@ def _graph_data(frames: list[Any]) -> Any:
                 "the range reaches further ahead than it will price",
             )
         raise FareError(
-            "upstream-error",
+            "calendar-status-13" if code == 13 else "upstream-error",
             f"Google Flights refused the calendar request with status {code!r}",
         )
     raise FareError("unreadable", "Google Flights calendar answer had no wrb.fr frame")

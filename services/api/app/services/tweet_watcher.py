@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from app.config import tweets_dir
+from app.services.collector_cloud import CollectorCloudRejected, CollectorCloudUnavailable
 from app.services.pass_stream import PassBroadcast
 from app.services.tweet_replica import TweetReplica
 
@@ -60,10 +61,21 @@ class Failure:
 
     message: str
     transient: bool
+    code: str = "capture-failed"
+
+
+class TimelineHTTPError(Exception):
+    def __init__(self, status: int) -> None:
+        self.status = status
+        super().__init__(f"X returned HTTP {status}")
 
 
 def diagnose(error: BaseException) -> Failure:
     text = str(error)
+    if isinstance(error, TimelineHTTPError):
+        return Failure(text, transient=True, code=f"x-http-{error.status}")
+    if isinstance(error, (CollectorCloudUnavailable, CollectorCloudRejected)):
+        return Failure(text, transient=True, code="cloud-failed")
     if isinstance(error, ImportError):
         missing = getattr(error, "name", None) or text
         return Failure(
@@ -94,6 +106,7 @@ def diagnose(error: BaseException) -> Failure:
         return Failure(
             f"Sesión X inválida o challenge; ejecuta import_session.py. ({text})",
             transient=False,
+            code="session-failed",
         )
     # Playwright raises its own `TimeoutError`, which does not inherit the
     # builtin, so the name is checked as well as the type.
@@ -101,6 +114,7 @@ def diagnose(error: BaseException) -> Failure:
         return Failure(
             f"X no devolvió la timeline a tiempo. ({text or type(error).__name__})",
             transient=True,
+            code="timeline-timeout",
         )
     return Failure(f"La captura falló: {text or type(error).__name__}", transient=True)
 
@@ -188,11 +202,18 @@ class TweetWatcher:
         self._page: Any | None = None
         self._browser_loop: BrowserLoop | None = None
         self._run_observer: Callable[[Refresh], None] | None = None
+        self._failure_observer: Callable[[str], None] | None = None
         self.stream: PassBroadcast[dict[str, Any]] = PassBroadcast()
 
-    def set_run_observer(self, observer: Callable[[Refresh], None] | None) -> None:
-        """Observe only passes whose capture and durable replica both succeeded."""
+    def set_run_observer(
+        self,
+        observer: Callable[[Refresh], None] | None,
+        *,
+        on_failure: Callable[[str], None] | None = None,
+    ) -> None:
+        """Notify the worker of durable successes and classified failures."""
         self._run_observer = observer
+        self._failure_observer = on_failure
 
     def current(self, handle: str | None = None) -> Refresh | None:
         if handle is None or self.pass_ is None or self.pass_.handle == handle:
@@ -310,6 +331,8 @@ class TweetWatcher:
             # so what bounds the retries is the gap growing, not the loop dying.
             self.delay_seconds = min(max(self.delay_seconds * 2, 240), 1800)
             self._retry_after_failure = failure.transient
+            if self._failure_observer is not None:
+                self._failure_observer(failure.code)
             # The browser is closed here; the loop never is. `stop` cancels
             # `_loop_task`, and `_loop_task` is precisely what is awaiting this
             # call — the two ended up awaiting each other, and cancelling that
@@ -418,11 +441,23 @@ class TweetWatcher:
         # that is actually awaiting, which is what `set_exception` on a future
         # did before this became an event.
         failure: list[BaseException] = []
+        document_error: TimelineHTTPError | None = None
+
+        def check_document(reply: Any) -> None:
+            nonlocal document_error
+            if (
+                reply.status >= 400
+                and reply.request.resource_type == "document"
+                and reply.frame == page.main_frame
+            ):
+                document_error = TimelineHTTPError(reply.status)
 
         async def response(reply: Any) -> None:
             if not is_timeline_url(reply.url):
                 return
             try:
+                if reply.status >= 400:
+                    raise TimelineHTTPError(reply.status)
                 for tweet in extract_tweets(await reply.json(), handle):
                     tweet_id = str(tweet["id"])
                     if tweet_id in seen:
@@ -442,13 +477,22 @@ class TweetWatcher:
                 # for what is a parse error.
                 received.set()
 
+        page.on("response", check_document)
         page.on("response", response)
         try:
-            await page.goto(
-                f"https://x.com/{handle}{tab}",
-                wait_until="domcontentloaded",
-                timeout=60_000,
-            )
+            try:
+                await page.goto(
+                    f"https://x.com/{handle}{tab}",
+                    wait_until="domcontentloaded",
+                    timeout=60_000,
+                )
+            except Exception:
+                # Chromium may reject navigation *after* receiving an empty HTTP 403.
+                if document_error is not None:
+                    raise document_error from None
+                raise
+            if document_error is not None:
+                raise document_error
             if "/i/flow/login" in page.url:
                 raise RuntimeError("la sesión expiró")
             await asyncio.wait_for(received.wait(), timeout=20)
@@ -479,6 +523,7 @@ class TweetWatcher:
             # The page outlives the pass, so a handler left attached would run
             # again on the next one, holding this pass's lists.
             page.remove_listener("response", response)
+            page.remove_listener("response", check_document)
 
 
 RUNNER = TweetWatcher()

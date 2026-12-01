@@ -104,6 +104,7 @@ from collections import Counter
 from datetime import UTC, date, datetime
 from math import ceil
 from pathlib import Path
+from uuid import UUID
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "services" / "api"))
@@ -400,42 +401,40 @@ def run_pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
 
     cloud = configured_collector_cloud()
     run_id = None
-    terminalization_attempted = False
+
+    def fail_cloud_run(run_id: UUID | None) -> None:
+        if run_id is None:
+            return
+        try:
+            cloud.fail_run(
+                run_id,
+                "pass-failed",
+                records=recorder.tally.cloud_records(),
+                failure_details={"checks": recorder.tally.failed_checks}
+                if recorder.tally.failed_checks
+                else None,
+            )
+        except Exception:  # noqa: BLE001 - preserve the local pass outcome
+            LOGGER.error("airfare collector could not mark its run failed")
+
     try:
         try:
             run_id = cloud.begin_run("airfare")
         except Exception:  # noqa: BLE001 - local durable collection survives cloud loss
             LOGGER.error("airfare collector could not initialize its cloud run")
-        code = _pass(args, recorder)
+        try:
+            code = _pass(args, recorder)
+        except BaseException:
+            fail_cloud_run(run_id)
+            raise
         if code:
-            if run_id is not None:
-                terminalization_attempted = True
-                try:
-                    cloud.fail_run(run_id, "pass-failed")
-                except Exception:  # noqa: BLE001 - preserve the local pass outcome
-                    LOGGER.error("airfare collector could not mark its run failed")
+            fail_cloud_run(run_id)
         elif run_id is not None:
-            terminalization_attempted = True
             try:
-                cloud.finish_run(
-                    run_id,
-                    {
-                        "seen": recorder.tally.due,
-                        "written": recorder.tally.written,
-                        "failed": recorder.tally.failed,
-                    },
-                )
+                cloud.finish_run(run_id, recorder.tally.cloud_records())
             except Exception:  # noqa: BLE001 - retain observations for later replay
                 LOGGER.error("airfare collector could not finish its cloud run")
         return code
-    except BaseException:
-        if run_id is not None and not terminalization_attempted:
-            terminalization_attempted = True
-            try:
-                cloud.fail_run(run_id, "pass-failed")
-            except Exception:  # noqa: BLE001 - preserve the pass failure
-                LOGGER.error("airfare collector could not mark its run failed")
-        raise
     finally:
         cloud.close()
 
@@ -656,8 +655,8 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
             )
 
     print(
-        f"\n{len(report.results)} looked at, {report.changed} changed, "
-        f"{report.failed} failed, {len(report.skipped)} skipped -> {HISTORY.directory}"
+        f"\n{recorder.tally.due} due, {recorder.tally.written} changed, "
+        f"{recorder.tally.failed} failed, {recorder.tally.skipped.total()} skipped -> {HISTORY.directory}"
     )
     # A non-zero exit is what a wrapper or a shell would see, and it is now
     # also written down. This comment used to say the Task Scheduler records the

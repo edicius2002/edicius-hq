@@ -20,6 +20,7 @@ from app.services.process_lock import (  # noqa: E402
 )
 from app.services.tweet_replica import TweetReplica  # noqa: E402
 from app.services.tweet_watcher import Failure, TweetWatcher  # noqa: E402
+from app.services.x_public_archive import HANDLE, PublicArchive  # noqa: E402
 
 LOGGER = logging.getLogger(__name__)
 
@@ -126,7 +127,13 @@ async def main_async() -> int:
     cloud = configured_collector_cloud()
     archive = tweets_dir() / f"{handle}.jsonl"
     replica = TweetReplica(archive, cloud)
-    watcher = TweetWatcher(data_dir=tweets_dir(), replica=replica)
+    if handle.lower() == HANDLE:
+        source = PublicArchive(replica.known_ids)
+        watcher = TweetWatcher(
+            data_dir=tweets_dir(), replica=replica, cycle=source.capture, interval_seconds=600
+        )
+    else:
+        watcher = TweetWatcher(data_dir=tweets_dir(), replica=replica)
     stopped = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):

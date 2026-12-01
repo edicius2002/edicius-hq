@@ -62,15 +62,33 @@ class Failure:
     message: str
     transient: bool
     code: str = "capture-failed"
+    tab: str | None = None
+    source: str | None = None
 
 
 class TimelineHTTPError(Exception):
-    def __init__(self, status: int) -> None:
+    def __init__(self, status: int, source: str) -> None:
         self.status = status
+        self.source = source
         super().__init__(f"X returned HTTP {status}")
 
 
+class TabCaptureError(Exception):
+    """Carry the rows received before a tab failed back to the writer's loop."""
+
+    def __init__(self, tab: str, cause: Exception, rows: list[dict[str, Any]]) -> None:
+        failure = diagnose(cause)
+        source = cause.source if isinstance(cause, TimelineHTTPError) else "capture"
+        self.failure = Failure(
+            f"{tab} ({source}): {failure.message}", failure.transient, failure.code, tab, source
+        )
+        self.rows = rows.copy()
+        super().__init__(self.failure.message)
+
+
 def diagnose(error: BaseException) -> Failure:
+    if isinstance(error, TabCaptureError):
+        return error.failure
     text = str(error)
     if isinstance(error, TimelineHTTPError):
         return Failure(text, transient=True, code=f"x-http-{error.status}")
@@ -202,14 +220,14 @@ class TweetWatcher:
         self._page: Any | None = None
         self._browser_loop: BrowserLoop | None = None
         self._run_observer: Callable[[Refresh], None] | None = None
-        self._failure_observer: Callable[[str], None] | None = None
+        self._failure_observer: Callable[[Failure, int], None] | None = None
         self.stream: PassBroadcast[dict[str, Any]] = PassBroadcast()
 
     def set_run_observer(
         self,
         observer: Callable[[Refresh], None] | None,
         *,
-        on_failure: Callable[[str], None] | None = None,
+        on_failure: Callable[[Failure, int], None] | None = None,
     ) -> None:
         """Notify the worker of durable successes and classified failures."""
         self._run_observer = observer
@@ -313,7 +331,12 @@ class TweetWatcher:
         self.pass_.finishedAt = None
         self.stream.publish()
         try:
-            rows = await self._cycle(handle) or []
+            try:
+                rows = await self._cycle(handle) or []
+            except TabCaptureError as partial:
+                if partial.rows:
+                    self.pass_.new = await self.record(handle, partial.rows)
+                raise
             self.pass_.new = await self.record(handle, rows)
             self.pass_.state = "finished"
             self.pass_.finishedAt = datetime.now(UTC).isoformat()
@@ -332,7 +355,7 @@ class TweetWatcher:
             self.delay_seconds = min(max(self.delay_seconds * 2, 240), 1800)
             self._retry_after_failure = failure.transient
             if self._failure_observer is not None:
-                self._failure_observer(failure.code)
+                self._failure_observer(failure, self.pass_.new)
             # The browser is closed here; the loop never is. `stop` cancels
             # `_loop_task`, and `_loop_task` is precisely what is awaiting this
             # call — the two ended up awaiting each other, and cancelling that
@@ -419,7 +442,10 @@ class TweetWatcher:
         for tab in PROFILE_TABS:
             # Each tab is stopped on its own: a post already archived, met on
             # the first, is no reason to stop before the second is read at all.
-            await self._capture_tab(page, handle, tab, known, tweets, seen)
+            try:
+                await self._capture_tab(page, handle, tab, known, tweets, seen)
+            except Exception as error:
+                raise TabCaptureError("replies" if tab else "posts", error, tweets) from error
         return tweets
 
     async def _capture_tab(
@@ -450,14 +476,14 @@ class TweetWatcher:
                 and reply.request.resource_type == "document"
                 and reply.frame == page.main_frame
             ):
-                document_error = TimelineHTTPError(reply.status)
+                document_error = TimelineHTTPError(reply.status, "document")
 
         async def response(reply: Any) -> None:
             if not is_timeline_url(reply.url):
                 return
             try:
                 if reply.status >= 400:
-                    raise TimelineHTTPError(reply.status)
+                    raise TimelineHTTPError(reply.status, "timeline")
                 for tweet in extract_tweets(await reply.json(), handle):
                     tweet_id = str(tweet["id"])
                     if tweet_id in seen:

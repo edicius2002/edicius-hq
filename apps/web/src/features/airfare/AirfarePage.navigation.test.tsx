@@ -476,7 +476,13 @@ it('keeps the displayed month and table until both replacement requests arrive',
   expect(screen.getByRole('table')).toBe(table);
 });
 
-it('retains the last rows on a failed page request and retries in place', async () => {
+it('retains the last rows on a failed page request and retries in place', async ({
+  onTestFinished,
+}) => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   state.fetchPage
     .mockResolvedValueOnce(flightPage())
     .mockRejectedValueOnce(new Error('offline'))
@@ -486,7 +492,8 @@ it('retains the last rows on a failed page request and retries in place', async 
   fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Could not load saved fares');
   expect(table).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /retry/i }));
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  await act(() => vi.advanceTimersByTimeAsync(500));
   expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument();
   expect(screen.getByRole('table')).toBe(table);
 });

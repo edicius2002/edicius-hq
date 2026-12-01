@@ -267,10 +267,7 @@ export function InvestingPage() {
 
           {candles.isError ? (
             <div className={styles.error} role="alert">
-              Could not load bars for {symbol}.{' '}
-              <button type="button" onClick={candles.refetch}>
-                Retry chart
-              </button>
+              Could not load bars for {symbol}.
             </div>
           ) : (
             <CandleChart

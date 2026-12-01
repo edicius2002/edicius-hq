@@ -136,7 +136,7 @@ export function fareFlightPageOptions(client: QueryClient, input: FareFlightPage
         await client.invalidateQueries({
           queryKey: ['fares', 'projection', origin, destination, month],
         });
-        throw new Error('Saved fares changed while loading flights. Retry to refresh.');
+        throw new Error('Saved fares changed while loading flights.');
       }
       return { data: result, departure };
     },

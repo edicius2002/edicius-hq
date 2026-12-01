@@ -14,7 +14,6 @@ import versor from 'versor';
 import worldAtlas from 'world-atlas/countries-110m.json';
 
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
-import { Button } from '@/shared/ui/Button';
 
 import { flowDelay, polylineLength } from '@/features/airfare/lib/arcFlow';
 import {
@@ -307,7 +306,6 @@ type Painted = {
 type RouteMapProps = {
   /** The airport read failed; its retry is owned by the page query. */
   error?: boolean;
-  onRetry?: () => void;
   routes: RouteGeometry[];
   /** Distinct stop sequences for the selected month, already coordinate-resolved. */
   stopRoutes?: { id: string; points: LngLat[]; viaPoints: string[]; colour: string }[];
@@ -325,7 +323,6 @@ function readToken(element: HTMLElement, name: string): string {
 
 export function RouteMap({
   error = false,
-  onRetry,
   routes,
   stopRoutes = [],
   selectedId,
@@ -2287,11 +2284,6 @@ export function RouteMap({
             onPointerDown={(event) => event.stopPropagation()}
           >
             <p>Could not load map data.</p>
-            {onRetry ? (
-              <Button size="small" onClick={onRetry}>
-                Retry map
-              </Button>
-            ) : null}
           </div>
         ) : null}
 

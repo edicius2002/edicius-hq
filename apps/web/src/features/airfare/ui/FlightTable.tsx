@@ -44,7 +44,6 @@ type FlightTableProps = {
   loading?: boolean;
   updating?: boolean;
   error?: Error | null;
-  onRetry?: () => void;
   snapshots: FareSnapshot[];
   /**
    * The period the chart above is drawn in. Required rather than defaulted:
@@ -332,7 +331,6 @@ export function FlightTable({
   loading = false,
   updating = false,
   error = null,
-  onRetry,
   remote,
 }: FlightTableProps) {
   const priceLabelId = useId();
@@ -614,7 +612,7 @@ export function FlightTable({
                 {error ? (
                   <tr>
                     <td colSpan={COLUMNS.length} className={styles.messageCell}>
-                      <FareHistoryStatus error={error} onRetry={onRetry} />
+                      <FareHistoryStatus error={error} />
                     </td>
                   </tr>
                 ) : null}

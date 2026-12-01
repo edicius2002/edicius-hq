@@ -1,3 +1,4 @@
+import { readRecoveryOptions } from '@/shared/api/readRecovery';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
 
@@ -278,9 +279,11 @@ export function useRemoteDocument<T>({
     [ownerId, queueRef, staleOwner],
   );
 
-  const query = useQuery({
+  const query = useQuery<T>({
     queryKey,
-    retry: false,
+    ...readRecoveryOptions,
+    refetchInterval: (query) =>
+      !staleOwner.get() && !conflictRef.get() && readRecoveryOptions.refetchInterval(query),
     // The writer may hold failed edits/conflicts while the page is unmounted.
     // Explicit owner changes still remove the query and retire the session.
     gcTime: Infinity,

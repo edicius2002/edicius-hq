@@ -276,7 +276,7 @@ export function RouteList({
 
       {error && routes.length === 0 ? (
         <p className={styles.empty} role="alert">
-          Could not load watched routes. Reload to try again.
+          Could not load watched routes.
         </p>
       ) : !loading && routes.length === 0 ? (
         <p className={styles.empty} onClick={clearOnBackdrop}>

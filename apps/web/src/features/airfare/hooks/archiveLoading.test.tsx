@@ -1,3 +1,4 @@
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -56,6 +57,7 @@ const savedArchive = {
 
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -120,7 +122,7 @@ describe.each([
     wrapper.client.clear();
   });
 
-  it('recovers after an exhausted request failure without a reload', async () => {
+  it('recovers after an exhausted request failure in a hidden tab', async () => {
     vi.useFakeTimers();
     const fetcher = vi.fn().mockRejectedValue(new TypeError('Network unavailable'));
     vi.stubGlobal('fetch', fetcher);
@@ -128,8 +130,9 @@ describe.each([
     const { result } = renderHook(() => useArchive(), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(10));
     expect(result.current.isError).toBe(true);
+    act(() => focusManager.setFocused(false));
     fetcher.mockImplementation(response(saved));
-    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    await act(() => vi.advanceTimersByTimeAsync(500));
     expect(result.current.isSuccess).toBe(true);
     expect(result.current.data).toEqual(saved);
     wrapper.client.clear();
@@ -178,7 +181,7 @@ describe.each([
     await act(() => vi.advanceTimersByTimeAsync(10));
     expect(result.current.isError).toBe(true);
     fetcher.mockImplementation(response(saved));
-    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    await act(() => vi.advanceTimersByTimeAsync(500));
     expect(result.current.isSuccess).toBe(true);
     wrapper.client.clear();
   });

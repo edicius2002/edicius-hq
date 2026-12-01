@@ -1,3 +1,4 @@
+import { readRecoveryOptions } from '@/shared/api/readRecovery';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
@@ -17,7 +18,7 @@ const noop = () => undefined;
  *
  * `loading` and `blocked` are the read's business rather than the queue's, and
  * they are separate states because their remedies differ: `blocked` means the
- * read failed and writing is refused, so the answer is to reload, not to retry.
+ * read failed and saving must wait until a read succeeds.
  */
 export type SaveState = WriteState | 'loading' | 'blocked';
 
@@ -27,6 +28,7 @@ export type StoredDocumentOptions<T> = {
   normalize: (value: unknown) => T;
   /** Rendered while the first read is in flight. Never stored, never cached. */
   placeholder: T;
+  recoverRead?: boolean;
 };
 
 export type StoredDocument<T> = {
@@ -76,26 +78,37 @@ export function useStoredDocument<T>({
   key,
   normalize,
   placeholder,
+  recoverRead = false,
 }: StoredDocumentOptions<T>): StoredDocument<T> {
   const queryClient = useQueryClient();
   const queryKey = useMemo(() => ['storage', key] as const, [key]);
   const ownerId = useRef<string | null | undefined>(undefined);
   const staleOwner = useRef(false);
 
+  const [writeState, setWriteState] = useState<WriteState>('idle');
+
   const query = useQuery({
     queryKey,
     queryFn: async ({ signal }): Promise<CachedDocument<T>> => {
+      const before = queryClient.getQueryData<CachedDocument<T>>(queryKey);
       const document = await readRemoteDocument<unknown>(key, signal);
       if (staleOwner.current) throw new Error('The document owner changed during this read.');
+      const current = queryClient.getQueryData<CachedDocument<T>>(queryKey);
+      // A recovery read can finish after an edit or its write acknowledgement.
+      if (current && current !== before) return current;
       return {
         payload: normalize(document?.payload),
         revision: document?.revision ?? 0,
       };
     },
     retry: false,
+    refetchIntervalInBackground: recoverRead,
+    refetchInterval: (query) =>
+      recoverRead &&
+      !staleOwner.current &&
+      (writeState === 'idle' || writeState === 'saved') &&
+      readRecoveryOptions.refetchInterval(query),
   });
-
-  const [writeState, setWriteState] = useState<WriteState>('idle');
 
   // Construct after render, then keep one queue for the hook's lifetime. A
   // replacement mid-flight would drop the value it was holding.

@@ -160,13 +160,14 @@ it('distinguishes missing data and load failures; excludes stale quotes from ran
   }
   expect(await screen.findByText(/No history for this range/)).toBeVisible();
 });
-it('retains same-source data on refresh failure and provides retry', async () => {
+it('retains same-source data on refresh failure without a retry button', async () => {
   const client = mount();
   await screen.findByRole('slider');
   data.fetchHistory.mockRejectedValue(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'history'] });
   expect(await screen.findByText(/Could not refresh history/)).toBeVisible();
   expect(screen.getByRole('slider')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
 });
 it('shows initial loading and then a useful error without fake prices', async () => {
   data.fetchLatest.mockRejectedValue(new Error('offline'));
@@ -176,6 +177,7 @@ it('shows initial loading and then a useful error without fake prices', async ()
   expect(screen.getAllByTestId('fx-quote-skeleton')).toHaveLength(18);
   await waitFor(() => expect(screen.getByText('Could not load quotes.')).toBeVisible());
   expect(screen.getByText('Could not load history.')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   expect(within(screen.getByRole('table')).queryByText('3.710')).not.toBeInTheDocument();
 });
 it('stays minimal: every source in one list, no category toggle or explanatory copy', async () => {
@@ -200,16 +202,20 @@ it('stays minimal: every source in one list, no category toggle or explanatory c
 });
 
 it('distinguishes an empty quote read and retries a failed refresh', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   data.fetchLatest.mockResolvedValueOnce([]);
   const client = mount();
   expect(await screen.findByText('No quotes captured yet.')).toBeVisible();
   data.fetchLatest.mockRejectedValueOnce(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'latest'] });
   expect(await screen.findByText(/Could not refresh quotes/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Retry quotes' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   data.fetchLatest.mockResolvedValueOnce([row]);
-  fireEvent.click(screen.getByRole('button', { name: 'Retry quotes' }));
+  await act(() => vi.advanceTimersByTimeAsync(500));
   expect(await screen.findByText('3.710')).toBeVisible();
+  cleanup();
+  client.clear();
+  vi.useRealTimers();
 });
 
 it('updates quote cells and chart paths on successive five-second polls without realtime events', async () => {

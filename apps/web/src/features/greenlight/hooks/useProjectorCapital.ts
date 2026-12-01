@@ -49,6 +49,7 @@ export function useProjectorCapital(netText: string): ProjectorCapital {
   const store = useStoredDocument<ProjectorView>({
     key: GREENLIGHT_PROJECTOR_KEY,
     normalize: normalizeProjectorView,
+    recoverRead: true,
     placeholder: NO_PROJECTOR_VIEW,
   });
 

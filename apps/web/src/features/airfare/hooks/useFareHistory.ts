@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 
 import { type FareRoute } from '@/features/airfare/data/fareRoutes';
 import { fetchFareHistory, type FareHistoryResponse } from '@/shared/api/fares';
-import { archiveQueryOptions } from './archiveQueryOptions';
+import { archiveQueryOptions, useArchivePolling } from './archiveQueryOptions';
 
 /** A cache-safe identity even if a stale document loses its normal ordering. */
 export function snapshotMonthSetKey(months: readonly string[]): string {
@@ -33,8 +33,7 @@ export function useFareHistory(route: FareRoute | null, month: string | null) {
 
   return useQuery<FareHistoryResponse>({
     ...archiveQueryOptions,
-    // The reader already bounds revision restarts; outer retries multiply them.
-    retry: false,
+    ...useArchivePolling(),
     queryKey: ['fares', 'history', route?.origin, route?.destination, departure, snapshotMonthSet],
     queryFn: ({ signal }) =>
       fetchFareHistory(route!.origin, route!.destination, {

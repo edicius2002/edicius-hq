@@ -23,6 +23,7 @@ from app.services.process_lock import (  # noqa: E402
     ProcessLockUnavailable,
     exclusive_process_lock,
 )
+from app.services.symbol_catalog import maintain_symbol_catalog  # noqa: E402
 
 LOGGER = logging.getLogger(__name__)
 REQUEST_JOIN_TIMEOUT_SECONDS = 15.0
@@ -164,6 +165,7 @@ async def run_worker(
     cloud: Any, worker: MarketWorker, stopped: asyncio.Event, *, once: bool = False
 ) -> int:
     realtime: asyncio.Task[None] | None = None
+    catalog: asyncio.Task[None] | None = None
     run_id = None
     try:
         run_id = cloud.begin_run("market")
@@ -174,6 +176,7 @@ async def run_worker(
                 return 1
             cloud.heartbeat_run(run_id, worker.run_records)
         else:
+            catalog = asyncio.create_task(maintain_symbol_catalog(cloud))
             if collector_data_backend() != "neon":
                 realtime = asyncio.create_task(maintain_request_subscription(worker, stopped))
             elif key := os.getenv("MARKET_LIVE_KEY"):
@@ -196,6 +199,10 @@ async def run_worker(
                 LOGGER.error("market worker could not mark its run failed")
         raise
     finally:
+        if catalog is not None:
+            catalog.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await catalog
         if realtime is not None:
             realtime.cancel()
             with contextlib.suppress(asyncio.CancelledError):

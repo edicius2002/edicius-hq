@@ -101,6 +101,12 @@ persistent catch-up, and 30-second jitter. Airfare is bounded with
 `TimeoutStartSec=20min`: this permits its 15-minute scheduled pass plus small
 startup/teardown overhead, while preventing an unbounded one-shot.
 
+## Investing symbol directory
+
+Apply the market symbol catalog migration to the active database before deploying the Pi and web releases. Use [the Neon migration](../neon/migrations/20261201_market_symbol_catalog.sql) or [the Supabase migration](../supabase/migrations/20261201000000_market_symbol_catalog.sql) for the corresponding backend.
+
+The market service publishes its first edition at startup and refreshes it every 24 hours. A failed refresh keeps the previous edition and retries after 15 minutes. To verify publication, read `version` and `length(gzip_base64)` from `public.market_symbol_catalog` for the collector owner. In Investing, typing a known ticker should show the local match. **Search provider** explicitly requests a live lookup.
+
 ## Routine Pi release updates
 
 `refs/heads/pi-production` is the only source for unattended updates. The

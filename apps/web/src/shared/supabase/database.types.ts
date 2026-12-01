@@ -28,6 +28,12 @@ export type Database = {
   };
   public: {
     Tables: {
+      market_symbol_catalog: {
+        Row: { owner_id: string; version: string; gzip_base64: string };
+        Insert: { owner_id: string; version: string; gzip_base64: string };
+        Update: { version?: string; gzip_base64?: string };
+        Relationships: [];
+      };
       seace_records: {
         Row: {
           owner_id: string;

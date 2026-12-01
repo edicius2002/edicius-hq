@@ -21,7 +21,31 @@ def load_script() -> ModuleType:
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module
     spec.loader.exec_module(module)
+    # These lifecycle tests run the real supervisor with no outbound catalog traffic.
+    module.maintain_symbol_catalog = AsyncMock()
     return module
+
+
+def test_market_service_starts_and_cancels_daily_catalog_with_the_worker():
+    module = load_script()
+    started, ended = asyncio.Event(), asyncio.Event()
+    cloud = Mock()
+
+    async def catalog(collector):
+        assert collector is cloud
+        started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.set()
+
+    async def reconcile(*_args):
+        await asyncio.wait_for(started.wait(), timeout=1)
+
+    module.maintain_symbol_catalog = catalog
+    worker = Mock(run=AsyncMock(side_effect=reconcile))
+    assert asyncio.run(module.run_worker(cloud, worker, asyncio.Event())) == 0
+    assert ended.is_set()
 
 
 def test_run_worker_closes_cloud_after_the_stop_signal():

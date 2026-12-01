@@ -1,21 +1,28 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SymbolHit } from '@/shared/api/market';
 
 const searchSymbols = vi.hoisted(() => vi.fn());
 vi.mock('@/shared/api/market', () => ({ searchSymbols }));
+const catalog = vi.hoisted(() => [] as SymbolHit[]);
+vi.mock('../data/symbolCatalog', async (load) => ({
+  ...(await load<typeof import('../data/symbolCatalog')>()),
+  useSymbolCatalog: () => catalog,
+}));
 
 import { SymbolSearch } from './SymbolSearch';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   searchSymbols.mockReset();
+  catalog.length = 0;
 });
 
 function stubResults(
   results: { symbol: string; name: string; kind: string; exchange: string | null }[],
 ) {
-  searchSymbols.mockResolvedValue({ results });
+  catalog.splice(0, catalog.length, ...results);
 }
 
 function deferred<Value>() {
@@ -36,12 +43,14 @@ describe('SymbolSearch', () => {
     render(<SymbolSearch following={new Set()} onPick={vi.fn()} />);
     const input = screen.getByRole('textbox', { name: 'Search a symbol' });
     await user.type(input, 'aa');
+    await user.click(screen.getByRole('button', { name: 'Search provider' }));
     await waitFor(() => expect(searchSymbols).toHaveBeenCalledOnce());
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('list', { name: 'Search results' })).not.toBeInTheDocument();
     await act(async () => pending.resolve({ results: [] }));
     expect(screen.queryByRole('list', { name: 'Search results' })).not.toBeInTheDocument();
     await user.type(input, 'p');
+    await user.click(screen.getByRole('button', { name: 'Search provider' }));
     expect(await screen.findByText('Nothing found.')).toBeInTheDocument();
   });
 
@@ -52,6 +61,7 @@ describe('SymbolSearch', () => {
     render(<SymbolSearch following={new Set()} onPick={onPick} />);
     const input = screen.getByRole('textbox', { name: 'Search a symbol' });
     await user.type(input, 'ms');
+    expect(searchSymbols).not.toHaveBeenCalled();
     await screen.findByRole('button', { name: /MSFT Microsoft/i });
     fireEvent.change(input, { target: { value: 'AAPL' } });
     await user.type(input, '{Enter}');
@@ -67,10 +77,12 @@ describe('SymbolSearch', () => {
     render(<SymbolSearch following={new Set()} onPick={vi.fn()} />);
     const input = screen.getByRole('textbox', { name: 'Search a symbol' });
     await user.type(input, 'ms');
+    await user.click(screen.getByRole('button', { name: 'Search provider' }));
     await screen.findByText('Searching…');
     await waitFor(() => expect(searchSymbols).toHaveBeenCalledOnce());
     await user.clear(input);
     await user.type(input, 'aa');
+    await user.click(screen.getByRole('button', { name: 'Search provider' }));
     await screen.findByRole('button', { name: /AAPL Apple/i });
     await act(async () => old.reject(new Error('aborted')));
     expect(screen.getByRole('button', { name: /AAPL Apple/i })).toBeInTheDocument();
@@ -83,6 +95,7 @@ describe('SymbolSearch', () => {
       .mockResolvedValueOnce({ results: [] });
     render(<SymbolSearch following={new Set()} onPick={vi.fn()} />);
     await user.type(screen.getByRole('textbox', { name: 'Search a symbol' }), 'aa');
+    await user.click(screen.getByRole('button', { name: 'Search provider' }));
     expect(screen.queryByText('Nothing found.')).not.toBeInTheDocument();
     await screen.findByRole('button', { name: /Retry search/i });
     await user.click(screen.getByRole('button', { name: /Retry search/i }));
@@ -131,7 +144,9 @@ describe('SymbolSearch', () => {
     await user.click(await screen.findByRole('button', { name: /MSFT Microsoft Corporation/i }));
 
     stubResults([{ symbol: 'MSTR', name: 'MicroStrategy', kind: 'Equity', exchange: 'NASDAQ' }]);
-    await user.type(screen.getByRole('textbox', { name: 'Search a symbol' }), 'tr');
+    const input = screen.getByRole('textbox', { name: 'Search a symbol' });
+    await user.clear(input);
+    await user.type(input, 'mstr');
 
     expect(await screen.findByRole('list', { name: 'Search results' })).toBeInTheDocument();
     expect(await screen.findByRole('button', { name: /MSTR MicroStrategy/i })).toBeInTheDocument();

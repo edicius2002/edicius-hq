@@ -126,3 +126,23 @@ def test_drain_limits_concurrency_and_recovers_missed_notifications(monkeypatch)
         assert done == set(range(10))
         assert peak == worker.CONCURRENCY
     asyncio.run(run())
+
+def test_worker_traces_relay_id_http_and_finish_without_query_or_product_id(caplog):
+    class DB:
+        async def execute(self, sql, params):
+            assert params == ("test-id", 504, '{"error":"catalog timed out"}')
+
+    async def run():
+        def timeout(_request):
+            raise httpx.ReadTimeout("private request")
+
+        async with httpx.AsyncClient(transport=httpx.MockTransport(timeout)) as client:
+            await worker.finish_job(DB(), client, "test-id", "/api/offer/123/eventos?q=secret")
+
+    asyncio.run(run())
+    events = [json.loads(record.message) for record in caplog.records if record.name == "precios_relay"]
+    assert [event["stage"] for event in events] == ["claimed", "http_timeout", "http_done", "finish_returned"]
+    assert all(event["id"] == "test-id" and event["route"] == "/api/offer/:id/eventos" for event in events)
+    assert events[2]["status"] == 504 and events[2]["http_ms"] >= 0
+    assert events[3]["finish_ms"] >= 0
+    assert all(token not in str(events) for token in ["secret", "123", "private request", "catalog timed out"])

@@ -11,6 +11,9 @@ import httpx
 import psycopg
 
 
+LOG = logging.getLogger("precios_relay")
+LOG.setLevel(logging.INFO)
+
 ORIGIN = "http://127.0.0.1:8086"
 MAX_BODY = 2 * 1024 * 1024
 CONCURRENCY = 4
@@ -49,7 +52,14 @@ def reject_constant(token):
     raise ValueError(token)
 
 
-async def fetch(client, path):
+def log_request(request_id, path, stage, **fields):
+    route = path.partition("?")[0] if allowed(path) else "invalid"
+    route = re.sub(r"^/api/offer/[0-9]+", "/api/offer/:id", route)
+    LOG.info(json.dumps({"event": "precios_worker", "id": str(request_id),
+                         "route": route, "stage": stage, **fields}))
+
+
+async def fetch(client, path, request_id=None):
     if not allowed(path):
         return 400, '{"error":"invalid catalog path"}'
     try:
@@ -70,16 +80,30 @@ async def fetch(client, path):
                 json.loads(text, parse_constant=reject_constant)
                 return response.status_code, text
     except (TimeoutError, httpx.TimeoutException):
+        if request_id is not None:
+            log_request(request_id, path, "http_timeout")
         return 504, '{"error":"catalog timed out"}'
     except (httpx.HTTPError, httpx.InvalidURL, ValueError, RecursionError):
         return 502, '{"error":"catalog unavailable or invalid response"}'
 
 
 async def finish_job(db, client, request_id, path):
-    status, body = await fetch(client, path)
-    await db.execute(
-        "SELECT precios_relay.finish(%s::uuid, %s, %s)", (request_id, status, body)
-    )
+    log_request(request_id, path, "claimed")
+    start = time.monotonic()
+    status, body = await fetch(client, path, request_id)
+    log_request(request_id, path, "http_done", status=status,
+                http_ms=round((time.monotonic() - start) * 1000))
+    start = time.monotonic()
+    try:
+        await db.execute(
+            "SELECT precios_relay.finish(%s::uuid, %s, %s)", (request_id, status, body)
+        )
+    except (psycopg.Error, asyncio.CancelledError):
+        log_request(request_id, path, "finish_interrupted")
+        raise
+    # The existing SQL function returns void, including when the request has expired.
+    log_request(request_id, path, "finish_returned",
+                finish_ms=round((time.monotonic() - start) * 1000))
 
 
 async def listen(db, wake):
@@ -126,6 +150,7 @@ async def serve(dsn, client):
     async with await psycopg.AsyncConnection.connect(dsn, **options) as listener:
         await listener.execute("LISTEN precios_hq_requests")
         async with await psycopg.AsyncConnection.connect(dsn, **options) as db:
+            LOG.info('{"event":"precios_worker","stage":"listener_ready"}')
             wake = asyncio.Event()
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(listen(listener, wake))
@@ -153,4 +178,5 @@ async def main():
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.WARNING, format="%(message)s")
     asyncio.run(main())

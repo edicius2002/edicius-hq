@@ -207,8 +207,14 @@ ssh '<pi-host>' "sudo systemd-run --quiet --wait --collect --uid=edicius-collect
 ssh '<pi-host>' "sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '<owner-uuid>' --apply"
 ```
 
-Transfer X JSONL/history and its cursor before X is enabled. First start of the
-X collector replays this outbox before Chromium opens. Compare file counts and
+The Pi checks the public [Tibo reading archive](https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor)
+every ten minutes. It checks the latest report and two days of records, then
+verifies new post IDs with X oEmbed. The archive determines discovery latency
+and coverage. A scan older than twelve hours fails the health check. Both posts
+and replies use the existing JSONL outbox and cloud replica.
+
+Transfer X JSONL/history and its cursor before X is enabled. The collector
+replays this outbox at startup. Compare file counts and
 checksums without printing rows, then make the verified copy durable:
 
 ```sh

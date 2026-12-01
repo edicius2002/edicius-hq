@@ -6,6 +6,7 @@ import { contiguousRuns, spanOf } from '@/features/airfare/lib/buckets';
 import { niceTicks } from '@/features/airfare/lib/scales';
 import {
   AXIS_PRICE_WORDS,
+  axisFontSize,
   axisPrice,
   axisPriceSentence,
   clampToTrack,
@@ -16,11 +17,11 @@ import {
   readingAt,
   readingSentence,
   timeAxisTag,
-  type TagAnchor,
 } from '@/features/airfare/lib/crosshair';
 import { formatMoney } from '@/shared/lib/money';
 import { useElementSize } from '@/shared/lib/useElementSize';
 
+import { CrosshairLabel } from './CrosshairLabel';
 import styles from './PriceBandChart.module.css';
 
 /**
@@ -98,35 +99,8 @@ const COMPACT_BELOW_PX = 400;
  */
 const LABEL_MIN_SPACING = 90;
 
-/**
- * The same rule at the compact geometry, where the labels are drawn larger.
- *
- * **This number tracks a font size in the stylesheet, and the two have to move
- * together.** `.axis` is 10 units at desktop and 18 in the narrow block of
- * `PriceBandChart.module.css`, so a label is 1.8x the width it was; a spacing
- * left at 90 lets two of them overlap, which is what it did — measured on a
- * 360px phone, `06-19` and `07-07` printed into each other. 90 x 1.8 is 162.
- *
- * Retune it the same way it was derived: a label's own width and a little air,
- * at whatever size that stylesheet is setting.
- */
+/** Keep room for the wider labels used by the compact view. */
 const COMPACT_LABEL_MIN_SPACING = 162;
-
-/**
- * The anchor, as a class rather than as a `text-anchor` attribute.
- *
- * This is the whole fix for a bug that shipped: `.tagText` set `text-anchor:
- * end` in the stylesheet, and a CSS declaration beats a presentation attribute
- * whatever its specificity — so `textAnchor="middle"` on the element was
- * silently ignored and the time label hung off the left edge of its own plate.
- * Going through a class means the anchor is decided in the same language that
- * can override it, and `.tagText` no longer names an anchor at all.
- */
-const ANCHOR: Record<TagAnchor, string> = {
-  start: styles.tagStart,
-  middle: styles.tagMiddle,
-  end: styles.tagEnd,
-};
 
 type PriceBandChartProps = {
   ours: Bucket[];
@@ -224,20 +198,21 @@ export function PriceBandChart({
    * width always — `ResizeObserver` is stubbed there — so the desktop geometry
    * is what every existing test keeps seeing.
    */
-  const [frame, frameSize] = useElementSize<HTMLElement>();
+  const [frame, frameSize] = useElementSize<HTMLElement>(span !== null);
   // Edge-to-edge phones can now give this plot more than 400px. Keep their
   // geometry consistent across the mobile range; retain the desktop fallback.
   const narrow = useIsNarrow();
   const compact = narrow || (frameSize.width > 0 && frameSize.width < COMPACT_BELOW_PX);
   const viewWidth = compact ? COMPACT_VIEW_WIDTH : VIEW.width;
   const viewHeight = compact ? VIEW.height : WIDE_VIEW_HEIGHT;
-  const plotBottom = viewHeight - VIEW.pad.bottom;
+  const plotBottom = viewHeight - VIEW.pad.bottom - (narrow ? 8 : 0);
   /** Where a period whose boards came back empty is marked, just under the plot floor. */
   const railY = plotBottom + 7;
-  /** The pinned axis plates: how tall, where the time one sits, and its baseline. */
-  const tag = { height: 16, top: plotBottom + 16, baseline: 11.5 };
-  /** The axis labels sit below the tag, on their own row. */
-  const axisBaseline = viewHeight - 4;
+  const fontSize = axisFontSize(viewWidth, frameSize.width, 18);
+  const fontScale = fontSize / 10;
+  const tagHeight = fontSize + 5;
+  const axisBaseline = viewHeight - (narrow ? 6 : 4);
+  const timeTop = Math.min(railY + 3, axisBaseline - fontSize - tagHeight - 2);
   const labelMinSpacing = compact ? COMPACT_LABEL_MIN_SPACING : LABEL_MIN_SPACING;
 
   const geometry = useMemo(() => {
@@ -458,10 +433,11 @@ export function PriceBandChart({
    */
   const hairPrice = axisPrice(reading);
   const hairY = hairPrice === null ? null : geometry.y(hairPrice.value);
-  const priceTagY = hairY === null ? 0 : clampToTrack(hairY, tag.height, VIEW.pad.top, plotBottom);
+  const priceTagY = hairY === null ? 0 : clampToTrack(hairY, tagHeight, VIEW.pad.top, plotBottom);
   const priceTag = priceAxisTag(
     VIEW.pad.left - PRICE_GAP,
     hairPrice === null ? '' : formatMoney(hairPrice.value, currency),
+    fontScale,
   );
   /*
    * The plate wears the series it reads, in the grammar this chart already
@@ -478,6 +454,7 @@ export function PriceBandChart({
     reading?.label ?? '',
     VIEW.pad.left,
     viewWidth - VIEW.pad.right,
+    fontScale,
   );
 
   /** Pointer position in the units the viewBox is drawn in, never in pixels. */
@@ -519,6 +496,7 @@ export function PriceBandChart({
       <div className={styles.plotArea}>
         <svg
           className={styles.chart}
+          style={{ fontSize }}
           viewBox={`0 0 ${viewWidth} ${viewHeight}`}
           role="img"
           tabIndex={0}
@@ -544,8 +522,11 @@ export function PriceBandChart({
                 className={styles.grid}
               />
               <text
-                x={VIEW.pad.left - PRICE_GAP}
-                y={geometry.y(value) + 4}
+                x={
+                  priceAxisTag(VIEW.pad.left - PRICE_GAP, formatMoney(value, currency), fontScale)
+                    .textX
+                }
+                y={geometry.y(value) + fontSize / 3}
                 className={`${styles.axis} ${styles.tagEnd}`}
               >
                 {formatMoney(value, currency)}
@@ -584,12 +565,12 @@ export function PriceBandChart({
 
           {ours.map((bucket) => (
             <g key={bucket.key} className={styles.point}>
-              <title>
+              <desc>
                 {bucket.label}: {formatMoney(bucket.low, currency)}–
                 {formatMoney(bucket.high, currency)}, median {formatMoney(bucket.middle, currency)}{' '}
                 across {bucket.count} observation
                 {bucket.count === 1 ? '' : 's'}
-              </title>
+              </desc>
               <circle cx={geometry.x(bucket.key)} cy={geometry.y(bucket.middle)} r={3} />
             </g>
           ))}
@@ -605,10 +586,10 @@ export function PriceBandChart({
           {unsold.map((period) =>
             geometry.keys.includes(period.key) ? (
               <g key={period.key} className={styles.hole} data-testid="unsold-mark">
-                <title>
+                <desc>
                   {period.label}: nothing on sale — {period.count} board
                   {period.count === 1 ? '' : 's'} came back empty
-                </title>
+                </desc>
                 <rect
                   x={geometry.x(period.key) - 1.6}
                   y={railY - 1.6}
@@ -663,27 +644,16 @@ export function PriceBandChart({
                     data-testid="price-hair"
                     data-source={hairPrice.source}
                   />
-                  <rect
-                    x={priceTag.x}
+                  <CrosshairLabel
+                    tag={priceTag}
                     y={priceTagY}
-                    width={priceTag.width}
-                    height={tag.height}
-                    rx={3}
-                    className={`${styles.tag}${fromBaseline ? ` ${styles.tagBaseline}` : ''}`}
-                    data-testid="price-tag-plate"
-                    data-source={hairPrice.source}
-                  />
-                  <text
-                    x={priceTag.textX}
-                    y={priceTagY + tag.baseline}
-                    className={`${styles.tagText} ${ANCHOR[priceTag.anchor]}${
-                      fromBaseline ? ` ${styles.tagTextBaseline}` : ''
-                    }`}
-                    data-testid="price-tag-text"
-                    data-source={hairPrice.source}
+                    height={tagHeight}
+                    plateId="price-tag-plate"
+                    textId="price-tag-text"
+                    source={hairPrice.source}
                   >
                     {formatMoney(hairPrice.value, currency)}
-                  </text>
+                  </CrosshairLabel>
                   {/*
                   The dot where the two hairlines cross, so they meet on a mark
                   rather than in mid-air. Ours is the filled accent ring the
@@ -707,63 +677,31 @@ export function PriceBandChart({
                 </>
               )}
 
-              <rect
-                x={timeTag.x}
-                y={tag.top}
-                width={timeTag.width}
-                height={tag.height}
-                rx={3}
-                className={styles.tag}
-                data-testid="time-tag-plate"
-              />
-              <text
-                x={timeTag.textX}
-                y={tag.top + tag.baseline}
-                className={`${styles.tagText} ${ANCHOR[timeTag.anchor]}`}
-                data-testid="time-tag-text"
+              <CrosshairLabel
+                tag={timeTag}
+                y={timeTop}
+                height={tagHeight}
+                plateId="time-tag-plate"
+                textId="time-tag-text"
               >
                 {reading.label}
-              </text>
+              </CrosshairLabel>
             </g>
           ) : null}
         </svg>
 
-        {/*
-        The readout is HTML rather than more SVG so it can wrap, use the app's
-        own type scale. It sits over the axis only while a crosshair is active:
-        reserving its height when idle leaves an empty row under every plot.
-        The separate status below still speaks the reading to screen readers.
-      */}
         <p
-          className={`${styles.readout} ${reading === null ? styles.readoutIdle : ''}`}
+          className={`${styles.readout} ${reading?.ours ? '' : styles.readoutIdle}`}
           aria-hidden="true"
           data-testid="price-readout"
         >
-          {reading === null ? null : (
+          {reading?.ours && (
             <>
-              <strong>{axis.compact(reading.key)}</strong>
-              {reading.ours ? (
-                <span>
-                  {formatMoney(reading.ours.low, currency)}–
-                  {formatMoney(reading.ours.high, currency)}
-                </span>
-              ) : null}
-              {/*
-              Keep the available figures in the visible row and underline the
-              one on the axis. Missing figures have no placeholder here: the
-              live region describes the absence, while the narrow row stays a
-              compact reading of prices that actually exist.
-            */}
-              {reading.ours ? (
-                <span className={hairPrice?.source === 'ours' ? styles.onAxis : undefined}>
-                  median {formatMoney(reading.ours.middle, currency)}
-                </span>
-              ) : null}
-              {reading.baseline === null ? null : (
-                <span className={fromBaseline ? styles.onAxis : undefined}>
-                  {formatMoney(reading.baseline, currency)}
-                </span>
-              )}
+              <span>min {formatMoney(reading.ours.low, currency)}</span>
+              <span className={styles.onAxis}>
+                median {formatMoney(reading.ours.middle, currency)}
+              </span>
+              <span>max {formatMoney(reading.ours.high, currency)}</span>
             </>
           )}
         </p>
@@ -778,15 +716,6 @@ export function PriceBandChart({
           ? ''
           : `${readingSentence(reading, currency)} ${axisPriceSentence(hairPrice, currency)}`.trim()}
       </p>
-
-      {/* The square marks a board that answered empty; no other key is needed. */}
-      {unsold.length > 0 ? (
-        <figcaption className={styles.legend}>
-          <span className={styles.keyUnsold} title="None on sale">
-            <i /> None on sale
-          </span>
-        </figcaption>
-      ) : null}
     </figure>
   );
 }

@@ -47,8 +47,10 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('AirfarePage', '.page .visualPanel')).toMatch(/padding-inline:\s*0/);
   });
 
-  it('keeps chart metadata at the right edge without reserving an empty row', () => {
-    expect(rule('AnalysisPanel', '.chartMeta')).toMatch(/justify-content:\s*end/);
+  it('gives the mobile period switch its own row above the pager', () => {
+    expect(rule('AnalysisPanel', '.chartMeta')).toMatch(
+      /grid-template-areas:\s*['"]period['"]\s*['"]pager['"]/,
+    );
     expect(rule('AnalysisPanel', '.chartMeta')).not.toMatch(/min-height/);
     expect(mobile('AnalysisPanel')).not.toMatch(/44\.99cqw/);
   });

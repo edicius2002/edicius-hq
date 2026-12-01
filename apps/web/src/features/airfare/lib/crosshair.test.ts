@@ -394,10 +394,10 @@ describe('priceAxisTag', () => {
     expect(tag).toEqual({ x: 24, width: 52, textX: 74, anchor: 'end' });
   });
 
-  it('never asks for more room than the margin has', () => {
-    const tag = priceAxisTag(50, 'S/12,458.00');
+  it('keeps a large label inside the drawing when the margin alone is too narrow', () => {
+    const tag = priceAxisTag(50, 'S/12,458.00', 1.8);
     expect(tag.x).toBe(0);
-    expect(tag.width).toBe(50);
+    expect(tag.width).toBe(tagWidth('S/12,458.00') * 1.8);
   });
 });
 

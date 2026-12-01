@@ -299,6 +299,57 @@ describe('the flight under the pointer', () => {
     expect(container.textContent).not.toBe(one);
   });
 
+  it('keeps the active time plate clear of neighbouring dates and restores them on leave', () => {
+    const { container } = chart();
+    const svg = container.querySelector('svg')!;
+    const dates = () =>
+      [...svg.querySelectorAll('text')].filter((node) =>
+        /^\d{2}\/\d{2}$/.test(node.textContent ?? ''),
+      );
+    const allDates = dates().map((node) => node.textContent);
+    const [first] = dots(container);
+    fireEvent.pointerMove(svg, {
+      clientX: Number(first.getAttribute('cx')),
+      clientY: Number(first.getAttribute('cy')),
+    });
+    const plate = screen.getByTestId('departure-time-plate');
+    const left = Number(plate.getAttribute('x'));
+    const right = left + Number(plate.getAttribute('width'));
+    expect(dates().length).toBeGreaterThan(0);
+    expect(dates().length).toBeLessThan(allDates.length);
+    for (const date of dates()) {
+      const x = Number(date.getAttribute('x'));
+      expect(x + 15 <= left || x - 15 >= right).toBe(true);
+    }
+
+    fireEvent.pointerLeave(svg);
+    expect(dates().map((node) => node.textContent)).toEqual(allDates);
+  });
+
+  it('highlights the entire lowest daily fare in the detail row and on the price axis', () => {
+    const { container } = chart();
+    const svg = container.querySelector('svg')!;
+    const [lowest, higher] = dots(container);
+    for (const [dot, amount, cheapest] of [
+      [lowest, '$240.00', true],
+      [higher, '$310.00', false],
+    ] as const) {
+      fireEvent.pointerMove(svg, {
+        clientX: Number(dot.getAttribute('cx')),
+        clientY: Number(dot.getAttribute('cy')),
+      });
+      const row = screen.getByTestId('departure-readout');
+      expect(row).not.toHaveTextContent(/cheapest of the day|\d{2}[:/]\d{2}/i);
+      const detailPrice = row.querySelector('strong:last-child')!;
+      const axisPrice = screen.getByTestId('departure-price-tag');
+      expect(detailPrice).toHaveTextContent(amount);
+      expect(axisPrice).toHaveTextContent(amount);
+      expect(detailPrice.getAttribute('class')?.includes('cheapestPrice') ?? false).toBe(cheapest);
+      expect(axisPrice).toBeInstanceOf(HTMLDivElement);
+      expect(axisPrice.hasAttribute('data-cheapest')).toBe(cheapest);
+    }
+  });
+
   it('takes the crosshair away with the pointer', () => {
     const { container } = chart();
     const svg = container.querySelector('svg')!;
@@ -1252,7 +1303,7 @@ describe('the crosshair on a date with no time of day', () => {
       clientY: 120,
     });
     expect(screen.getByTestId('departure-time-tag')).toHaveTextContent('01/04');
-    expect(container.textContent).toContain('whole date, no departure time');
+    expect(screen.getByTestId('departure-readout')).toHaveTextContent(/^\$61\.50$/);
   });
 
   it('prints no price at all over a date that carried none', () => {
@@ -1338,7 +1389,7 @@ describe('a route whose horizon has never been collected', () => {
     expect(screen.queryByLabelText('Next month')).toBeNull();
   });
 
-  it('says the horizon is not collected yet rather than that the flights vanished', () => {
+  it('marks unanswered dates without a note when no horizon has been collected', () => {
     // A focused watch reads one date, so a week around it is mostly curve —
     // and with no curve on disk it is mostly blank. The note is the difference
     // between "no fares" and "we have not asked".
@@ -1352,9 +1403,7 @@ describe('a route whose horizon has never been collected', () => {
       granularity: 'week',
       curve: null,
     });
-    expect(screen.getByTestId('horizon-note-live')).toHaveTextContent(
-      'Booking horizon has not been collected',
-    );
+    expect(screen.queryByTestId('horizon-note')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('curve-unanswered')).toHaveLength(6);
   });
 

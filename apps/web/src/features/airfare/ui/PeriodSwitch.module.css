@@ -47,7 +47,7 @@
 @media (max-width: 640px) {
   .switch {
     display: flex;
-    width: 100%;
+    width: fit-content;
     gap: 4px;
     padding: 0;
     border: 0;

@@ -55,45 +55,6 @@
   outline-offset: 2px;
 }
 
-/*
- * Chart B's name, with every name it can wear stacked in one cell.
- *
- * The grid is the mechanism rather than a layout preference: all four names
- * occupy `1 / 1`, so the cell is as wide and as tall as the widest and tallest
- * of them and the button cannot change size when the name inside it does. A
- * `min-width` in pixels would be the same intention as a guess, and would be
- * wrong the first time somebody changes the type scale.
- */
-/*
- * The stack that holds chart B's button open at its widest name — and, with the
- * rule below, at one line of it.
- *
- * The width was already reserved this way. The height was not: every name here
- * is `nowrap`, so a single line is what they all draw today, but that is a
- * property of the strings rather than a promise, and the day one of them wraps
- * the button grows and the switch beside it moves. One line is stated.
- */
-.names {
-  display: grid;
-  place-items: center;
-  grid-auto-rows: 1lh;
-}
-
-.nameLive,
-.nameGhost {
-  grid-area: 1 / 1;
-  white-space: nowrap;
-}
-
-/*
- * `visibility` and not `display: none`: a hidden element still takes its space,
- * which is the entire point — it is what holds the button open at its widest
- * name while a shorter one is showing.
- */
-.nameGhost {
-  visibility: hidden;
-}
-
 /* Each chart owns a half-width reading and its own heading above the plot. */
 .columns {
   display: grid;
@@ -126,9 +87,16 @@
   font-weight: 600;
 }
 
-.columnHead .chartMeta {
-  justify-content: flex-start;
+.departureTitle {
+  display: flex;
+  align-items: baseline;
   flex-wrap: wrap;
+  column-gap: 0.5em;
+}
+
+.departureTitle time {
+  color: var(--color-muted);
+  font-size: 0.8rem;
 }
 
 .monthSteps {
@@ -179,6 +147,11 @@
   min-width: 0;
   aspect-ratio: 760 / 308;
   overflow: hidden;
+}
+
+/* Loaded charts include a wrapping detail row below the SVG. */
+.body:has(figure) {
+  aspect-ratio: auto;
 }
 
 .emptyPlot {
@@ -312,13 +285,25 @@
 
 /* On phones these controls follow the switch; on desktop they sit under B's title. */
 .chartMeta {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-areas: '. period pager';
   align-items: center;
-  justify-content: end;
-  gap: var(--space-2);
-  grid-column: 3;
-  justify-self: end;
+  width: 100%;
   min-width: 0;
+  gap: var(--space-2) 4px;
+}
+
+.chartMeta > :first-child {
+  grid-area: period;
+  justify-self: center;
+}
+
+@container (max-width: 480px) {
+  .chartMeta {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'period' 'pager';
+  }
 }
 
 .chartMetaEnter {
@@ -344,6 +329,8 @@
 }
 
 .chartReading {
+  grid-area: pager;
+  justify-self: end;
   /* Reserve the portalled frame controls before the departure plot loads. */
   min-width: 152px;
   min-height: 26px;
@@ -414,18 +401,10 @@
     padding: 2px 6px;
     white-space: normal;
   }
-  .names {
-    grid-auto-rows: auto;
-  }
-  .nameLive,
-  .nameGhost {
-    white-space: normal;
-  }
   .chartMeta {
     grid-row: 3;
-    justify-content: end;
-    align-items: center;
-    flex-wrap: wrap;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: 'period' 'pager';
   }
   .movesNavigation {
     grid-row: 3;

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useElementSize } from '@/shared/lib/useElementSize';
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
 import { formatFlightDate } from '@/features/airfare/data/fareRoutes';
 import {
@@ -20,6 +21,7 @@ import {
 import { boundsLabel, type Granularity } from '@/features/airfare/lib/buckets';
 import { collectedAtLabel } from '@/features/airfare/lib/calendarCurve';
 import {
+  axisFontSize,
   clampToTrack,
   marginForPrices,
   pointerInView,
@@ -89,6 +91,7 @@ import {
 import type { CalendarCurve, FareSnapshot } from '@/shared/api/fares';
 import { formatMoney } from '@/shared/lib/money';
 
+import { CrosshairLabel } from './CrosshairLabel';
 import styles from './DepartureChart.module.css';
 
 /** The gap between the price plate and the plot, as on the price chart. */
@@ -129,23 +132,7 @@ function anchorOf(x: number): number {
 
 /** Where a departure date with no answer of any kind is marked, under the plot floor. */
 const RAIL_Y = PLOT_BOTTOM + 7;
-/*
- * The date labels, as close under the plot floor as the unanswered rail allows.
- *
- * They sat at 311 against a floor at 266 — forty-five pixels of nothing between
- * a chart and the dates it is drawn against, because the crosshair's plate held
- * a row of its own in between.
- */
-const AXIS_BASELINE = PLOT_BOTTOM + 19;
-/*
- * The crosshair's plate, on the dates rather than above them.
- *
- * `top` is derived from the axis baseline so the plate's own text lands exactly
- * on it: while the reader is pointing at a date, the date they are pointing at
- * is worth more than the rest of the scale, and the filled plate is what keeps
- * the two from being read through each other.
- */
-const TAG = { height: 16, top: AXIS_BASELINE - 11.5, baseline: 11.5 };
+const AXIS_BASELINE = VIEW.height - 8;
 
 /*
  * The two marks the cloud draws, as one pair of numbers rather than two.
@@ -158,17 +145,6 @@ const TAG = { height: 16, top: AXIS_BASELINE - 11.5, baseline: 11.5 };
  * red-green deficiency cannot read. `PLAIN_MARK` carries no ring; the plain dot
  * is a flat disc and always was.
  */
-/**
- * How much height two labels on the price axis need between them, in view
- * units.
- *
- * The axis font is 10px in a 760-unit viewBox, so twelve units is a line and a
- * fifth: enough that two figures never touch and little enough that a round tick
- * is only ever dropped when it really is beside an endpoint. It is used to
- * decide which round ticks lose their word to the frame's own two figures — see
- * `ticksClear`.
- */
-const AXIS_LABEL_GAP = 12;
 
 /**
  * How long the mark saying "the pair median is off this frame" is, and how far
@@ -846,6 +822,11 @@ export function DepartureChart({
    */
   const touches = useRef(new Map<number, { clientX: number; clientY: number }>());
   const narrow = useIsNarrow();
+  const [figure, size] = useElementSize<HTMLElement>(period !== null);
+  const fontSize = axisFontSize(VIEW.width, size.width, 24);
+  const fontScale = fontSize / 10;
+  const tagHeight = fontSize * 1.22 + 3;
+  const tagBaseline = fontSize + 1;
   const touchTap = useRef<{ pointer: number; x: number; y: number } | null>(null);
 
   /**
@@ -879,7 +860,7 @@ export function DepartureChart({
 
   const priced = points.length + marks.filter((mark) => mark.price !== null).length;
   const unreadFrame = days.some((day) => unavailableMonths.includes(day.day.slice(0, 7)));
-  const notes = horizonNote(days, curve, horizonLoading, horizonError, priced, marks);
+  const note = horizonNote(days, curve, horizonLoading, horizonError, priced, marks);
 
   if (period === null) {
     return (
@@ -892,7 +873,6 @@ export function DepartureChart({
 
   const previous = keys.indexOf(period.key) > 0;
   const next = keys.indexOf(period.key) >= 0 && keys.indexOf(period.key) < keys.length - 1;
-  const ticks = axisTicks(period, view);
   const separators = dayBoundaries(period);
   const path = span === null ? '' : cheapestPath(points, period, span, VIEW, view);
   const caption = boundsLabel({ from: period.from, to: period.to });
@@ -920,7 +900,7 @@ export function DepartureChart({
           { key: 'low', value: ends.low },
         ] as const);
   const labelGap =
-    span === null ? 0 : ((span.high - span.low) * AXIS_LABEL_GAP) / (PLOT_BOTTOM - VIEW.pad.top);
+    span === null ? 0 : ((span.high - span.low) * (fontSize + 2)) / (PLOT_BOTTOM - VIEW.pad.top);
   const gridTicks = span === null ? [] : niceTicks(span.low, span.high);
   const labelled = new Set(
     ticksClear(
@@ -948,7 +928,8 @@ export function DepartureChart({
           y: referenceY(reference.value, span, { top: VIEW.pad.top, bottom: PLOT_BOTTOM }),
         };
   const referenceTag = {
-    width: tagWidth(referenceAt === null ? '' : formatMoney(referenceAt.value, currency)),
+    width:
+      tagWidth(referenceAt === null ? '' : formatMoney(referenceAt.value, currency)) * fontScale,
   };
 
   /*
@@ -960,17 +941,26 @@ export function DepartureChart({
    */
   const hair = reading === null ? null : hairFor(reading, period, span, view);
   const priceTagY =
-    hair?.y === undefined ? 0 : clampToTrack(hair.y, TAG.height, VIEW.pad.top, PLOT_BOTTOM);
+    hair?.y === undefined ? 0 : clampToTrack(hair.y, tagHeight, VIEW.pad.top, PLOT_BOTTOM);
   const priceTag = priceAxisTag(
     VIEW.pad.left - PRICE_GAP,
     hair?.price === undefined ? '' : formatMoney(hair.price, currency),
+    fontScale,
   );
-  const timeTag = timeAxisTag(
-    hair?.x ?? 0,
-    hair?.label ?? '',
-    VIEW.pad.left,
-    VIEW.width - VIEW.pad.right,
-  );
+  const timeTag = timeAxisTag(hair?.x ?? 0, hair?.label ?? '', VIEW.pad.left, RIGHT, fontScale);
+  const cheapest = reading?.kind === 'flight' && reading.placed.point.cheapestOfDay;
+
+  // Fit the static labels first so moving the crosshair only hides its neighbours.
+  const ticks = [];
+  let previousEnd = -Infinity;
+  for (const tick of axisTicks(period, view)) {
+    const centre = xOf(tick.offset, period, VIEW, view);
+    const bounds = timeAxisTag(centre, tick.label, 0, VIEW.width, fontScale);
+    if (bounds.x < previousEnd) continue;
+    previousEnd = bounds.x + bounds.width;
+    if (hair && bounds.x < timeTag.x + timeTag.width && previousEnd > timeTag.x) continue;
+    ticks.push({ ...tick, x: bounds.textX });
+  }
 
   /*
    * Which mark a position in the plot is asking about, and that is a different
@@ -1392,13 +1382,6 @@ export function DepartureChart({
         rel="noreferrer"
         title={flightLinkLabel(name, search, point.airlineName)}
         aria-label={flightLinkLabel(name, search, point.airlineName)}
-        onPointerLeave={(event) => {
-          if (pinned) return;
-          const to = event.relatedTarget;
-          if (to instanceof Node && svg.current?.contains(to) === true) return;
-          if (to instanceof Node && readout.current?.contains(to) === true) return;
-          setCursor(null);
-        }}
         /*
           Focus leaving the link for somewhere that is neither the plot nor this
           line takes the reading with it, which is the rule the chart already
@@ -1474,17 +1457,14 @@ export function DepartureChart({
   );
 
   return (
-    <figure className={styles.figure}>
+    <figure className={styles.figure} ref={figure}>
       {metaSlot === null ? head : createPortal(head, metaSlot)}
 
-      {/*
-        The plot and the crosshair's row share one positioned box, because the
-        row is drawn over the plot's bottom edge rather than under it.
-      */}
       <div className={styles.plotArea}>
         <svg
           ref={svg}
           className={styles.chart}
+          style={{ fontSize }}
           viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
           role="img"
           tabIndex={0}
@@ -1593,8 +1573,11 @@ export function DepartureChart({
                 */}
                   {labelled.has(value) ? (
                     <text
-                      x={VIEW.pad.left - PRICE_GAP}
-                      y={yOf(value, span, VIEW) + 4}
+                      x={
+                        priceAxisTag(LEFT - PRICE_GAP, formatMoney(value, currency), fontScale)
+                          .textX
+                      }
+                      y={yOf(value, span, VIEW) + fontSize / 3}
                       className={`${styles.axis} ${styles.tagEnd}`}
                     >
                       {formatMoney(value, currency)}
@@ -1626,13 +1609,14 @@ export function DepartureChart({
             : endPlates.map((end) => {
                 const y = clampToTrack(
                   yOf(end.value, span, VIEW),
-                  TAG.height,
+                  tagHeight,
                   VIEW.pad.top,
                   PLOT_BOTTOM,
                 );
                 const tag = priceAxisTag(
                   VIEW.pad.left - PRICE_GAP,
                   formatMoney(end.value, currency),
+                  fontScale,
                 );
                 return (
                   <g key={end.key} data-testid={`axis-end-${end.key}`}>
@@ -1640,13 +1624,13 @@ export function DepartureChart({
                       x={tag.x}
                       y={y}
                       width={tag.width}
-                      height={TAG.height}
+                      height={tagHeight}
                       rx={3}
                       className={styles.endPlate}
                     />
                     <text
                       x={tag.textX}
-                      y={y + TAG.baseline}
+                      y={y + tagBaseline}
                       className={`${styles.endText} ${ANCHOR[tag.anchor]}`}
                     >
                       {formatMoney(end.value, currency)}
@@ -1713,7 +1697,7 @@ export function DepartureChart({
           {ticks.map((tick) => (
             <text
               key={tick.offset}
-              x={xOf(tick.offset, period, VIEW, view)}
+              x={tick.x}
               y={AXIS_BASELINE}
               className={`${styles.axis} ${styles.tagMiddle}`}
             >
@@ -1739,10 +1723,10 @@ export function DepartureChart({
                   className={styles.hole}
                   data-testid={day.answered ? 'day-unsold' : 'day-unanswered'}
                 >
-                  <title>
+                  <desc>
                     {axisDayLabel(day.day)}:{' '}
                     {day.answered ? 'Google did not return itineraries' : 'never collected'}
-                  </title>
+                  </desc>
                   {day.answered ? (
                     <rect
                       x={xOf(day.offset, period, VIEW, view) - 1.6}
@@ -1788,13 +1772,13 @@ export function DepartureChart({
                       }
                       data-testid={mark.inherited ? 'curve-day-carried' : 'curve-day'}
                     >
-                      <title>
+                      <desc>
                         {formatFlightDate(mark.day)}: {formatMoney(mark.price, currency)} — the
                         cheapest fare for the whole date, with no departure time
                         {mark.inherited && mark.observedAt !== null
                           ? `, carried over from the collection of ${collectedAtLabel(mark.observedAt)}`
                           : ''}
-                      </title>
+                      </desc>
                       <line
                         x1={xOf(mark.from, period, VIEW, view)}
                         x2={xOf(mark.to, period, VIEW, view)}
@@ -1813,12 +1797,12 @@ export function DepartureChart({
                   className={styles.hole}
                   data-testid={mark.answered ? 'curve-unsold' : 'curve-unanswered'}
                 >
-                  <title>
+                  <desc>
                     {formatFlightDate(mark.day)}:{' '}
                     {mark.answered
                       ? 'nothing on sale — the provider answered and had none'
                       : 'never answered for — the booking horizon does not reach this date'}
-                  </title>
+                  </desc>
                   {mark.answered ? (
                     <rect
                       x={xOf(mark.centre, period, VIEW, view) - 1.6}
@@ -1905,15 +1889,15 @@ export function DepartureChart({
             */}
               <rect
                 x={RIGHT - referenceTag.width}
-                y={referenceAt.y - TAG.height / 2}
+                y={referenceAt.y - tagHeight / 2}
                 width={referenceTag.width}
-                height={TAG.height}
+                height={tagHeight}
                 rx={3}
                 className={styles.tag}
               />
               <text
                 x={RIGHT - 5}
-                y={referenceAt.y - TAG.height / 2 + TAG.baseline}
+                y={referenceAt.y - tagHeight / 2 + tagBaseline}
                 className={`${styles.tagText} ${styles.tagEnd}`}
                 data-testid="pair-reference-price"
               >
@@ -1968,22 +1952,16 @@ export function DepartureChart({
                     y2={hair.y}
                     className={styles.hair}
                   />
-                  <rect
-                    x={priceTag.x}
+                  <CrosshairLabel
+                    tag={priceTag}
                     y={priceTagY}
-                    width={priceTag.width}
-                    height={TAG.height}
-                    rx={3}
-                    className={styles.tag}
-                  />
-                  <text
-                    x={priceTag.textX}
-                    y={priceTagY + TAG.baseline}
-                    className={`${styles.tagText} ${ANCHOR[priceTag.anchor]}`}
-                    data-testid="departure-price-tag"
+                    height={tagHeight}
+                    plateId="departure-price-plate"
+                    textId="departure-price-tag"
+                    cheapest={cheapest}
                   >
                     {formatMoney(hair.price, currency)}
-                  </text>
+                  </CrosshairLabel>
                 </>
               )}
               {hair.y === undefined ? null : hair.span === undefined ? (
@@ -1998,42 +1976,19 @@ export function DepartureChart({
                 />
               )}
 
-              <rect
-                x={timeTag.x}
-                y={TAG.top}
-                width={timeTag.width}
-                height={TAG.height}
-                rx={3}
-                className={styles.tag}
-                data-testid="departure-time-plate"
-              />
-              <text
-                x={timeTag.textX}
-                y={TAG.top + TAG.baseline}
-                className={`${styles.tagText} ${ANCHOR[timeTag.anchor]}`}
-                data-testid="departure-time-tag"
+              <CrosshairLabel
+                tag={timeTag}
+                y={AXIS_BASELINE - tagBaseline}
+                height={tagHeight}
+                plateId="departure-time-plate"
+                textId="departure-time-tag"
               >
                 {hair.label}
-              </text>
+              </CrosshairLabel>
             </g>
           ) : null}
         </svg>
 
-        {/*
-        Drawn over the plot's bottom edge, not under it.
-
-        It used to sit in the column's flow with a reserved height, and a
-        placeholder sentence held that height open so the flight table below
-        never jumped as the pointer crossed the chart. Out of flow there is no
-        height to hold: the row costs the figure nothing whether it is showing
-        or not, so the placeholder went with the reserve it existed for. What it
-        said is still said at length by the plot's own `<title>` and
-        description.
-
-        Hidden rather than unmounted while there is nothing to read, so the ref
-        the pointer and blur handlers test against is never null, and so the
-        axis dates underneath are legible until the reader asks for a reading.
-      */}
         {/*
         The row itself is no longer `aria-hidden`, and each of its words is.
 
@@ -2054,16 +2009,13 @@ export function DepartureChart({
         <p
           className={`${styles.readout} ${reading === null ? styles.readoutIdle : ''}`}
           ref={readout}
+          onPointerLeave={(event) => {
+            const to = event.relatedTarget;
+            if (to instanceof Node && svg.current?.contains(to)) return;
+            if (!pinned) setCursor(null);
+          }}
           data-testid="departure-readout"
         >
-          {/*
-          The word, in the row the reader is actually reading. It goes first
-          because it changes how everything after it should be read: what
-          follows is not what is under the pointer, it is what was under it when
-          they pinned it. The row is a wrapping flex line and the chip is one
-          more item on it, so it costs no height — the same way `cheapest of the
-          day` already appears and disappears at the other end of the line.
-        */}
           {pinned ? (
             <span className={styles.flag} aria-hidden="true">
               pinned
@@ -2075,36 +2027,22 @@ export function DepartureChart({
               <span className={styles.muted} aria-hidden="true">
                 {reading.placed.point.airlineName ?? reading.placed.point.airline}
               </span>
-              <span aria-hidden="true">{pointTimeLabel(reading.placed.point, period)}</span>
               <span className={styles.muted} aria-hidden="true">
                 {stopsLabel(reading.placed.point.transfers)}
               </span>
               <span className={styles.muted} aria-hidden="true">
                 {formatDuration(reading.placed.point.durationMinutes)}
               </span>
-              <strong aria-hidden="true">
+              <strong className={cheapest ? styles.cheapestPrice : undefined} aria-hidden="true">
                 {formatMoney(reading.placed.point.price, currency)}
               </strong>
-              {reading.placed.point.cheapestOfDay ? (
-                <span className={styles.flag} aria-hidden="true">
-                  cheapest of the day
-                </span>
-              ) : null}
             </>
+          ) : reading.mark.price === null ? (
+            <span className={styles.muted} aria-hidden="true">
+              {absenceWords(reading.mark)}
+            </span>
           ) : (
-            <>
-              <strong aria-hidden="true">{formatFlightDate(reading.mark.day)}</strong>
-              <span className={styles.muted} aria-hidden="true">
-                whole date, no departure time
-              </span>
-              {reading.mark.price === null ? (
-                <span className={styles.muted} aria-hidden="true">
-                  {absenceWords(reading.mark)}
-                </span>
-              ) : (
-                <strong aria-hidden="true">{formatMoney(reading.mark.price, currency)}</strong>
-              )}
-            </>
+            <strong aria-hidden="true">{formatMoney(reading.mark.price, currency)}</strong>
           )}
         </p>
       </div>
@@ -2159,18 +2097,13 @@ export function DepartureChart({
         {zoomed ? `Showing ${rangeWords(period, view)} of ${caption}.` : ''}
       </p>
 
-      {/*
-        An idle frame has no note and no empty note row. A change into an error
-        or uncollected frame may move the following table, but those messages
-        need space only while they are actually being said.
-      */}
-      {notes.said[notes.live] ? (
+      {note ? (
         <p
           className={styles.note}
           data-testid="horizon-note"
           role={horizonError ? 'alert' : undefined}
         >
-          <span data-testid="horizon-note-live">{notes.said[notes.live]}</span>
+          <span data-testid="horizon-note-live">{note}</span>
         </p>
       ) : null}
     </figure>
@@ -2387,45 +2320,20 @@ function accessibleTail(
   return `${said} departing ${caption}.${range}${axis}${typical}`;
 }
 
-/**
- * The sentences under the chart that say why part of it is blank, and which of
- * them is the true one.
- *
- * **All of them rather than the live one**, because the box holding them must
- * not change height as the reader steps across the edge of a watched month —
- * they are rendered stacked, and only a set can size a box to its tallest
- * member. Which is live is an index into the same list, so the two cannot
- * disagree.
- *
- * Three states rather than two — 12.237. A horizon request can be in flight, it
- * can have failed, or it can have come back saying this route has none on disk.
- * Only the last is a fact about the route, and reading a null curve alone
- * reported all three as one.
- *
- * The collection stamp is in the sentence rather than tucked into a legend,
- * because a curve is only written when something moved: the one on screen can
- * be weeks old, and a price a reader is about to act on has to carry its age.
- *
- * **And the stamp no longer speaks for the whole frame.** The horizon is
- * assembled from every stored curve, so `capturedAt` is the freshest thing on
- * screen rather than the age of everything on it — printing it alone would
- * claim that freshness for dates that an older collection answered for. Where
- * the frame holds any of those, the sentence names how many and how far back
- * the oldest reaches, which is the figure a reader needs to decide whether to
- * trust the far end.
- */
 function horizonNote(
   days: FrameDay[],
   curve: CalendarCurve | null,
   loading: boolean,
   error: Error | null,
   priced: number,
-  marks: CurveMark[] = [],
-): { said: string[]; live: number } {
-  const needsCurve = days.some((day) => day.source === 'curve');
-  // Only the priced ones. An absence has no age, and counting the unanswered
-  // dates as "carried over" would put a number on the sentence that the chart
-  // has drawn nothing for.
+  marks: CurveMark[],
+): string | null {
+  if (!days.some((day) => day.source === 'curve')) return null;
+  if (error !== null) return `Booking horizon unavailable: ${error.message}.`;
+  if (loading) return 'Reading booking horizon…';
+  if (curve === null) return null;
+  if (priced === 0) return 'No prices in this frame.';
+
   const carried = marks.filter((mark) => mark.inherited && mark.price !== null);
   const oldest = carried.reduce<string | null>(
     (found, mark) =>
@@ -2434,50 +2342,6 @@ function horizonNote(
         : found,
     null,
   );
-  /*
-   * This used to hang off the capture stamp as a qualification of it — the
-   * stamp named the freshest thing on screen, and this said not everything on
-   * screen was that fresh. The stamp is gone, so the sentence has to stand up
-   * on its own: the fact it carries is not about the stamp, it is that some of
-   * these prices are older than the collection the reader is looking at.
-   */
-  const stale =
-    carried.length === 0 || oldest === null
-      ? ''
-      : `${carried.length} price${carried.length === 1 ? ' was' : 's were'} carried over from earlier collections, the oldest from ${collectedAtLabel(oldest)}, and ${carried.length === 1 ? 'is' : 'are'} drawn faint.`;
-  // The axis already shows a watched month; only operational state earns a
-  // note. `inside` remains an empty stack member so the live-index geometry
-  // does not change when chart states change.
-  const inside = '';
-  const failed = `Booking horizon unavailable: ${error?.message ?? 'no reason given'}.`;
-  const pending = 'Reading booking horizon…';
-  const uncollected =
-    'Booking horizon has not been collected; dates outside watched months are blank.';
-  const empty = 'No prices in this frame.';
-
-  /*
-   * A horizon that collected normally now says nothing.
-   *
-   * It used to name the capture time, and that sentence was the tallest in the
-   * stack — which, since the box is as tall as the tallest member by
-   * construction, was the one paying for the height in every other state too.
-   * When it is the *usual* state that has nothing worth reporting, the note is
-   * chrome. Only the four operational states earn a line, and the reader who
-   * wants the capture time still has the detail strip above.
-   *
-   * The normal case points at `inside`, the empty member that already exists to
-   * keep this stack's index geometry stable. It cannot be given a second empty
-   * string of its own: these are keyed by their text, and two would collide.
-   */
-  const said = [inside, failed, pending, uncollected, empty];
-  // Appended rather than always present, because an empty member here would
-  // collide with `inside`: the stack is keyed by its own text.
-  if (stale !== '') said.push(stale);
-
-  if (!needsCurve) return { said, live: 0 };
-  if (error !== null) return { said, live: 1 };
-  if (loading) return { said, live: 2 };
-  if (curve === null) return { said, live: 3 };
-  if (priced === 0) return { said, live: 4 };
-  return { said, live: stale === '' ? 0 : 5 };
+  if (oldest === null) return null;
+  return `${carried.length} price${carried.length === 1 ? ' was' : 's were'} carried over from earlier collections, the oldest from ${collectedAtLabel(oldest)}, and ${carried.length === 1 ? 'is' : 'are'} drawn faint.`;
 }

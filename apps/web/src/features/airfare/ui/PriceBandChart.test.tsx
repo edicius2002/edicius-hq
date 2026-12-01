@@ -208,7 +208,7 @@ describe('PriceBandChart crosshair', () => {
       '08-18, on 18/08/2026, 00:00 to 23:59. $130.00 to $160.00, median $139.00, across 4 observations. provider baseline $96.00.',
     );
     expect(screen.getByTestId('price-readout')).toHaveTextContent(
-      '18/08/2026$130.00–$160.00median $139.00$96.00',
+      /^min \$130\.00median \$139\.00max \$160\.00$/,
     );
     expect(screen.getByTestId('price-readout')).not.toHaveTextContent(
       /on |00:00|baseline|price axis/,
@@ -216,9 +216,9 @@ describe('PriceBandChart crosshair', () => {
   });
 
   it.each([
-    ['week', '2026-W34', '2026 wk 34', '17/08–23/08/2026'],
-    ['month', '2026-08', '2026-08', '01/08–31/08/2026'],
-  ] as const)('shows one compact %s period and no explanatory prose', (unit, key, label, date) => {
+    ['week', '2026-W34', '2026 wk 34'],
+    ['month', '2026-08', '2026-08'],
+  ] as const)('shows only the three observed prices for a %s', (unit, key, label) => {
     const svg = chart({
       ours: [bucket(key, label, 130, 160, 139)],
       baseline: [],
@@ -228,7 +228,7 @@ describe('PriceBandChart crosshair', () => {
     fireEvent.keyDown(svg, { key: 'ArrowRight' });
 
     expect(screen.getByTestId('price-readout')).toHaveTextContent(
-      `${date}$130.00–$160.00median $139.00`,
+      /^min \$130\.00median \$139\.00max \$160\.00$/,
     );
     expect(screen.getByTestId('price-readout')).not.toHaveTextContent(
       /on |between |00:00|baseline|price axis/,
@@ -318,47 +318,26 @@ describe('PriceBandChart crosshair', () => {
     fireEvent.pointerMove(svg, { clientX: 84, clientY: 100 });
     expect(screen.getByRole('status')).toHaveTextContent('provider baseline —.');
     expect(screen.getByTestId('price-readout')).toHaveTextContent(
-      '17/08/2026$118.00–$142.00median $125.00',
+      'min $118.00median $125.00max $142.00',
     );
     expect(screen.getByTestId('price-readout')).not.toHaveTextContent(/baseline|—$/);
   });
 
-  it('draws the time label on its own plate, not beside it', () => {
-    /*
-     * The bug this exists for: the plate was positioned as if the label were
-     * centred while the label was drawn end-anchored, because `.tagText` set
-     * `text-anchor: end` in the stylesheet and a CSS declaration beats a
-     * presentation attribute whatever its specificity. On screen `07-27` read
-     * as `7-27` — the leading `0` painted outside the plate onto the dark plot.
-     *
-     * jsdom has no `getBBox`, so the glyphs cannot be measured here. What it
-     * can pin is the relationship the placement rests on: the label anchored at
-     * the centre of its own plate. Combined with the anchor travelling with the
-     * plate out of `timeAxisTag`, that is the whole of the fix.
-     */
+  it('paints each crosshair value inside its own HTML label on the axis', () => {
     const svg = chart();
     fireEvent.pointerMove(svg, { clientX: 410, clientY: 100 });
 
-    const plate = screen.getByTestId('time-tag-plate');
-    const text = screen.getByTestId('time-tag-text');
-    const x = Number(plate.getAttribute('x'));
-    const width = Number(plate.getAttribute('width'));
-
-    expect(Number(text.getAttribute('x'))).toBeCloseTo(x + width / 2, 5);
-  });
-
-  it('gives the two tags the anchors their placements assume', () => {
-    // The price tag is right-aligned in a fixed margin and the time tag is
-    // centred on a hairline that moves. One shared anchor cannot serve both,
-    // which is exactly how the two got out of step.
-    const svg = chart();
-    fireEvent.pointerMove(svg, { clientX: 410, clientY: 100 });
-
-    const price = screen.getByTestId('price-tag-text').getAttribute('class');
-    const time = screen.getByTestId('time-tag-text').getAttribute('class');
-    expect(price).not.toBe(time);
-    expect(price).toMatch(/tagEnd/);
-    expect(time).toMatch(/tagMiddle/);
+    for (const [axis, anchor] of [
+      ['time', 'middle'],
+      ['price', 'end'],
+    ]) {
+      const plate = screen.getByTestId(`${axis}-tag-plate`);
+      const text = screen.getByTestId(`${axis}-tag-text`);
+      expect(plate.localName).toBe('foreignObject');
+      expect(plate.firstElementChild).toBe(text);
+      expect(text).toBeInstanceOf(HTMLDivElement);
+      expect(text).toHaveAttribute('data-anchor', anchor);
+    }
   });
 
   it('keeps the time tag on the plot at the ends of the series', () => {
@@ -482,10 +461,10 @@ describe('a period we never observed', () => {
 describe('the axis is a measure, not a list', () => {
   /** Where a period's own dot was drawn, by the label under it. */
   function dotAt(container: HTMLElement, label: string): number {
-    const title = [...container.querySelectorAll('title')].find((node) =>
+    const description = [...container.querySelectorAll('desc')].find((node) =>
       node.textContent?.startsWith(`${label}:`),
     )!;
-    return Number(title.parentElement!.querySelector('circle')!.getAttribute('cx'));
+    return Number(description.parentElement!.querySelector('circle')!.getAttribute('cx'));
   }
 
   it('leaves a fortnight the collector was down as wide as a fortnight', () => {
@@ -682,14 +661,7 @@ describe('the crosshair over a period with no median of ours', () => {
     expect(screen.getByTestId('price-tag-text')).toHaveAttribute('data-source', 'ours');
   });
 
-  it('keeps source words in the live region while the visible row stays numeric', () => {
-    /*
-     * The plate has room for a figure and nothing else — the margin is 76 view
-     * units and a long-haul fare in soles fills it — so the ink carries the
-     * attribution and every reading that is not ink has to carry it too. A
-     * screen reader hears the live region. The row keeps the available figures
-     * and an underline on the one the plate is showing.
-     */
+  it('shows the three statistics only for periods with observed fares', () => {
     const svg = chartWithHole();
     svg.focus();
 
@@ -697,13 +669,13 @@ describe('the crosshair over a period with no median of ours', () => {
     expect(screen.getByRole('status')).toHaveTextContent(
       'Price axis shows the provider’s baseline, $96.00.',
     );
-    expect(screen.getByTestId('price-readout')).toHaveTextContent('19/08/2026$96.00');
+    expect(screen.getByTestId('price-readout')).toBeEmptyDOMElement();
     expect(screen.getByTestId('price-readout')).not.toHaveTextContent(/axis|baseline|median|—/);
 
     fireEvent.keyDown(svg, { key: 'ArrowLeft' });
     expect(screen.getByRole('status')).toHaveTextContent('Price axis shows our median, $125.00.');
     expect(screen.getByTestId('price-readout')).toHaveTextContent(
-      '17/08/2026$118.00–$142.00median $125.00',
+      'min $118.00median $125.00max $142.00',
     );
     expect(screen.getByTestId('price-readout')).not.toHaveTextContent(/axis|baseline/);
   });
@@ -717,17 +689,12 @@ describe('the crosshair over a period with no median of ours', () => {
     svg.focus();
 
     fireEvent.keyDown(svg, { key: 'ArrowLeft' });
-    const provider = screen.getByTestId('price-tag-plate').getAttribute('class');
-    expect(screen.getByTestId('price-tag-plate')).toHaveAttribute('data-source', 'baseline');
-    expect(provider).toMatch(/tagBaseline/);
-    expect(screen.getByTestId('price-tag-text').getAttribute('class')).toMatch(/tagTextBaseline/);
+    expect(screen.getByTestId('price-tag-text')).toHaveAttribute('data-source', 'baseline');
     expect(screen.getByTestId('price-hair').getAttribute('class')).toMatch(/hairBaseline/);
     expect(screen.getByTestId('baseline-marker')).toBeInTheDocument();
 
     fireEvent.keyDown(svg, { key: 'ArrowLeft' });
-    const mine = screen.getByTestId('price-tag-plate').getAttribute('class');
-    expect(mine).not.toBe(provider);
-    expect(mine).not.toMatch(/tagBaseline/);
+    expect(screen.getByTestId('price-tag-text')).toHaveAttribute('data-source', 'ours');
     expect(screen.getByTestId('price-hair').getAttribute('class')).not.toMatch(/hairBaseline/);
     expect(screen.queryByTestId('baseline-marker')).not.toBeInTheDocument();
   });
@@ -766,7 +733,7 @@ describe('the crosshair over a period with no median of ours', () => {
     expect(screen.getByTestId('time-tag-text')).toHaveTextContent('08-19');
     expect(screen.queryByTestId('price-tag-text')).not.toBeInTheDocument();
     expect(screen.queryByTestId('price-hair')).not.toBeInTheDocument();
-    expect(screen.getByTestId('price-readout')).toHaveTextContent('19/08/2026');
+    expect(screen.getByTestId('price-readout')).toBeEmptyDOMElement();
     expect(screen.getByTestId('price-readout')).not.toHaveTextContent(/axis|baseline|board/);
   });
 
@@ -789,55 +756,9 @@ describe('the crosshair over a period with no median of ours', () => {
   });
 });
 
-/**
- * The measured absence still needs a key because its square alone does not
- * say whether the board was empty or never checked. The series and the gaps
- * already have names in the chart's accessible description, so their former
- * legend entries only took space below the axis.
- */
-describe('the remaining absence key', () => {
-  const NONE_ON_THE_18TH = [{ key: '2026-08-18', label: '08-18', count: 2 }];
-
-  function legend() {
-    const { container } = render(
-      <PriceBandChart
-        ours={OURS}
-        baseline={BASELINE}
-        unsold={NONE_ON_THE_18TH}
-        currency="USD"
-        axis={calendarAxis('day')}
-        label="Cheapest fare for LIM to CUZ"
-      />,
-    );
-    return [...container.querySelectorAll('figcaption span')];
-  }
-
-  it('keeps only the measured empty-board mark', () => {
-    const entries = legend();
-    expect(entries).toHaveLength(1);
-    expect(entries[0]).toHaveTextContent('None on sale');
-    expect(entries[0]).toHaveAttribute('title', 'None on sale');
-  });
-
-  it('removes the other legend entries while the chart still describes its series', () => {
-    legend();
-    expect(screen.queryByText('Our observations')).not.toBeInTheDocument();
-    expect(screen.queryByText('Usually costs')).not.toBeInTheDocument();
-    expect(screen.queryByText('Nobody looked')).not.toBeInTheDocument();
-    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/our median/);
-    expect(screen.getByRole('img').getAttribute('aria-label')).toMatch(/provider/);
-  });
-
-  it('omits the caption when there are no empty boards', () => {
-    const { container } = render(
-      <PriceBandChart
-        ours={OURS}
-        baseline={BASELINE}
-        currency="USD"
-        axis={calendarAxis('day')}
-        label="Cheapest fare for LIM to CUZ"
-      />,
-    );
-    expect(container.querySelector('figcaption')).toBeNull();
-  });
+it('shows the empty-board mark without a legend', () => {
+  chart({ unsold: [{ key: '2026-08-18', label: '08-18', count: 2 }] });
+  expect(screen.getByTestId('unsold-mark')).toBeInTheDocument();
+  expect(screen.queryByText('None on sale')).not.toBeInTheDocument();
+  expect(screen.getByRole('img').closest('figure')?.querySelector('figcaption')).toBeNull();
 });

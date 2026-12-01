@@ -6,12 +6,20 @@ import sys
 from itertools import pairwise
 from pathlib import Path
 
+import pytest
 
-def test_near_profile_48h_gaps_and_guards():
+
+@pytest.mark.parametrize("stage", ["1", "2", "3"])
+def test_near_profile_48h_gaps_and_guards(stage):
     subprocess.run(
         [sys.executable, __file__, "simulate"],
         cwd=Path(__file__).resolve().parents[2],
-        env={**os.environ, "PYTHONPATH": ".", "AIRFARE_NEAR_PILOT": "1"},
+        env={
+            **os.environ,
+            "PYTHONPATH": ".",
+            "AIRFARE_NEAR_PILOT": "1",
+            "AIRFARE_CADENCE_STAGE": stage,
+        },
         check=True,
     )
 
@@ -22,13 +30,16 @@ def simulate():
     from app.services.fare_schedule import due_now, poll_minutes
 
     start = datetime(2026, 12, 1, tzinfo=UTC)
+    stage = int(os.environ["AIRFARE_CADENCE_STAGE"])
+    mid_minutes = 30 if stage >= 2 else 60
+    later_minutes = 120 if stage >= 3 else 240
     assert [poll_minutes(d) for d in (0, 14, 15, 45, 46, 120, 121, 330)] == [
         10,
         10,
-        60,
-        60,
-        240,
-        240,
+        mid_minutes,
+        mid_minutes,
+        later_minutes,
+        later_minutes,
         1440,
         1440,
     ]
@@ -54,6 +65,12 @@ def simulate():
     assert not due_now([near], failure, start, failed_checks={near})[0].ready
     assert due_now([near], failure, start + timedelta(minutes=10), failed_checks={near})[0].ready
     assert not due_now([near], failure, start, horizon_pending={near})[0].ready
+    for ahead, every, enabled in ((20, mid_minutes, stage >= 2), (70, later_minutes, stage >= 3)):
+        flight = ("LIM", "SCL", (start + timedelta(days=ahead)).date().isoformat())
+        after = start + timedelta(minutes=every)
+        stamps = {flight: (start + timedelta(seconds=45)).isoformat()}
+        assert due_now([flight], stamps, after)[0].ready == enabled
+        assert not due_now([flight], stamps, after, failed_checks={flight})[0].ready
 
 
 if __name__ == "__main__":

@@ -108,9 +108,8 @@ tick starts a single 48-hour trial. The gate runs at most one collection per
 ten-minute UTC slot, with a next-minute retry when a manual pass holds the
 shared lock. Only selected departures zero through fourteen days away get
 the ten-minute board cadence. Their most recent failed read gets a 30-minute
-cooldown. Other boards retain the 60, 240 and 1440 minute intervals and route
-calendars remain daily. After expiry, passes return to 15-minute slots and
-near boards return to 30 minutes. A reboot does not extend the trial.
+cooldown. Other boards initially retain the 60, 240 and 1440 minute intervals
+and route calendars remain daily. A reboot does not extend the trial.
 
 The first tick logs the start and end as Unix timestamps in the Airfare
 service journal. Use the start timestamp converted to ISO 8601 and the watch
@@ -119,6 +118,26 @@ Compare the pilot with the preceding 48 hours. The target is at least 95% of
 near intervals within 12 minutes. Check route-date coverage, errors and manual
 claim delays before expanding the pilot. The report includes the uncovered
 window edges and assumes the selected routes and months stayed fixed.
+
+At expiry the Pi evaluates both valid-read gaps and the fraction of scheduled
+slots containing a valid read. Each must meet 95%, with a valid read for every
+measurable selected route-date and an unchanged watch document during the
+window. Departures already eligible for compaction are excluded. All manual
+requests must have been claimed in the window and the longest claim delay
+must be at most the longest observed in the 48 hours before the pilot.
+Both windows need manual observations for this comparison.
+
+Passing the first review keeps near boards at ten minutes and moves selected
+15–45 day boards to thirty minutes. After 48 hours on this profile, a second
+review checks both bands (gaps up to 12 and 32 minutes respectively) before
+moving selected 46–120 day boards to two hours. Farther boards and the
+whole-route calendar remain daily. Failed reads use their original cooldown.
+
+A failed first review restores the original schedule. A failed second review
+restores the ten-minute near profile with hourly 15–45 day boards. Unavailable
+database access uses the same fallback and retries the fixed review window
+after fifteen minutes. The decision and reason are logged in the Airfare
+service journal and saved in `airfare-cadence-review.json` under `LOCAL_DATA_DIR`.
 
 ## Routine Pi release updates
 

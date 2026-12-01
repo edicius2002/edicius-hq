@@ -1,17 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { searchSymbols, type SymbolHit } from '@/shared/api/market';
 
+import { matchSymbols, useSymbolCatalog } from '../data/symbolCatalog';
 import styles from './SymbolSearch.module.css';
-
-/**
- * Find a symbol and follow it.
- *
- * The search is debounced because it runs against the same upstream budget
- * everything else does, and typing "microsoft" would otherwise be nine
- * requests for one answer.
- */
-const DEBOUNCE_MS = 300;
 
 type SymbolSearchProps = {
   onPick: (symbol: string, name: string) => void;
@@ -27,55 +19,35 @@ export function SymbolSearch({ onPick, following }: SymbolSearchProps) {
     status: 'loading' | 'success' | 'error';
     hits: SymbolHit[];
   } | null>(null);
-  const [retry, setRetry] = useState(0);
-  const generation = useRef(0);
-  const boxRef = useRef<HTMLDivElement | null>(null);
-
-  /**
-   * The symbol a pick last set `query` to, so the search effect below can
-   * tell "the field holds what was just chosen" apart from "the field holds
-   * something the user is still typing" — both are non-empty strings, but
-   * only the second should re-open the results list and search again. Any
-   * further edit clears it in `onChange`, which is what lets typing over a
-   * picked symbol search again rather than staying stuck closed.
-   *
-   * State rather than a ref: the results list below reads it during render to
-   * decide whether it is open at all.
-   */
+  const catalog = useSymbolCatalog();
+  const input = useRef<HTMLInputElement>(null);
+  const pending = useRef<AbortController | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
-
-  useEffect(() => {
-    const request = ++generation.current;
-    if (query === picked || dismissed) return;
-
-    const wanted = query.trim();
-    if (wanted.length < 2) return;
-
-    const controller = new AbortController();
-    const id = setTimeout(() => {
-      searchSymbols(wanted, controller.signal)
-        .then((answer) => {
-          if (generation.current === request && !controller.signal.aborted) {
-            setResult({ query: wanted, status: 'success', hits: answer.results });
-          }
-        })
-        .catch(() => {
-          if (generation.current === request && !controller.signal.aborted) {
-            setResult({ query: wanted, status: 'error', hits: [] });
-          }
-        });
-    }, DEBOUNCE_MS);
-
-    return () => {
-      generation.current += 1;
-      clearTimeout(id);
-      controller.abort();
-    };
-  }, [query, picked, retry, dismissed]);
-
   const wanted = query.trim();
-  const current = query !== picked && result?.query === wanted ? result : null;
-  const hits = current?.status === 'success' ? current.hits : [];
+  const open = Boolean(wanted) && query !== picked && !dismissed;
+  const local = useMemo(
+    () => (open && catalog ? matchSymbols(catalog, wanted) : []),
+    [catalog, open, wanted],
+  );
+  const current = open && result?.query === wanted ? result : null;
+  const hits = current?.status === 'success' && current.hits.length ? current.hits : local;
+
+  useEffect(() => () => pending.current?.abort(), []);
+
+  async function searchProvider() {
+    input.current?.focus();
+    pending.current?.abort();
+    const controller = new AbortController();
+    pending.current = controller;
+    setResult({ query: wanted, status: 'loading', hits: [] });
+    try {
+      const answer = await searchSymbols(wanted, controller.signal);
+      if (!controller.signal.aborted)
+        setResult({ query: wanted, status: 'success', hits: answer.results });
+    } catch {
+      if (!controller.signal.aborted) setResult({ query: wanted, status: 'error', hits: [] });
+    }
+  }
 
   /**
    * Picking sets the field to the symbol chosen rather than clearing it —
@@ -84,7 +56,7 @@ export function SymbolSearch({ onPick, following }: SymbolSearchProps) {
    * only in a caller's own "Selected: X" line beside it.
    */
   function pick(hit: SymbolHit) {
-    generation.current += 1;
+    pending.current?.abort();
     setPicked(hit.symbol);
     onPick(hit.symbol, hit.name);
     setQuery(hit.symbol);
@@ -92,14 +64,15 @@ export function SymbolSearch({ onPick, following }: SymbolSearchProps) {
   }
 
   return (
-    <div className={styles.search} ref={boxRef}>
+    <div className={styles.search}>
       <input
+        ref={input}
         className={styles.input}
         value={query}
         placeholder="Symbol"
         aria-label="Search a symbol"
         onChange={(event) => {
-          generation.current += 1;
+          pending.current?.abort();
           setPicked(null);
           setDismissed(false);
           setQuery(event.target.value);
@@ -116,36 +89,21 @@ export function SymbolSearch({ onPick, following }: SymbolSearchProps) {
             pick(hits[0] ?? { symbol: query, name: query, kind: '', exchange: null });
           }
           if (event.key === 'Escape') {
-            generation.current += 1;
+            pending.current?.abort();
             setDismissed(true);
             setResult(null);
           }
         }}
       />
 
-      {query.trim().length >= 2 && query !== picked && !dismissed ? (
+      {open ? (
         <ul className={styles.results} aria-label="Search results">
-          {!current || current.status === 'loading' ? (
-            <li className={styles.hint}>Searching…</li>
-          ) : null}
+          {current?.status === 'loading' ? <li className={styles.hint}>Searching…</li> : null}
+          {!current && !catalog ? <li className={styles.hint}>Loading symbol catalog…</li> : null}
           {current?.status === 'success' && !hits.length ? (
             <li className={styles.hint}>Nothing found.</li>
           ) : null}
-          {current?.status === 'error' ? (
-            <li className={styles.hint}>
-              Search failed.{' '}
-              <button
-                type="button"
-                onClick={() => {
-                  setResult(null);
-                  setRetry((value) => value + 1);
-                }}
-              >
-                Retry search
-              </button>
-            </li>
-          ) : null}
-
+          {current?.status === 'error' ? <li className={styles.hint}>Search failed.</li> : null}
           {hits.map((hit) => {
             const already = following.has(hit.symbol);
             return (
@@ -169,6 +127,13 @@ export function SymbolSearch({ onPick, following }: SymbolSearchProps) {
               </li>
             );
           })}
+          {(!current || current.status === 'error') && (
+            <li className={styles.hint}>
+              <button type="button" onClick={() => void searchProvider()}>
+                {current?.status === 'error' ? 'Retry search' : 'Search provider'}
+              </button>
+            </li>
+          )}
         </ul>
       ) : null}
     </div>

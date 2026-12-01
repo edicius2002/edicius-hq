@@ -107,6 +107,7 @@ describe('Positions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Add position' }));
     await user.type(screen.getByRole('textbox', { name: 'Search a symbol' }), 'ms');
+    await user.click(screen.getByRole('button', { name: 'Search provider' }));
     await user.click(await screen.findByRole('button', { name: /MSFT Microsoft Corporation/i }));
     expect(screen.getByText('Selected: MSFT')).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Search a symbol' })).toHaveValue('MSFT');

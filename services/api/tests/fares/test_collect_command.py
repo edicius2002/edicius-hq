@@ -75,11 +75,18 @@ def test_scheduled_pass_waits_for_a_manual_lock_then_collects_once(monkeypatch, 
         lambda *, lock_wait_seconds: lock_waits.append(lock_wait_seconds) or 0,
     )
     result = []
+    waiting = threading.Event()
+
+    def retry(seconds):
+        waiting.set()
+        time.sleep(seconds)
+
+    monkeypatch.setattr(script, "time", SimpleNamespace(monotonic=time.monotonic, sleep=retry))
 
     with exclusive_process_lock("airfare"):
         runner = threading.Thread(target=lambda: result.append(script.main()))
         runner.start()
-        time.sleep(0.05)
+        assert waiting.wait(timeout=2)
         assert runner.is_alive()
         assert lock_waits == []
 
@@ -87,7 +94,16 @@ def test_scheduled_pass_waits_for_a_manual_lock_then_collects_once(monkeypatch, 
     assert not runner.is_alive()
     assert result == [0]
     assert len(lock_waits) == 1
-    assert lock_waits[0] >= 0.05
+    assert lock_waits[0] > 0
+
+
+def test_near_pilot_defers_immediately_to_manual_collection(monkeypatch, tmp_path):
+    script = load_collect_script()
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(script, "AIRFARE_NEAR_PILOT", True)
+    monkeypatch.setattr(script, "time", SimpleNamespace(monotonic=time.monotonic))
+    with exclusive_process_lock("airfare"):
+        assert script.main() == 75
 
 
 def test_scheduled_pass_defers_after_bounded_lock_wait(monkeypatch, tmp_path, caplog):
@@ -357,14 +373,15 @@ def test_a_stored_route_still_naming_a_focus_becomes_a_watch(tmp_path):
     repaired, which is what the web normalizer does with it too.
     """
     script = load_collect_script()
+    month = coming_months(1)[0]
     watches, dropped = script.to_watches(
         [
             {
                 "origin": "aqp",
                 "destination": "lim",
-                "month": "2026-11",
+                "month": month,
                 "currency": "usd",
-                "focusDate": "2026-11-14",
+                "focusDate": f"{month}-14",
             }
         ]
     )
@@ -373,7 +390,7 @@ def test_a_stored_route_still_naming_a_focus_becomes_a_watch(tmp_path):
     assert (watches[0].origin, watches[0].destination, watches[0].month) == (
         "AQP",
         "LIM",
-        "2026-11",
+        month,
     )
     assert not hasattr(watches[0], "focus")
 
@@ -583,6 +600,7 @@ def test_the_scheduled_command_runs_a_whole_dry_pass(tmp_path):
     `--dry-run` reaches nothing, which is the only way this may ever be tested:
     one real request from a test is one real request from this address.
     """
+    month = coming_months(1)[0]
     data = tmp_path / "local-data"
     (data / "kv").mkdir(parents=True)
     (data / "kv" / "airfare-routes.json").write_text(
@@ -592,9 +610,9 @@ def test_the_scheduled_command_runs_a_whole_dry_pass(tmp_path):
                     {
                         "origin": "AQP",
                         "destination": "LIM",
-                        "month": "2026-11",
+                        "month": month,
                         "currency": "USD",
-                        "focusDate": "2026-11-14",
+                        "focusDate": f"{month}-14",
                     }
                 ]
             }

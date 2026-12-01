@@ -101,6 +101,25 @@ persistent catch-up, and 30-second jitter. Airfare is bounded with
 `TimeoutStartSec=20min`: this permits its 15-minute scheduled pass plus small
 startup/teardown overhead, while preventing an unbounded one-shot.
 
+## Airfare near-departure pilot
+
+On the pilot release, the Airfare timer wakes each minute. The first scheduled
+tick starts a single 48-hour trial. The gate runs at most one collection per
+ten-minute UTC slot, with a next-minute retry when a manual pass holds the
+shared lock. Only selected departures zero through fourteen days away get
+the ten-minute board cadence. Their most recent failed read gets a 30-minute
+cooldown. Other boards retain the 60, 240 and 1440 minute intervals and route
+calendars remain daily. After expiry, passes return to 15-minute slots and
+near boards return to 30 minutes. A reboot does not extend the trial.
+
+The first tick logs the start and end as Unix timestamps in the Airfare
+service journal. Use the start timestamp converted to ISO 8601 and the watch
+owner ID with `ops/pi/airfare-pilot-report.sql` against the read replica.
+Compare the pilot with the preceding 48 hours. The target is at least 95% of
+near intervals within 12 minutes. Check route-date coverage, errors and manual
+claim delays before expanding the pilot. The report includes the uncovered
+window edges and assumes the selected routes and months stayed fixed.
+
 ## Routine Pi release updates
 
 `refs/heads/pi-production` is the only source for unattended updates. The

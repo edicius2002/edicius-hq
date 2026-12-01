@@ -109,6 +109,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "services" / "api"))
 
 from app.config import (  # noqa: E402
+    AIRFARE_NEAR_PILOT,
     CALENDAR_REQUESTS_PER_PAIR,
     MAX_DEPARTURE_HORIZON_DAYS,
     SCHEDULER_INTERVAL_MINUTES,
@@ -679,7 +680,7 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
 
 def main() -> int:
     started = time.monotonic()
-    deadline = started + LOCK_WAIT_SECONDS
+    deadline = started + (0 if AIRFARE_NEAR_PILOT else LOCK_WAIT_SECONDS)
     while True:
         try:
             with exclusive_process_lock("airfare"):

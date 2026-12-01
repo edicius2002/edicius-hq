@@ -6,17 +6,13 @@ import math
 import re
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from playwright.sync_api import sync_playwright
 
-OBSERVER = (
-    Path(__file__)
-    .with_name("precios_paint_observer.js")
-    .read_text(encoding="utf-8-sig")
-)
+OBSERVER = Path(__file__).with_name("precios_paint_observer.js").read_text(encoding="utf-8-sig")
 LINK = 'a[href="/precios-pe"]:visible'
 
 
@@ -38,12 +34,9 @@ def summary(samples):
     result = {}
     for mode in ("cold", "warm"):
         group = [s for s in samples if s["mode"] == mode]
-        offers = sorted(
-            s["visible_ms"]["offer"] for s in group if "offer" in s["visible_ms"]
-        )
+        offers = sorted(s["visible_ms"]["offer"] for s in group if "offer" in s["visible_ms"])
         first = {
-            k: sum(s["first"] == k for s in group)
-            for k in ("offer", "empty", "error", "timeout")
+            k: sum(s["first"] == k for s in group) for k in ("offer", "empty", "error", "timeout")
         }
         result[mode] = {
             "attempts": len(group),
@@ -53,9 +46,7 @@ def summary(samples):
                 any(r["status"] == 504 for r in s["requests"]) for s in group
             ),
             "offer_ms": {
-                f"p{p}": offers[math.ceil(p * len(offers) / 100) - 1]
-                if offers
-                else None
+                f"p{p}": offers[math.ceil(p * len(offers) / 100) - 1] if offers else None
                 for p in (50, 95)
             },
         }
@@ -147,9 +138,7 @@ def main():
         "Warm repeats the same HQ navigation with the cache retained. Server cache state "
         "is uncontrolled. Nearest-rank offer percentiles use attempts with a visible offer.",
     )
-    parser.add_argument(
-        "--start-url", required=True, help="An HQ route with the Precios PE link"
-    )
+    parser.add_argument("--start-url", required=True, help="An HQ route with the Precios PE link")
     parser.add_argument("--pairs", type=int, default=1)
     parser.add_argument("--window-ms", type=int, default=32000)
     parser.add_argument("--channel", default="chrome")
@@ -185,7 +174,7 @@ def main():
                     flush=True,
                 )
                 input()
-            started = datetime.now(timezone.utc).isoformat()
+            started = datetime.now(UTC).isoformat()
             samples = []
             for _ in range(args.pairs):
                 for mode in ("cold", "warm"):

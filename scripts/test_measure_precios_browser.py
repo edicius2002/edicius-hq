@@ -70,9 +70,7 @@ class MeasurementTest(unittest.TestCase):
                     "recovered": '<div class="sin-datos" data-recover>Could not load recorded savings.</div>',
                     "empty": '<div class="sin-datos">No recorded opportunities for this category yet.</div>',
                 }
-                route.fulfill(
-                    status=504 if scenario == "error" else 200, body=payload[scenario]
-                )
+                route.fulfill(status=504 if scenario == "error" else 200, body=payload[scenario])
             else:
                 route.abort()
 
@@ -91,15 +89,11 @@ class MeasurementTest(unittest.TestCase):
                 ["/api/hq-ui/index.html", "/api/deals"],
             )
             row = sample["requests"][1]
-            self.assertEqual(
-                row["state"], "pending" if scenario == "pending" else "finished"
-            )
+            self.assertEqual(row["state"], "pending" if scenario == "pending" else "finished")
             if scenario == "error":
                 self.assertEqual(row["status"], 504)
             if scenario == "recovered":
-                self.assertGreater(
-                    sample["visible_ms"]["offer"], sample["visible_ms"]["error"]
-                )
+                self.assertGreater(sample["visible_ms"]["offer"], sample["visible_ms"]["error"])
             return sample
         finally:
             for route in unanswered:

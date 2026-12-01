@@ -15,6 +15,7 @@ const navItems = [
   { to: '/airfare', label: 'Airfare' },
   { to: '/seace/recent', label: 'SEACE' },
   { to: '/sentiment', label: 'Sentiment' },
+  { to: '/precios-pe', label: 'Precios PE' },
 ] as const;
 
 /**

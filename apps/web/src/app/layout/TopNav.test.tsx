@@ -117,7 +117,11 @@ describe('the narrow shell', () => {
 
     const nav = drawer();
     expect(nav).toBeInTheDocument();
-    expect(within(nav!).getAllByRole('link')).toHaveLength(7);
+    expect(within(nav!).getAllByRole('link')).toHaveLength(8);
+    expect(within(nav!).getByRole('link', { name: 'Precios PE' })).toHaveAttribute(
+      'href',
+      '/precios-pe',
+    );
     expect(within(nav!).getByRole('link', { name: 'SEACE' })).toHaveAttribute(
       'href',
       '/seace/recent',

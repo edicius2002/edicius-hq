@@ -34,6 +34,17 @@ export const appRoutes: RouteObject[] = [
       { path: 'seace/closed', element: <SeacePage /> },
       { path: 'seace/published', element: <SeacePage /> },
       { path: 'sentiment', element: <SentimentPage /> },
+      {
+        path: 'precios-pe',
+        element: (
+          <iframe
+            src="/api/precios?path=/"
+            title="Precios PE"
+            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+            referrerPolicy="no-referrer"
+          />
+        ),
+      },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -253,7 +253,7 @@ describe('Shell navigation', () => {
     expect(screen.queryByText(/^API(?: online| offline|…)?$/)).not.toBeInTheDocument();
   });
 
-  it('navigates between the six top-level tabs', async () => {
+  it('navigates between top-level tabs', async () => {
     const user = userEvent.setup();
     renderAt('/dashboard');
 
@@ -276,6 +276,10 @@ describe('Shell navigation', () => {
     nav = await openMenu(user);
     await user.click(within(nav).getByRole('link', { name: 'Sentiment' }));
     expect(await arrivesAt('Sentiment')).toBeInTheDocument();
+
+    nav = await openMenu(user);
+    await user.click(within(nav).getByRole('link', { name: 'Precios PE' }));
+    expect(screen.getByTitle('Precios PE')).toHaveAttribute('src', '/api/precios?path=/');
 
     nav = await openMenu(user);
     await user.click(within(nav).getByRole('link', { name: 'Dashboard' }));

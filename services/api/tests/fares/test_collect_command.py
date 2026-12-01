@@ -28,7 +28,6 @@ from unittest.mock import Mock
 import pytest
 from conftest import NOW
 
-from app.config import SCHEDULER_INTERVAL_MINUTES
 from app.services.collector_cloud import CollectorCloudUnavailable
 from app.services.fare_collector import (
     CalendarReport,
@@ -72,7 +71,7 @@ def test_scheduled_pass_waits_for_a_manual_lock_then_collects_once(monkeypatch, 
     monkeypatch.setattr(
         script,
         "collect_main",
-        lambda *, lock_wait_seconds: lock_waits.append(lock_wait_seconds) or 0,
+        lambda: lock_waits.append(elapsed) or 0,
     )
     result = []
     waiting = threading.Event()
@@ -665,15 +664,7 @@ def test_the_scheduled_command_runs_a_whole_dry_pass(tmp_path):
     assert not (data / "fares" / "spend").exists()
 
 
-def test_the_scheduled_command_is_given_the_window_it_has_to_fit_inside(tmp_path, monkeypatch):
-    """
-    The plumbing, at the one call site that carries a deadline.
-
-    Asserted through the loaded script rather than by reading it, because the
-    thing that goes wrong here is an argument that stops being passed — which is
-    exactly how this file broke on `focusDate`, and is invisible to every check
-    that does not run it.
-    """
+def test_scheduled_scan_runs_without_an_elapsed_time_cutoff(tmp_path, monkeypatch):
     script = load_collect_script()
     seen: dict[str, object] = {}
 
@@ -707,16 +698,9 @@ def test_the_scheduled_command_is_given_the_window_it_has_to_fit_inside(tmp_path
     recorder = PassRecorder(source="cron", kind="board", gap=3.0)
     script._pass(args, recorder)
 
-    # It is the scheduler's own interval, and the boards get all of it here
-    # because `--no-calendar` means there is no horizon share to subtract.
-    assert seen["deadline_seconds"] == SCHEDULER_INTERVAL_MINUTES * 60
+    assert seen.get("deadline_seconds") is None
     assert seen["max_in_flight"] == 16
     assert script.REQUEST_GAP_SECONDS == 0.05
-
-    # Time spent waiting for the shared lock consumes the same timer interval.
-    args.lock_wait_seconds = 180.0
-    script._pass(args, recorder)
-    assert seen["deadline_seconds"] == SCHEDULER_INTERVAL_MINUTES * 60 - 180.0
 
 
 @pytest.mark.parametrize(

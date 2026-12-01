@@ -113,7 +113,6 @@ from app.config import (  # noqa: E402
     AIRFARE_NEAR_PILOT,
     CALENDAR_REQUESTS_PER_PAIR,
     MAX_DEPARTURE_HORIZON_DAYS,
-    SCHEDULER_INTERVAL_MINUTES,
     airfare_sync_enabled,
     daily_request_budget,
     kv_dir,
@@ -159,7 +158,7 @@ sys.stderr.reconfigure(encoding="utf-8", errors="replace")  # type: ignore[union
 
 ROUTES_KEY = "airfare-routes"
 LOGGER = logging.getLogger(__name__)
-# Leave room inside the 20-minute systemd deadline for the collection itself.
+# Defer to a later tick if a manual scan keeps the shared lock.
 LOCK_WAIT_SECONDS = 180.0
 LOCK_RETRY_SECONDS = 1.0
 
@@ -322,7 +321,7 @@ def per_day(watch: FareWatch, today: date) -> tuple[int, int]:
     return collectable, requests
 
 
-def collect_main(*, lock_wait_seconds: float = 0.0) -> int:
+def collect_main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--dry-run",
@@ -359,15 +358,8 @@ def collect_main(*, lock_wait_seconds: float = 0.0) -> int:
         ),
     )
     args = parser.parse_args()
-    args.lock_wait_seconds = lock_wait_seconds
 
-    # The pass's own record, opened before anything is read so that `wallMs`
-    # measures the whole invocation — which is the figure that matters, because
-    # the scheduled task is `MultipleInstances = IgnoreNew` every fifteen
-    # minutes and what has to fit inside that interval is *this process*, boards
-    # and horizon and start-up together, not either loop on its own. A pass that
-    # overruns makes the next firing disappear without a word; `fare_passes`
-    # carries the measurements.
+    # Include setup, boards and calendars in the recorded duration.
     recorder = PassRecorder(
         source="cron",
         # Known here rather than at the end: it is a property of what was
@@ -512,26 +504,6 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
         fit = "fits" if demand <= budget else "OVER"
         print(f"\ncadence demand: {demand} request(s)/day against a budget of {budget} -- {fit}")
 
-    # What one pass costs **in time**, which is a different question from what
-    # the watchlist costs in requests and is the one with a silent failure
-    # behind it.
-    #
-    # The scheduled task is `MultipleInstances = IgnoreNew` every
-    # SCHEDULER_INTERVAL_MINUTES, so a pass that overruns makes the next firing
-    # disappear without a word. The pass that overruns is also predictable: a
-    # month added today has no heartbeats, so nothing in it is `not-due` and the
-    # very next firing polls all thirty-one of its days. This is that worst
-    # case, which is also the first case after an edit — printed where somebody
-    # is deciding whether to add another month.
-    gap = args.gap if args.gap is not None else REQUEST_GAP_SECONDS
-    worst = sum(collectable for collectable, _ in (per_day(watch, today) for watch in watches))
-    worst_minutes = worst * gap / 60
-    print(
-        f"  worst pass: {worst} departure(s) x {gap}s = {worst_minutes:.1f} min of pacing "
-        f"against a {SCHEDULER_INTERVAL_MINUTES}-min scheduler interval -- "
-        f"{'fits' if worst_minutes < SCHEDULER_INTERVAL_MINUTES else 'OVERRUNS'}"
-    )
-
     # And what the day has actually spent, which is a different question from
     # what the watchlist costs and is the one that decides what this pass can
     # do. The demand above is a property of the watchlist; this is a property of
@@ -556,17 +528,6 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
         return 0
 
     kwargs = {} if args.gap is None else {"gap_seconds": args.gap}
-    # The boards get the scheduler's window minus what the horizon will want,
-    # because `wallMs` measures the whole invocation and the boards run first on
-    # purpose: a pass that runs out of goodwill should lose the cheap thing that
-    # repeats tomorrow. `--all` is a person at a terminal rather than a
-    # scheduler, so it carries no deadline — the same asymmetry `WINDOW_FULL`
-    # records for a browser press.
-    board_window = (
-        SCHEDULER_INTERVAL_MINUTES * 60
-        - getattr(args, "lock_wait_seconds", 0.0)
-        - (0 if args.no_calendar else calendar_demand * gap)
-    )
     if args.all:
         queries, unreadable = expand(watches)
         for what in unreadable:
@@ -584,7 +545,6 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
             collect_due(
                 watches,
                 pass_id=recorder.pass_id,
-                deadline_seconds=board_window,
                 max_in_flight=MAX_BOARD_IN_FLIGHT,
                 **kwargs,
             )
@@ -683,7 +643,7 @@ def main() -> int:
     while True:
         try:
             with exclusive_process_lock("airfare"):
-                return collect_main(lock_wait_seconds=time.monotonic() - started)
+                return collect_main()
         except ProcessLockUnavailable:
             remaining = deadline - time.monotonic()
             if remaining <= 0:

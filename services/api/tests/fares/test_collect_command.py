@@ -76,12 +76,16 @@ def test_scheduled_pass_waits_for_a_manual_lock_then_collects_once(monkeypatch, 
     )
     result = []
     waiting = threading.Event()
+    released = threading.Event()
+    elapsed = 0.0
 
     def retry(seconds):
+        nonlocal elapsed
+        elapsed += seconds
         waiting.set()
-        time.sleep(seconds)
+        assert released.wait(timeout=2)
 
-    monkeypatch.setattr(script, "time", SimpleNamespace(monotonic=time.monotonic, sleep=retry))
+    monkeypatch.setattr(script, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=retry))
 
     with exclusive_process_lock("airfare"):
         runner = threading.Thread(target=lambda: result.append(script.main()))
@@ -90,11 +94,12 @@ def test_scheduled_pass_waits_for_a_manual_lock_then_collects_once(monkeypatch, 
         assert runner.is_alive()
         assert lock_waits == []
 
+    released.set()
     runner.join(timeout=2)
     assert not runner.is_alive()
     assert result == [0]
     assert len(lock_waits) == 1
-    assert lock_waits[0] > 0
+    assert lock_waits[0] == 0.01
 
 
 def test_near_pilot_defers_immediately_to_manual_collection(monkeypatch, tmp_path):

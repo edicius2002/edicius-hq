@@ -474,6 +474,23 @@
 .seace {
   padding: var(--space-6);
 }
+.precios {
+  position: absolute;
+  inset: 0;
+  max-width: none;
+  overflow: hidden;
+  padding: 14px clamp(14px, 2vw, 20px);
+  pointer-events: none;
+}
+.catalogCards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--space-3);
+}
+.catalogCards > .frame {
+  grid-template-columns: 56px minmax(0, 1fr);
+  align-items: center;
+}
 .sentiment > .plot {
   min-height: 23rem;
 }

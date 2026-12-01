@@ -12,6 +12,7 @@ describe('PageSkeleton', () => {
     'investing',
     'airfare',
     'seace',
+    'precios',
     'sentiment',
     'login',
     'error',
@@ -30,6 +31,7 @@ describe('PageSkeleton', () => {
     ['investing', ['candlestick-chart', 'watchlist', 'positions', 'price-alerts']],
     ['airfare', ['route-map', 'fare-history-chart', 'departure-bars', 'flight-table']],
     ['seace', ['procurement-table']],
+    ['precios', ['catalog-navigation', 'catalog-offers']],
     ['sentiment', ['featured-history-chart', 'indicator-history-chart']],
   ] as const)('matches the real content on %s', (page, shapes) => {
     const { container } = render(<PageSkeleton page={page} />);
@@ -80,6 +82,8 @@ it.each([
   ['/airfare', 'airfare'],
   ['/seace/recent', 'seace'],
   ['/seace/closed', 'seace'],
+  ['/precios-pe', 'precios'],
+  ['/precios-pe/', 'precios'],
   ['/sentiment', 'sentiment'],
   ['/missing', 'error'],
 ] as const)('chooses the %s route silhouette', (path, page) => {

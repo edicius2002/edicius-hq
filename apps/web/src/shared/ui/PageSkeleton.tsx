@@ -11,6 +11,7 @@ export type PageSkeletonKind =
   | 'investing'
   | 'airfare'
   | 'seace'
+  | 'precios'
   | 'sentiment'
   | 'login'
   | 'error';
@@ -236,7 +237,7 @@ function ProjectionSkeleton() {
 
 /** Page silhouettes serve both code download and the first page-wide data load. */
 export function PageSkeleton({ page }: { page: PageSkeletonKind }) {
-  const label = page === 'login' ? 'Loading sign in' : `Loading ${page}`;
+  const label = `Loading ${page === 'login' ? 'sign in' : page === 'precios' ? 'Precios PE' : page}`;
   return (
     <section className={`${styles.page} ${styles[page]}`} role="status" aria-label={label}>
       <span className={styles.srOnly}>{label}…</span>
@@ -390,6 +391,27 @@ export function PageSkeleton({ page }: { page: PageSkeletonKind }) {
             ))}
           </div>
           <DataTable shape="procurement-table" rows={10} />
+        </>
+      ) : null}
+      {page === 'precios' ? (
+        <>
+          <Skeleton width={120} height={22} />
+          <div className={styles.viewTabs} data-skeleton-shape="catalog-navigation">
+            {[0, 1, 2, 3].map((i) => (
+              <Skeleton key={i} width={75} height={26} />
+            ))}
+          </div>
+          <div className={styles.catalogCards} data-skeleton-shape="catalog-offers">
+            {[0, 1, 2, 3].map((i) => (
+              <Frame key={i}>
+                <Skeleton width={56} height={56} />
+                <div className={styles.stack}>
+                  <Skeleton width="88%" height={14} />
+                  <Skeleton width="52%" height={16} />
+                </div>
+              </Frame>
+            ))}
+          </div>
         </>
       ) : null}
       {page === 'sentiment' ? (

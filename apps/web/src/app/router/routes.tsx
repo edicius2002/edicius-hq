@@ -5,6 +5,7 @@ import { Navigate, type RouteObject } from 'react-router-dom';
 import { AppShell } from '@/app/layout/AppShell';
 import { NotFoundPage } from '@/app/router/NotFoundPage';
 import { RouteErrorPage } from '@/app/router/RouteErrorPage';
+import { PreciosPage } from '@/features/precios/PreciosPage';
 
 import { routeModules } from './routeModules';
 
@@ -34,17 +35,7 @@ export const appRoutes: RouteObject[] = [
       { path: 'seace/closed', element: <SeacePage /> },
       { path: 'seace/published', element: <SeacePage /> },
       { path: 'sentiment', element: <SentimentPage /> },
-      {
-        path: 'precios-pe',
-        element: (
-          <iframe
-            src="/api/precios?path=/"
-            title="Precios PE"
-            sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-            referrerPolicy="no-referrer"
-          />
-        ),
-      },
+      { path: 'precios-pe', element: <PreciosPage /> },
       { path: '*', element: <NotFoundPage /> },
     ],
   },

@@ -13,7 +13,7 @@ import { fetchTweets, subscribeTweets, TWEET_WINDOW_MS } from './data/supabaseTw
 import { formatBogotaDateTime } from './lib/codexResetCalendar';
 import { UsdPenGadget } from './fx/UsdPenGadget';
 import { CodexResetOverview } from './ui/CodexResetOverview';
-import { ZoneClock } from './ui/ZoneClock';
+import { DashboardClocks } from './ui/DashboardClocks';
 import styles from './DashboardPage.module.css';
 
 const HANDLE = 'thsottiaux';
@@ -208,13 +208,7 @@ export function DashboardPage() {
       <h1 id="dashboard-title" className={styles.srOnly}>
         Dashboard
       </h1>
-      <div className={styles.titleRow}>
-        <ZoneClock label="PST" timeZone="Etc/GMT+8" />
-        <ZoneClock label="PT" timeZone="America/Los_Angeles" />
-        <ZoneClock label="PER" timeZone="America/Lima" />
-        <ZoneClock label="EST" timeZone="America/New_York" />
-        <ZoneClock label="ARG" timeZone="America/Argentina/Buenos_Aires" />
-      </div>
+      <DashboardClocks />
       <div className={styles.overview}>
         <CodexResetOverview query={codexResets} now={now} />
         <UsdPenGadget now={now} />

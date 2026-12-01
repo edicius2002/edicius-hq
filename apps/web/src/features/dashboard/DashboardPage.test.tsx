@@ -385,22 +385,18 @@ it('sets the USD/PEN gadget beside the Codex reset cards, above the posts', asyn
   ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 });
 
-it('shows five clocks in PST, PT, PER, EST, ARG order and keeps a hidden page heading', () => {
+it('shows the winter clock groups around UTC and keeps a hidden page heading', () => {
   vi.useFakeTimers();
-  vi.setSystemTime(new Date('2026-10-01T15:04:00Z'));
+  vi.setSystemTime(new Date('2026-12-01T15:04:00Z'));
   stubApi();
   renderPage();
 
   const title = screen.getByRole('heading', { level: 1, name: 'Dashboard' });
   expect(title).toHaveClass(/srOnly/);
   expect(screen.getByRole('region', { name: 'Dashboard' })).toContainElement(title);
-  expect(screen.getByLabelText('PST 07:04')).toBeInTheDocument();
-  expect(screen.getByLabelText('PT 08:04')).toBeInTheDocument();
   expect(
-    screen
-      .getAllByLabelText(/^(PST|PT|PER|EST|ARG) \d{2}:\d{2}$/)
-      .map((clock) => clock.getAttribute('aria-label')?.split(' ')[0]),
-  ).toEqual(['PST', 'PT', 'PER', 'EST', 'ARG']);
+    screen.getAllByLabelText(/ \d{2}:\d{2}$/).map((clock) => clock.getAttribute('aria-label')),
+  ).toEqual(['PST / PT 07:04', 'PER / EST 10:04', 'UTC 0 15:04', 'ARG / CHI 12:04', 'JST 00:04']);
 });
 
 it('does not display a prior owner’s tweets during an account switch', async () => {

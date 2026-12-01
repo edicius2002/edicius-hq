@@ -69,7 +69,7 @@ class TweetReplica:
 
     def fresh_rows(self, _handle: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Deduplicate by post id against retained JSONL, including this capture."""
-        known = self._known_ids()
+        known = self.known_ids()
         fresh: list[dict[str, Any]] = []
         for row in rows:
             post_id = row.get("id")
@@ -119,7 +119,7 @@ class TweetReplica:
             return None
         return row if isinstance(row, dict) else None
 
-    def _known_ids(self) -> set[str]:
+    def known_ids(self) -> set[str]:
         if not self.archive_path.exists():
             return set()
         known: set[str] = set()

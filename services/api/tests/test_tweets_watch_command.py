@@ -120,7 +120,7 @@ def test_once_captures_replays_and_exits_without_starting_watch_loop():
 
 
 def test_failed_capture_is_visible_during_backoff_and_recovers_in_a_new_run(tmp_path):
-    from app.services.tweet_watcher import TweetWatcher
+    from app.services.tweet_watcher import TabCaptureError, TimelineHTTPError, TweetWatcher
 
     async def scenario():
         stopped = asyncio.Event()
@@ -130,21 +130,30 @@ def test_failed_capture_is_visible_during_backoff_and_recovers_in_a_new_run(tmp_
             nonlocal attempts
             attempts += 1
             if attempts == 1:
-                raise TimeoutError()
+                raise TabCaptureError(
+                    "replies", TimelineHTTPError(403, "timeline"), [{"id": "partial-post"}]
+                )
             return [{"id": "recovered-post"}]
 
         watcher = TweetWatcher(data_dir=tmp_path, cycle=cycle)
         first, second = uuid.uuid4(), uuid.uuid4()
         cloud = Mock()
         cloud.begin_run.side_effect = [first, second]
-        cloud.fail_run.side_effect = lambda *_: watcher._wake.set()
+        cloud.fail_run.side_effect = lambda *_, **__: watcher._wake.set()
         cloud.heartbeat_run.side_effect = lambda *_: stopped.set()
         worker = load_script().run_worker(
             "sample", cloud, watcher, Mock(replay=Mock(return_value=0)), stopped
         )
         assert await asyncio.wait_for(worker, timeout=2) == 0
-        cloud.fail_run.assert_called_once_with(first, "timeline-timeout")
-        assert watcher.recent_ids("sample") == {"recovered-post"}
+        cloud.fail_run.assert_called_once_with(
+            first,
+            "x-http-403",
+            records={"seen": 1, "written": 1, "failed": 1},
+            failure_details={
+                "checks": [{"tab": "replies", "source": "timeline", "code": "x-http-403"}]
+            },
+        )
+        assert watcher.recent_ids("sample") == {"partial-post", "recovered-post"}
         cloud.heartbeat_run.assert_called_once_with(second, {"seen": 1, "written": 1, "failed": 0})
         cloud.finish_run.assert_called_once_with(second, {"seen": 1, "written": 1, "failed": 0})
 

@@ -19,7 +19,7 @@ from app.services.process_lock import (  # noqa: E402
     exclusive_process_lock,
 )
 from app.services.tweet_replica import TweetReplica  # noqa: E402
-from app.services.tweet_watcher import TweetWatcher  # noqa: E402
+from app.services.tweet_watcher import Failure, TweetWatcher  # noqa: E402
 
 LOGGER = logging.getLogger(__name__)
 
@@ -47,13 +47,27 @@ async def run_worker(
     try:
         records = {"seen": replayed, "written": replayed, "failed": 0}
 
-        def report_failure(code: str) -> None:
+        def report_failure(failure: Failure, written: int) -> None:
             nonlocal run_id
-            LOGGER.warning("X collection failed (%s)", code)
-            if run_id is None:
-                return
+            LOGGER.warning(
+                "X collection failed (%s), tab=%s source=%s new=%d",
+                failure.code,
+                failure.tab,
+                failure.source,
+                written,
+            )
+            records["seen"] += written
+            records["written"] += written
+            records["failed"] += 1
+            details = (
+                {"checks": [{"tab": failure.tab, "source": failure.source, "code": failure.code}]}
+                if failure.tab and failure.source
+                else None
+            )
             try:
-                cloud.fail_run(run_id, code)
+                if run_id is None:
+                    run_id = cloud.begin_run("x-posts")
+                cloud.fail_run(run_id, failure.code, records=dict(records), failure_details=details)
             except Exception:  # noqa: BLE001 - cloud health must not interrupt local retries
                 LOGGER.error("X worker could not mark its run failed")
                 return

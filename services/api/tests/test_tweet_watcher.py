@@ -2,12 +2,15 @@ import asyncio
 import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools" / "x-scraper"))
 
 from x_scraper import is_timeline_url
 
 from app.services import tweet_watcher
+from app.services.tweet_replica import TweetReplica
 from app.services.tweet_watcher import (
     BrowserLoop,
     TweetWatcher,
@@ -257,8 +260,12 @@ class _FakePage:
         self.url = url
         self.visited.append(url)
         operation, payload = self.answers[url]
+        reply = _FakeReply(f"https://x.com/i/api/graphql/abc/{operation}", payload)
+        if isinstance(payload, int):
+            reply.status = payload
+            reply.request = SimpleNamespace(resource_type="xhr")
         for handler in list(self.handlers):
-            result = handler(_FakeReply(f"https://x.com/i/api/graphql/abc/{operation}", payload))
+            result = handler(reply)
             if result is not None:
                 await result
 
@@ -270,10 +277,9 @@ def test_is_timeline_url_knows_both_tabs_operations():
 
 
 def test_main_document_refusal_survives_the_navigation_error(tmp_path):
-    from types import SimpleNamespace
-
     class BlockedPage(_FakePage):
         async def goto(self, url, **kwargs):
+            self.visited.append(url)
             reply = SimpleNamespace(
                 url=url,
                 status=403,
@@ -295,7 +301,52 @@ def test_main_document_refusal_survives_the_navigation_error(tmp_path):
         await watcher.run_once("sample")
         assert watcher.current().state == "failed"
         assert "403" in watcher.current().error
+        assert "posts (document)" in watcher.current().error
+        assert page.visited == ["https://x.com/sample"]
+        assert watcher.current().new == 0
         assert page.handlers == []
+
+    asyncio.run(scenario())
+
+
+def test_posts_are_saved_once_when_replies_timeline_refuses_the_pass(tmp_path):
+    async def scenario():
+        stamp = "Fri Aug 28 15:04:29 +0000 2026"
+        cloud = Mock()
+        replica = TweetReplica(tmp_path / "sample.jsonl", cloud)
+        watcher = TweetWatcher(data_dir=tmp_path, replica=replica)
+        await watcher.record("sample", [{"id": "old", "date": stamp}])
+        cloud.upsert_tweets.reset_mock()
+        page = _FakePage(
+            {
+                "https://x.com/sample": (
+                    "UserOriginalsTimeline",
+                    {"data": [_tweet("fresh", stamp, "post"), _tweet("old", stamp, "old post")]},
+                ),
+                "https://x.com/sample/with_replies": ("UserRepliesTimeline", 403),
+            }
+        )
+        watcher._context = object()
+        watcher._page = page
+        watcher._cycle = watcher._capture_on_browser_loop
+        failures = []
+        watcher.set_run_observer(None, on_failure=lambda err, new: failures.append((err, new)))
+        for expected in (1, 0):
+            await watcher.run_once("sample")
+            err, new = failures[-1]
+            assert (new, err.code, err.tab, err.source) == (
+                expected,
+                "x-http-403",
+                "replies",
+                "timeline",
+            )
+            assert watcher.current().state == "failed"
+            assert watcher.current().new == expected
+        assert watcher.recent_ids("sample") == {"fresh", "old"}
+        assert len((tmp_path / "sample.jsonl").read_text().splitlines()) == 2
+        cloud.upsert_tweets.assert_called_once()
+        assert [row["post_id"] for row in cloud.upsert_tweets.call_args.args[0]] == ["fresh"]
+        assert not page.handlers
 
     asyncio.run(scenario())
 

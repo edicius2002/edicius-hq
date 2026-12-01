@@ -358,7 +358,8 @@ HISTORY_HORIZON_DAYS = 200
 # appeared across 11.5 hours. Below half an hour the marginal information is
 # close to zero, and 15 minutes is the point past which we would only be
 # spending the one budget that matters.
-MIN_POLL_MINUTES = 15
+AIRFARE_NEAR_PILOT = os.getenv("AIRFARE_NEAR_PILOT") == "1"
+MIN_POLL_MINUTES = 10 if AIRFARE_NEAR_PILOT else 15
 
 # Polling ceiling. Slower than daily puts us below the resolution of the
 # history Google gives away for free, which is already one point per day.
@@ -470,14 +471,14 @@ BUSIEST_DAY_ON_RECORD = 329
 # building — the first scheduled pass after a month is added polls every day of
 # it, because a brand-new month has no heartbeats and nothing in it is
 # `not-due`.
-SCHEDULER_INTERVAL_MINUTES = 15
+SCHEDULER_INTERVAL_MINUTES = 10 if AIRFARE_NEAR_PILOT else 15
 
 # Cadence against how far away the departure is, as (days out, minutes between
 # polls). The shape follows the measurement: at 14 days out a fare moved on 27%
 # of days with a median jump of 14%, while at 150 days it moved on 22% of days
 # by 1.7% — the same frequency carrying a twentieth of the news.
 DEFAULT_CADENCE_MINUTES: tuple[tuple[int, int], ...] = (
-    (14, 30),
+    (14, 10 if AIRFARE_NEAR_PILOT else 30),
     (45, 60),
     (120, 240),
     (MAX_DEPARTURE_HORIZON_DAYS, 24 * 60),

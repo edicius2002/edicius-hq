@@ -794,6 +794,9 @@ async def collect_due(
             horizon_pending=frozenset(
                 key for key, (_, status) in latest.items() if status == HORIZON_PENDING
             ),
+            failed_checks=frozenset(
+                key for key, (_, status) in latest.items() if status == "error"
+            ),
             cadence=cadence,
             budget=allowance.remaining(),
             force=force,

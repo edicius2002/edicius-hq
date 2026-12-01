@@ -146,6 +146,7 @@ def due_now(
     budget: int | None = None,
     force: bool = False,
     horizon_pending: frozenset[tuple[str, str, str]] = frozenset(),
+    failed_checks: frozenset[tuple[str, str, str]] = frozenset(),
 ) -> list[Due]:
     """
     Which departures to look at on this pass: the nearest first.
@@ -247,9 +248,20 @@ def due_now(
         every = HORIZON_RETRY_MINUTES if key in horizon_pending else poll_minutes(days_out, cadence)
         seen = last_checked.get(key)
         previous = _parse_stamp(seen)
+        threshold = now - timedelta(minutes=every)
+        if every == 10 and days_out <= 14:
+            if key in failed_checks:
+                every = 30
+                threshold = now - timedelta(minutes=every)
+            else:
+                # A successful read can finish shortly after its ten-minute
+                # slot begins. Allow up to two minutes of drift, but never
+                # repeat in the same UTC slot or just after a manual read.
+                boundary = now.replace(minute=now.minute // 10 * 10, second=0, microsecond=0)
+                threshold = min(boundary - timedelta(microseconds=1), now - timedelta(minutes=8))
         if previous is None:
             reason, ready = "never-collected", True
-        elif now - previous >= timedelta(minutes=every):
+        elif previous <= threshold:
             reason, ready = "due", True
         elif force:
             # A word of its own rather than borrowing `due`, because it is not

@@ -38,6 +38,7 @@ _TABLES = frozenset(
         "tweet_posts",
         "sentiment_snapshots",
         "market_quotes",
+        "market_symbol_catalog",
         "fx_observations",
         "market_bars",
         "seace_records",
@@ -334,6 +335,11 @@ class CollectorCloud:
 
     def upsert_bars(self, row: dict[str, Any]) -> None:
         self._upsert("market_bars", [row], "owner_id,symbol,timeframe,extended")
+
+    def publish_symbol_catalog(self, version: str, payload: str) -> None:
+        self._upsert(
+            "market_symbol_catalog", [{"version": version, "gzip_base64": payload}], "owner_id"
+        )
 
     def list_cached_bars(self) -> list[dict[str, Any]]:
         """Read only cache metadata so the market worker can refresh due series."""

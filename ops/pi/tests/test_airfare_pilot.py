@@ -9,6 +9,21 @@ pilot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pilot)
 
 
+def test_live_entrypoint_and_preflight_use_the_service_writable_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+    state = tmp_path / "airfare-scheduler"
+    state.mkdir()
+    monkeypatch.setattr(pilot.sys, "argv", ["airfare_pilot.py", "--check-state"])
+    assert pilot.main() == 0
+    assert list(state.iterdir()) == []
+    stages = []
+    monkeypatch.setattr(pilot.sys, "argv", ["airfare_pilot.py"])
+    monkeypatch.setattr(pilot, "run_collector", lambda stage: stages.append(stage) or 0)
+    assert pilot.main() == 0
+    assert stages == [1]
+    assert set(p.name for p in state.iterdir()) == {"airfare-near-pilot-start", "airfare-scheduler-slot"}
+    assert list(tmp_path.iterdir()) == [state]
+
 def test_48h_then_restore_quarter_hour_without_extending_on_restart(tmp_path):
     start = 1800000000
     passes = []

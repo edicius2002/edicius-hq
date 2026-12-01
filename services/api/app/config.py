@@ -359,6 +359,7 @@ HISTORY_HORIZON_DAYS = 200
 # close to zero, and 15 minutes is the point past which we would only be
 # spending the one budget that matters.
 AIRFARE_NEAR_PILOT = os.getenv("AIRFARE_NEAR_PILOT") == "1"
+AIRFARE_CADENCE_STAGE = os.getenv("AIRFARE_CADENCE_STAGE") if AIRFARE_NEAR_PILOT else None
 MIN_POLL_MINUTES = 10 if AIRFARE_NEAR_PILOT else 15
 
 # Polling ceiling. Slower than daily puts us below the resolution of the
@@ -479,8 +480,8 @@ SCHEDULER_INTERVAL_MINUTES = 10 if AIRFARE_NEAR_PILOT else 15
 # by 1.7% — the same frequency carrying a twentieth of the news.
 DEFAULT_CADENCE_MINUTES: tuple[tuple[int, int], ...] = (
     (14, 10 if AIRFARE_NEAR_PILOT else 30),
-    (45, 60),
-    (120, 240),
+    (45, 30 if AIRFARE_CADENCE_STAGE in {"2", "3"} else 60),
+    (120, 120 if AIRFARE_CADENCE_STAGE == "3" else 240),
     (MAX_DEPARTURE_HORIZON_DAYS, 24 * 60),
 )
 

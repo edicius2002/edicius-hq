@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from app.config import (
+    AIRFARE_CADENCE_STAGE,
     DEFAULT_CADENCE_MINUTES,
     MAX_DEPARTURE_HORIZON_DAYS,
     MAX_POLL_MINUTES,
@@ -249,16 +250,25 @@ def due_now(
         seen = last_checked.get(key)
         previous = _parse_stamp(seen)
         threshold = now - timedelta(minutes=every)
-        if every == 10 and days_out <= 14:
+        accelerated = (
+            (every == 10 and days_out <= 14)
+            or (AIRFARE_CADENCE_STAGE in {"2", "3"} and 15 <= days_out <= 45 and every == 30)
+            or (AIRFARE_CADENCE_STAGE == "3" and 46 <= days_out <= 120 and every == 120)
+        )
+        if accelerated:
             if key in failed_checks:
-                every = 30
+                every = {10: 30, 30: 60, 120: 240}[every]
                 threshold = now - timedelta(minutes=every)
             else:
-                # A successful read can finish shortly after its ten-minute
+                # A successful read can finish shortly after its scheduled
                 # slot begins. Allow up to two minutes of drift, but never
                 # repeat in the same UTC slot or just after a manual read.
-                boundary = now.replace(minute=now.minute // 10 * 10, second=0, microsecond=0)
-                threshold = min(boundary - timedelta(microseconds=1), now - timedelta(minutes=8))
+                boundary = now.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(
+                    minutes=(now.hour * 60 + now.minute) // every * every
+                )
+                threshold = min(
+                    boundary - timedelta(microseconds=1), threshold + timedelta(minutes=2)
+                )
         if previous is None:
             reason, ready = "never-collected", True
         elif previous <= threshold:

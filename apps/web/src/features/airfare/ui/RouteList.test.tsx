@@ -1,6 +1,16 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+
+import { sharedQueryWrapper } from '@/test/queryWrapper';
+
+vi.mock('@/shared/api/fares', async (original) => ({
+  ...(await original<typeof import('@/shared/api/fares')>()),
+  searchAirports: async (query: string) => ({
+    query,
+    matches: ['LIM', 'CUZ', 'MAD'].filter((code) => code === query).map((code) => ({ code })),
+  }),
+}));
 
 import { routeId, type FareRoute } from '@/features/airfare/data/fareRoutes';
 import type { AirfareRequestProgress } from '@/features/airfare/data/airfareRequests';
@@ -36,7 +46,7 @@ function renderList(overrides: Partial<React.ComponentProps<typeof RouteList>> =
     ...overrides,
   };
   return {
-    ...render(<RouteList {...props} />),
+    ...render(<RouteList {...props} />, { wrapper: sharedQueryWrapper() }),
     props,
   };
 }
@@ -316,7 +326,7 @@ describe('RouteList', () => {
     expect(props.onSave).not.toHaveBeenCalled();
   });
 
-  it('discards unsaved month edits on route change or deselection and saves only on submit', () => {
+  it('discards unsaved month edits on route change or deselection and saves only on submit', async () => {
     const { props, rerender } = renderList({ editing: ROUTES[0] });
     const form = screen.getByRole('form', { name: 'Edit the watch on LIM → CUZ' });
     const october = within(form).getByRole('button', { name: 'October 2026' });
@@ -357,10 +367,12 @@ describe('RouteList', () => {
     );
     expect(props.onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(props.onSave).toHaveBeenCalledWith('LIM|CUZ', {
-      ...ROUTES[0],
-      months: ['2026-10', '2026-11'],
-    });
+    await waitFor(() =>
+      expect(props.onSave).toHaveBeenCalledWith('LIM|CUZ', {
+        ...ROUTES[0],
+        months: ['2026-10', '2026-11'],
+      }),
+    );
   });
 
   it('does not clear the fields on the way to selecting a route', () => {

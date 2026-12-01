@@ -751,12 +751,20 @@ async def import_watch(file: Annotated[UploadFile, File(...)]) -> WatchImportRes
             by_pair[(route.origin, route.destination)] = updated
             routes_updated += 1
 
+    rows = [_route_row(route) for route in merged_routes]
+    try:
+        airport_search.validate_watch_airports(
+            rows, [_route_row(route) for route in current_routes]
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     imported = AIRFARE_DATA.import_snapshots(
         snapshot for snapshots in imported_history.values() for snapshot in snapshots
     )
     kv_store.put_value(
         FARE_ROUTES_KEY,
-        {"version": 1, "routes": [_route_row(route) for route in merged_routes]},
+        {"version": 1, "routes": rows},
     )
     if imported.imported:
         report = await asyncio.to_thread(AIRFARE_DATA.sync_incremental)

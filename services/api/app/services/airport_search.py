@@ -142,3 +142,25 @@ def search(query: str, limit: int = DEFAULT_LIMIT) -> list[AirportEntry]:
 def count() -> int:
     """How many airports the table holds. For the health of the thing."""
     return len(_airports())
+
+
+@lru_cache(maxsize=1)
+def _codes() -> frozenset[str]:
+    return frozenset(row.entry.code for row in _airports())
+
+
+def validate_watch_airports(routes: object, previous: object = None) -> None:
+    """Check new and edited rows against the same catalog as the local picker."""
+    if not isinstance(routes, list):
+        raise ValueError("Expected a list of routes")
+    existing = list(previous) if isinstance(previous, list) else []
+    for row in routes:
+        if row in existing:
+            existing.remove(row)
+            continue
+        if not isinstance(row, dict):
+            raise ValueError("Every route must be an object")
+        for field in ("origin", "destination"):
+            code = row.get(field)
+            if not isinstance(code, str) or code not in _codes():
+                raise ValueError(f"The {field} is not in the airport catalog")

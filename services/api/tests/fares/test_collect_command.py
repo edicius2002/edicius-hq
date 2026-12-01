@@ -357,14 +357,15 @@ def test_a_stored_route_still_naming_a_focus_becomes_a_watch(tmp_path):
     repaired, which is what the web normalizer does with it too.
     """
     script = load_collect_script()
+    month = coming_months(1)[0]
     watches, dropped = script.to_watches(
         [
             {
                 "origin": "aqp",
                 "destination": "lim",
-                "month": "2026-11",
+                "month": month,
                 "currency": "usd",
-                "focusDate": "2026-11-14",
+                "focusDate": f"{month}-14",
             }
         ]
     )
@@ -373,7 +374,7 @@ def test_a_stored_route_still_naming_a_focus_becomes_a_watch(tmp_path):
     assert (watches[0].origin, watches[0].destination, watches[0].month) == (
         "AQP",
         "LIM",
-        "2026-11",
+        month,
     )
     assert not hasattr(watches[0], "focus")
 
@@ -583,6 +584,7 @@ def test_the_scheduled_command_runs_a_whole_dry_pass(tmp_path):
     `--dry-run` reaches nothing, which is the only way this may ever be tested:
     one real request from a test is one real request from this address.
     """
+    month = coming_months(1)[0]
     data = tmp_path / "local-data"
     (data / "kv").mkdir(parents=True)
     (data / "kv" / "airfare-routes.json").write_text(
@@ -592,9 +594,9 @@ def test_the_scheduled_command_runs_a_whole_dry_pass(tmp_path):
                     {
                         "origin": "AQP",
                         "destination": "LIM",
-                        "month": "2026-11",
+                        "month": month,
                         "currency": "USD",
-                        "focusDate": "2026-11-14",
+                        "focusDate": f"{month}-14",
                     }
                 ]
             }

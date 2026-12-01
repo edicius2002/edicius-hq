@@ -29,6 +29,18 @@ def test_kv_hides_unknown_key(tmp_path, monkeypatch) -> None:
     assert response.status_code == 404
 
 
+def test_airfare_route_rejects_an_unknown_airport_before_replacing_the_document() -> None:
+    url = "/api/kv/airfare-routes"
+    route = {"origin": "LIM", "destination": "CUZ", "months": ["2026-12"]}
+    original = {"routes": [route]}
+    assert client.put(url, json={"value": original}).status_code == 200
+    changed = {"routes": [{**route, "destination": "ZZZ"}]}
+    response = client.put(url, json={"value": changed})
+    assert response.status_code == 422
+    assert "destination" in response.json()["detail"]
+    assert client.get(url).json()["value"] == original
+
+
 @pytest.mark.parametrize("key", ("finance", "finance-camera-views"))
 def test_retired_finance_documents_are_hidden_from_authenticated_requests(
     key, tmp_path, monkeypatch

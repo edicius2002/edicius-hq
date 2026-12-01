@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from app.config import ALLOWED_KV_KEYS
-from app.services import kv_store
+from app.services import airport_search, kv_store
 
 
 def _allowed_key_or_not_found(key: str) -> None:
@@ -32,6 +32,20 @@ def get_kv(key: str) -> KvResponse:
 
 @router.put("/{key}", response_model=KvResponse)
 def put_kv(key: str, body: KvPutBody) -> KvResponse:
+    if key == "airfare-routes":
+        try:
+            previous = kv_store.get_value(key)
+        except HTTPException as error:
+            if error.status_code != status.HTTP_404_NOT_FOUND:
+                raise
+            previous = None
+        try:
+            airport_search.validate_watch_airports(
+                body.value.get("routes") if isinstance(body.value, dict) else None,
+                previous.get("routes") if isinstance(previous, dict) else None,
+            )
+        except ValueError as error:
+            raise HTTPException(status_code=422, detail=str(error)) from error
     return KvResponse(key=key, value=kv_store.put_value(key, body.value))
 
 

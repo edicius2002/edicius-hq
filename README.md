@@ -15,7 +15,7 @@
 
 ---
 
-Edicius HQ brings seven tools into one authenticated web app. The repository contains the React frontend, a local FastAPI service, and the collectors and workers that feed its data plane. This README describes what is in the codebase; rollout details and operational evidence live in the [implementation plan](./docs/IMPLEMENTATION_PLAN.md) and [Pi collector runbook](./docs/pi-collectors-runbook.md).
+Edicius HQ brings eight tools into one authenticated web app. The repository contains the React frontend, a local FastAPI service, and the collectors and workers that feed its data plane. This README describes what is in the codebase; rollout details and operational evidence live in the [implementation plan](./docs/IMPLEMENTATION_PLAN.md) and [Pi collector runbook](./docs/pi-collectors-runbook.md).
 
 ## Explore the workspace
 
@@ -27,6 +27,7 @@ Edicius HQ brings seven tools into one authenticated web app. The repository con
 | **Investing** · `/investing`   | Market charts, watchlists, technical indicators, positions, and browser price alerts.                         |
 | **Airfare** · `/airfare`       | Watched city pairs, manual collection, fare history, route maps, and price analysis.                          |
 | **SEACE** · `/seace/recent`    | Peruvian procurement notices with recent, open, closed, and published views, filters, and exclusions.         |
+| **Precios PE** · `/precios-pe` | Peruvian retail prices, store comparisons and product history from the Raspberry Pi catalog.                  |
 | **Sentiment** · `/sentiment`   | CNN Fear & Greed history and its seven component indicators.                                                  |
 
 The app is responsive and uses Better Auth with Neon Postgres for production browser sessions. Its production sign-in uses a passkey.

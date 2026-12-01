@@ -11,3 +11,6 @@
 **/.venv/
 **/node_modules/
 apps/web/dist/
+# Node test modules inside api/ are not serverless endpoints.
+api/*.test.mjs
+api/**/*.test.mjs

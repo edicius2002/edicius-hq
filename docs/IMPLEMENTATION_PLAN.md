@@ -1496,3 +1496,7 @@ different route no longer makes that route's line visible or animated.
 Local implementation shares Neon token/session reads, retains Dashboard and Sentiment caches during navigation, preserves Finance revision/write/conflict coordination across route unmounts, caches SEACE sync metadata and preloads route modules on navigation intent. Existing Airfare/Investing progressive loading remains intact pending authenticated measurements.
 
 See [implementation plan](./superpowers/plans/2026-11-23-data-loading-optimization.md) and [baseline and execution record](./performance/2026-11-23-data-loading-baseline.md). Authenticated production validation and rollout remain pending; these changes have not been deployed.
+
+## Precios PE catalog, 2026-12-01
+
+The HQ session protects the new catalog route. The Raspberry Pi stores the offers and price history locally and answers catalog requests over an outbound connection. See the [deployment and verification notes](./precios-pe.md).

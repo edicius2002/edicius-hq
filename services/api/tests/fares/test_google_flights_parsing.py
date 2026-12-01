@@ -9,14 +9,16 @@ own header claims, and the price read to the cent rather than to the dollar.
 Out of `test_fares.py`.
 """
 
+import asyncio
 from datetime import datetime, timedelta
 from itertools import pairwise
 
+import httpx
 import pytest
-from conftest import read_fixture, read_payload
+from conftest import read_fixture, read_payload, transport
 
 from app.adapters.fares import google_flights
-from app.adapters.fares.models import FareError, FareSnapshot
+from app.adapters.fares.models import FareError, FareQuery, FareSnapshot
 from app.services.fare_history import FareHistory
 
 # --- payload parsing -------------------------------------------------------
@@ -59,7 +61,28 @@ def test_offers_come_back_cheapest_first():
 def test_a_page_without_the_data_block_is_unreadable_not_empty():
     with pytest.raises(FareError) as caught:
         google_flights.extract_payload("<html><body>consent</body></html>")
-    assert caught.value.code == "unreadable"
+    assert caught.value.code == "missing-board-data"
+
+
+def test_missing_board_reports_response_shape_and_next_read_can_recover():
+    responses = iter(
+        [
+            httpx.Response(200, html="<html>private-page-text</html>"),
+            httpx.Response(200, html=read_fixture("google_flights_lim_scl.html")),
+        ]
+    )
+    query = FareQuery("LIM", "SCL", "2026-10-16")
+
+    async def run():
+        async with transport(lambda _: next(responses)) as client:
+            with pytest.raises(FareError) as missing:
+                await google_flights.fetch_search(client, query)
+            assert missing.value.code == "missing-board-data"
+            assert "HTTP 200, text/html, 30 bytes" in missing.value.message
+            assert "private-page-text" not in missing.value.message
+            assert (await google_flights.fetch_search(client, query)).offers
+
+    asyncio.run(run())
 
 
 def test_google_reporting_no_itineraries_is_its_own_code():

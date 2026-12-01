@@ -83,7 +83,7 @@ def test_horizon_retry_survives_restart_and_resolves_at_329_days(tmp_path, monke
     "status,body,age,neighbor,error",
     [
         (503, "outage", 1, "LIM", "upstream-error"),
-        (200, "no payload", 1, "LIM", "unreadable"),
+        (200, "no payload", 1, "LIM", "missing-board-data"),
         (
             200,
             '<script class="ds:1">f({data:[],errorHasStatus: true,});</script>',

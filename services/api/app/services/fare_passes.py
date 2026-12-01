@@ -67,6 +67,7 @@ from typing import TYPE_CHECKING
 
 from app.config import SPEND_RETENTION_DAYS, fares_dir
 from app.services.fare_budget import prune_day_files
+from app.services.fare_schedule import HORIZON_PENDING
 
 if TYPE_CHECKING:  # annotations only — see the module docstring on the import graph
     from app.services.fare_collector import CalendarReport, CollectionReport
@@ -130,6 +131,7 @@ class PassTally:
         self.sent = 0
         #: Units that came back an error. A refusal is not a skip.
         self.failed = 0
+        self.failed_checks: list[dict[str, str]] = []
         #: Successful observations that changed durable local history.
         self.written = 0
         #: Reasons for everything not polled, counted. Only the reasons that
@@ -139,6 +141,9 @@ class PassTally:
         #: that does not exist. `fare_spend` makes the same argument about
         #: `kind` — what the ledger holds is whatever was written on the day.
         self.skipped: Counter[str] = Counter()
+
+    def cloud_records(self) -> dict[str, int]:
+        return {"seen": self.due, "written": self.written, "failed": self.failed}
 
     def boards(self, report: "CollectionReport") -> None:
         """
@@ -157,6 +162,16 @@ class PassTally:
         self.skipped.update(reasons)
         self.due += len(report.results) + sum(reasons.count(r) for r in WANTED_AND_REFUSED)
         self.sent += len(report.results)
+        self.failed_checks.extend(
+            {
+                "kind": "board",
+                "route": result.route,
+                "date": result.flight_date,
+                "code": result.error_code or "unknown",
+            }
+            for result in report.results
+            if not result.ok and result.error_code != HORIZON_PENDING
+        )
         self.failed += report.failed
         self.written += sum(result.changed for result in report.results if result.ok)
 
@@ -172,6 +187,11 @@ class PassTally:
         self.skipped.update(reasons)
         self.due += len(report.results) + reasons.count(OVER_BUDGET)
         self.sent += report.requests
+        self.failed_checks.extend(
+            {"kind": "calendar", "route": result.route, "code": result.error_code or "unknown"}
+            for result in report.results
+            if not result.ok
+        )
         self.failed += report.failed
         self.written += sum(result.changed for result in report.results if result.ok)
 
@@ -306,6 +326,7 @@ class PassRecorder:
             "kind": self.kind,
             "gap": self.gap,
             "due": self.tally.due,
+            "written": self.tally.written,
             "sent": self.tally.sent,
             # Sorted so two days' files diff against each other rather than
             # against the order reasons happened to arrive in.
@@ -316,6 +337,8 @@ class PassRecorder:
         }
         if collection_ms is not None:
             row["collectionMs"] = collection_ms
+        if self.tally.failed_checks:
+            row["failedChecks"] = self.tally.failed_checks
         if sync_ms is not None:
             row["syncMs"] = sync_ms
         self._ledger.append(row, day=started.date())

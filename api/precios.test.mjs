@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
+import { Pool } from 'pg';
+import { requestPrecios } from './preciosRelay.ts';
 import { GET, readPrecios } from './precios.ts';
 
 function request(path) {
@@ -105,4 +108,63 @@ test('worker timeout remains a private JSON error', async () => {
   );
   assert.equal(response.status, 504);
   assert.deepEqual(await response.json(), { error: 'Price service unavailable' });
+});
+
+test('the last database read delivers a completed response and attributes deadlines without private data', async (t) => {
+  const id = randomUUID();
+  const logs = [];
+  const now = Date.now();
+  let finished = false;
+  let returnedRows;
+  t.mock.method(Date, 'now', () => now + (finished ? 26001 : 0));
+  t.mock.method(console, 'info', (entry) => logs.push(JSON.parse(entry)));
+  t.mock.method(Pool.prototype, 'connect', async () => ({
+    async query(sql) {
+      if (sql.includes('INSERT')) {
+        assert.match(sql, /clock_timestamp\(\) \+ interval '28 seconds'/);
+        return { rowCount: 1 };
+      }
+    },
+    release() {},
+  }));
+  t.mock.method(Pool.prototype, 'query', async (sql, params) => {
+    assert.deepEqual(params, [id]);
+    if (sql.includes('status IS NOT NULL')) {
+      finished = true;
+      return { rowCount: 0, rows: [] };
+    }
+    assert.match(sql, /RETURNING/);
+    return { rowCount: returnedRows.length, rows: returnedRows };
+  });
+  const original = process.env.DATABASE_URL;
+  process.env.DATABASE_URL = 'postgres://localhost/unused';
+  try {
+    for (const [rows, status, outcome] of [
+      [[{ status: 200, body: '{"price":13}', queue_ms: 2 }], 200, 'worker_response'],
+      [[{ status: 504, body: '{"error":"catalog timed out"}' }], 504, 'worker_response'],
+      [[{ status: null, claimed: true }], 504, 'claimed_unfinished'],
+      [[{ status: null, claimed: false }], 504, 'unclaimed'],
+      [[], 504, 'row_missing'],
+    ]) {
+      returnedRows = rows;
+      finished = false;
+      const result = await requestPrecios('/api/offer/123/eventos?q=secret', id, 14);
+      assert.equal(result.status, status);
+      if (status === 200) assert.deepEqual(await result.json(), { price: 13 });
+      assert.equal(logs.length, 1);
+      const trace = logs.pop();
+      assert.equal(trace.id, id);
+      assert.equal(trace.stage, 'deadline');
+      assert.equal(trace.outcome, outcome);
+      assert.equal(trace.status, status);
+      assert.equal(trace.auth_ms, 14);
+      assert.equal(trace.queue_ms, rows[0]?.queue_ms);
+      assert.ok(trace.read_ms >= 0);
+      assert.equal(trace.route, '/api/offer/:id/eventos');
+      assert.doesNotMatch(JSON.stringify(trace), /offer.123|secret|price":13|catalog timed out/);
+    }
+  } finally {
+    if (original === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = original;
+  }
 });

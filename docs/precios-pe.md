@@ -13,3 +13,11 @@ The server deletes each request and its response after delivery or timeout. A wo
 5. Verify that an anonymous request to `/api/precios?path=/api/stores` returns 401. With an HQ session, open the catalog, search for an item and open its price history. An unavailable Pi should produce an explicit error.
 
 See the precios-pe repository's operations guide for the checked off-Pi backups and recovery procedure.
+
+## Following a request
+
+For a signed-in request, copy `X-Precios-Request-Id` from the response. Find that UUID in Vercel function logs (event `precios_relay`) and in `journalctl -u edicius-precios-relay.service` on the Pi (event `precios_worker`). Both log the allowlisted route without query parameters or offer IDs. Compare durations recorded on the same host, or use `queue_ms` from PostgreSQL's clock to measure admission to the last claim.
+
+The Vercel record includes `auth_ms`, `connect_ms`, `lock_ms`, `enqueue_ms`, `wait_ms`, final read time `read_ms` and poll count when their stages complete. A worker status of 504 appears as `worker_response`. On the Pi, `http_timeout` identifies the worker's own HTTP deadline. An upstream 504 appears as `http_done` with status 504. A Vercel deadline records `unclaimed`, `claimed_unfinished`, or `row_missing` from the final database operation. Look for `claimed`, `http_done` and `finish_returned` in order. The finish function can return after Vercel has deleted the row. Vercel's `worker_response` confirms delivery.
+
+The existing schema supports either release order. Install the worker at `/opt/precios-pe/ops/precios-relay-worker.py`, the path in the service's `ExecStart`. Compare its SHA-256 with the released worker and check for `listener_ready` after restarting the service. Send a signed-in read and match the UUID before comparing load tests between releases.

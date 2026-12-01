@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 const endpoints = new Set([
   '/api/bloques',
   '/api/categories',
@@ -91,13 +93,18 @@ export async function GET(request: Request): Promise<Response> {
   if (request.method !== 'GET')
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } });
   if (request.headers.has('cookie')) {
+    const authStart = performance.now();
     const { auth } = await import('./auth.js');
     const session = await auth.api.getSession({ headers: request.headers });
     if (session?.user.id) {
-      return readPrecios(request, async (path) => {
+      const authMs = Math.round(performance.now() - authStart);
+      const id = randomUUID();
+      const response = await readPrecios(request, async (path) => {
         const { requestPrecios } = await import('./preciosRelay.js');
-        return requestPrecios(path);
+        return requestPrecios(path, id, authMs);
       });
+      response.headers.set('X-Precios-Request-Id', id);
+      return response;
     }
   }
   return Response.json({ error: 'Unauthorized' }, { status: 401, headers });

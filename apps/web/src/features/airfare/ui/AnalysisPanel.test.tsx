@@ -22,10 +22,6 @@ import type {
  * returned to the first without anything having said so — a thing only a test
  * at this level can see, because a chart that is never unmounted never loses
  * anything.
- *
- * What it now also has to hold is which archive answers for the frame about to
- * be drawn, because the switch names the chart after it and the name must be
- * able to change without the switch changing size.
  */
 
 const ROUTE: FareRoute = {
@@ -205,7 +201,7 @@ it('shows both charts and the departure controls without a chart toggle on deskt
 
   expect(screen.queryByRole('group', { name: 'Chart' })).not.toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'How the price moved' })).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: 'Flights seen · March 2027' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();
   expect(screen.getAllByRole('img')).toHaveLength(2);
   expect(
     screen.getByRole('group', { name: 'How much time one period covers' }),
@@ -242,7 +238,7 @@ it('does not show a persistent fetch status panel after collection', () => {
   expect(screen.queryByRole('region', { name: 'Current fetch status' })).not.toBeInTheDocument();
 });
 
-it('keeps the desktop route heading on the selected month while the departure title follows its frame', () => {
+it('keeps the desktop route heading on the selected month while the departure month follows its frame', () => {
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -250,11 +246,10 @@ it('keeps the desktop route heading on the selected month while the departure ti
   }));
   render(<Harness />);
   click('Next month');
+  expect(screen.getByText('April 2027', { selector: 'time' })).toBeInTheDocument();
 
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
-  expect(
-    screen.getByRole('heading', { name: 'Cheapest per date · April 2027' }),
-  ).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();
 });
 
 function press(label: string, times = 1) {
@@ -294,12 +289,12 @@ it('keeps the desktop departure title and pager footprint through loading', () =
     removeEventListener: vi.fn(),
   }));
   const { rerender } = render(<Harness historyLoading curveLoading />);
-  expect(screen.getByRole('heading', { name: 'Flights seen · March 2027' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();
   expect(screen.getAllByTestId('analysis-plot-skeleton')).toHaveLength(2);
   expect(screen.getByTestId('analysis-pending-pager')).toBeInTheDocument();
 
   rerender(<Harness />);
-  expect(screen.getByRole('heading', { name: 'Flights seen · March 2027' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();
   expect(screen.queryByTestId('analysis-pending-pager')).not.toBeInTheDocument();
   expect(screen.getByText(/\d+ \/ \d+/)).toBeInTheDocument();
 });
@@ -344,7 +339,7 @@ it('removes the previous chart month when a route is cleared', () => {
     />,
   );
 
-  expect(screen.getByRole('heading', { name: 'What each date costs' })).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();
   expect(screen.getAllByTestId('analysis-empty-plot')).toHaveLength(2);
 });
 
@@ -392,7 +387,7 @@ function openDeparture() {
 }
 
 function chartName(): string {
-  return screen.getByTestId('days-chart-name').textContent ?? '';
+  return screen.getByTestId('days-chart-button').textContent ?? '';
 }
 
 /**
@@ -615,7 +610,7 @@ describe('the controls that are gone', () => {
     expect(document.querySelector('[inert]')).toBeNull();
   });
 
-  it('shows the period switch at the right only while Flights seen is active', () => {
+  it('shows the period switch only while Flights seen is active', () => {
     render(<Harness />);
     const head = screen.getByRole('group', { name: 'Chart' }).parentElement!;
 
@@ -772,7 +767,7 @@ describe('how the price moved, on one axis and one period', () => {
   });
 });
 
-describe('the name of the chart that follows what it draws', () => {
+describe('the fixed Flights seen chart name', () => {
   it('calls itself Flights seen while every date in the frame is a board date', () => {
     render(<Harness />);
     expect(chartName()).toBe('Flights seen');
@@ -780,7 +775,7 @@ describe('the name of the chart that follows what it draws', () => {
     expect(screen.getByTestId('flight-dots')).toBeInTheDocument();
   });
 
-  it('calls itself both where the week straddles the end of the watched month', () => {
+  it('keeps its name when the week straddles the end of the watched month', () => {
     // March 2027's last ISO week runs 29 March to 4 April: three board dates
     // and four curve dates in one frame.
     render(<Harness />);
@@ -788,44 +783,32 @@ describe('the name of the chart that follows what it draws', () => {
     click('Week');
     press('Next week', 4);
 
-    expect(chartName()).toBe('Flights and cheapest per date');
+    expect(chartName()).toBe('Flights seen');
     expect(screen.queryByTestId('source-board')).not.toBeInTheDocument();
     expect(screen.queryByTestId('source-curve')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('source-seam')).toHaveLength(1);
   });
 
-  it('calls itself the cheapest per date once the frame has left the month', () => {
+  it('keeps its name once the frame has left the month', () => {
     render(<Harness />);
     openDeparture();
     click('Month');
     press('Next month', 1);
 
-    expect(chartName()).toBe('Cheapest per date');
+    expect(chartName()).toBe('Flights seen');
     expect(screen.queryByTestId('source-board')).not.toBeInTheDocument();
     expect(screen.queryByText(/booking horizon, for dates no watched month covers/i)).toBeNull();
   });
 
-  it('holds every name it can wear at once, so the switch cannot change width', () => {
-    /*
-     * The one mechanism behind "the text changes and nothing reflows". All four
-     * names are in the button; the three that are not live are hidden with
-     * `visibility`, which still takes its space, so the control is as wide as
-     * its widest name whichever is showing. A `min-width` in pixels would be a
-     * guess that the next type-scale change breaks.
-     */
+  it('keeps the same accessible name for all three periods', () => {
     render(<Harness />);
-    const button = screen.getByTestId('days-chart-button');
-    for (const name of [
-      'What each date costs',
-      'Flights seen',
-      'Cheapest per date',
-      'Flights and cheapest per date',
-    ]) {
-      expect(button.textContent).toContain(name);
+    for (const period of ['Day', 'Week', 'Month']) {
+      click(period);
+      expect(screen.getByRole('button', { name: 'Flights seen' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      );
     }
-    // And only one of them is the live one, so a screen reader hears one name.
-    expect(button.querySelectorAll('[aria-hidden="true"]')).toHaveLength(3);
-    expect(button).toHaveAccessibleName('Flights seen');
   });
 });
 
@@ -966,7 +949,7 @@ describe('a watch on several months, drawn in one chart', () => {
     click('Month');
     press('Next month', 1);
 
-    expect(chartName()).toBe('Cheapest per date');
+    expect(chartName()).toBe('Flights seen');
     expect(screen.queryByTestId('source-board')).not.toBeInTheDocument();
   });
 

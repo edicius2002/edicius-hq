@@ -12,13 +12,13 @@ const EMPTY: Size = { width: 0, height: 0 };
  * chart needs it to size its canvas. Measured rather than assumed, because
  * both are sized in viewport units.
  */
-export function useElementSize<T extends HTMLElement>(): [RefObject<T | null>, Size] {
+export function useElementSize<T extends HTMLElement>(enabled = true): [RefObject<T | null>, Size] {
   const ref = useRef<T | null>(null);
   const [size, setSize] = useState<Size>(EMPTY);
 
   useEffect(() => {
     const element = ref.current;
-    if (!element || typeof ResizeObserver === 'undefined') return;
+    if (!enabled || !element || typeof ResizeObserver === 'undefined') return;
 
     const measure = () => {
       const { clientWidth: width, clientHeight: height } = element;
@@ -33,7 +33,7 @@ export function useElementSize<T extends HTMLElement>(): [RefObject<T | null>, S
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+  }, [enabled]);
 
   return [ref, size];
 }

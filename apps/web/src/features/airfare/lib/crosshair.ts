@@ -349,8 +349,14 @@ export type AxisTag = {
  * hung from the hairline would slide off. The clamping is `clampToTrack`'s, so
  * the first and last periods get a whole label rather than a bisected one.
  */
-export function timeAxisTag(centre: number, label: string, start: number, end: number): AxisTag {
-  const width = tagWidth(label);
+export function timeAxisTag(
+  centre: number,
+  label: string,
+  start: number,
+  end: number,
+  fontScale = 1,
+): AxisTag {
+  const width = tagWidth(label) * fontScale;
   const x = clampToTrack(centre, width, start, end);
   return { x, width, textX: x + width / 2, anchor: 'middle' };
 }
@@ -373,9 +379,16 @@ export function timeAxisTag(centre: number, label: string, start: number, end: n
  * expected to have left it that much room; `marginForPrices` is how the
  * viewport works that out.
  */
-export function priceAxisTag(right: number, label: string, inset = 2): AxisTag {
-  const width = Math.max(TAG_MIN_WIDTH, Math.min(right, tagWidth(label)));
-  return { x: right - width, width, textX: right - inset, anchor: 'end' };
+export function priceAxisTag(right: number, label: string, fontScale = 1): AxisTag {
+  const width = tagWidth(label) * fontScale;
+  // A long price can extend into the plot without clipping its currency or moving the axis.
+  const x = Math.max(0, right - width);
+  return { x, width, textX: x + width - 2 * fontScale, anchor: 'end' };
+}
+
+/** SVG font size for a 12 CSS-pixel label, bounded by the existing axis row. */
+export function axisFontSize(viewWidth: number, frameWidth: number, maximum: number): number {
+  return frameWidth > 0 ? Math.min(maximum, Math.max(10, (12 * viewWidth) / frameWidth)) : 12;
 }
 
 /**

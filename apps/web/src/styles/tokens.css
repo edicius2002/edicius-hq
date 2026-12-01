@@ -12,6 +12,10 @@
   --color-accent-dark: #b98235;
   --color-accent-soft: rgba(214, 166, 93, 0.14);
   --color-accent-ink: #17120d;
+  --color-crosshair-bg: #000;
+  --color-crosshair-text: #fff;
+  --color-crosshair-border: #66594e;
+  --color-crosshair-gold: #ffd21a;
   --color-income: #8dd36f;
   --color-expense: #f08d78;
   --color-income-soft: rgba(141, 211, 111, 0.13);

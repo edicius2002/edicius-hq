@@ -781,15 +781,19 @@ describe('useCandles', () => {
     expect(result.current.isStale).toBe(false);
   });
 
-  it('can retry an initially failed chart without changing selection', async () => {
-    const wrapper = queryWrapper();
+  it('recovers an initially failed chart without changing selection', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-08-08T16:00:00Z'));
+    const wrapper = sharedQueryWrapper();
     getBars.mockRejectedValueOnce(new Error('upstream down')).mockResolvedValueOnce(barsResponse);
     const { result } = renderHook(() => useCandles('SPCX', '15m', undefined, new Map()), {
       wrapper,
     });
-    await waitFor(() => expect(result.current.isError).toBe(true));
-    await act(async () => result.current.refetch());
-    await waitFor(() => expect(result.current.bars).toEqual([history]));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(result.current.isError).toBe(true);
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(result.current.bars).toEqual([history]);
     expect(result.current.isError).toBe(false);
   });
 });

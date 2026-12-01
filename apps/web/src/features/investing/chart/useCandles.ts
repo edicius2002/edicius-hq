@@ -1,3 +1,4 @@
+import { useChartPolling } from '@/shared/lib/useChartPolling';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -230,7 +231,7 @@ export function useCandles(
     enabled: Boolean(symbol),
     staleTime: POLL_MS[timeframe] ?? 60_000,
     gcTime: Infinity,
-    refetchInterval: candleRefetchInterval(regime, timeframe, hasSession),
+    ...useChartPolling(candleRefetchInterval(regime, timeframe, hasSession)),
   });
 
   const stored = useQuery({

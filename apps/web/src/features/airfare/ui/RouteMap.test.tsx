@@ -354,12 +354,10 @@ describe('RouteMap', () => {
     expect(screen.getByRole('group', { name: 'Map projection' })).toBeInTheDocument();
   });
 
-  it('offers a retry when airport data fails while the globe stays drawn', async () => {
-    const onRetry = vi.fn();
-    renderMap({ routes: [], error: true, onRetry });
+  it('keeps the globe visible without a retry button when airport data fails', () => {
+    renderMap({ routes: [], error: true });
     expect(screen.getByRole('alert')).toHaveTextContent('Could not load map data');
-    await userEvent.click(screen.getByRole('button', { name: 'Retry map' }));
-    expect(onRetry).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   });
 
   it('keeps projection inside the map and leaves zoom to gestures on phones', () => {

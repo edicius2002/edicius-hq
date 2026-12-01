@@ -1,3 +1,4 @@
+import { useChartPolling } from '@/shared/lib/useChartPolling';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
@@ -53,7 +54,7 @@ export function useFx(source: Source, range: Range) {
       return fetchLatest(signal);
     },
     staleTime: QUOTE_INTERVAL_MS,
-    refetchInterval: QUOTE_INTERVAL_MS,
+    ...useChartPolling(QUOTE_INTERVAL_MS),
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
   });
@@ -65,7 +66,7 @@ export function useFx(source: Source, range: Range) {
       return fetchHistory(source, range, signal);
     },
     staleTime: HISTORY_INTERVAL_MS,
-    refetchInterval: HISTORY_INTERVAL_MS,
+    ...useChartPolling(HISTORY_INTERVAL_MS),
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
   });

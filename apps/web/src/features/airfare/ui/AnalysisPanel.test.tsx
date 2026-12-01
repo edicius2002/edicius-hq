@@ -348,14 +348,10 @@ it('removes the previous chart month when a route is cleared', () => {
   expect(screen.getAllByTestId('analysis-empty-plot')).toHaveLength(2);
 });
 
-it('reports a failed archive request and permits retry', () => {
-  const retry = vi.fn();
-  render(
-    <Harness historyError={new Error('offline')} historyAvailable={false} onHistoryRetry={retry} />,
-  );
+it('reports a failed archive request without a retry button', () => {
+  render(<Harness historyError={new Error('offline')} historyAvailable={false} />);
   expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved fares');
-  click('Retry');
-  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
 });
 
 it('keeps the independently loaded calendar visible when history is unavailable', () => {

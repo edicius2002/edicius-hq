@@ -1,3 +1,4 @@
+import { useArchivePolling } from './archiveQueryOptions';
 import { useQuery } from '@tanstack/react-query';
 
 import type { FareRoute } from '@/features/airfare/data/fareRoutes';
@@ -29,6 +30,7 @@ import { fareCalendarOptions } from '../data/fareQueryOptions';
 export function useFareCalendar(route: FareRoute | null) {
   return useQuery({
     ...fareCalendarOptions(route?.origin ?? '', route?.destination ?? ''),
+    ...useArchivePolling(),
     enabled: route !== null,
   });
 }

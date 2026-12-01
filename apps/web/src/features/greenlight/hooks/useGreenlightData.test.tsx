@@ -10,6 +10,7 @@ afterEach(() => {
   // Unmounted before the stub goes: leaving a hook mounted would let its
   // debounce fire into the next test, or into whatever `fetch` is by then.
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -34,6 +35,7 @@ const wrapper = queryWrapper();
 
 describe('useGreenlightData storage sync', () => {
   it('retries a failed initial read without writing over the stored document', async () => {
+    vi.useFakeTimers();
     let reads = 0;
     const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
       if (String(input).includes('/rpc/write_app_document')) throw new Error('unexpected write');
@@ -47,12 +49,12 @@ describe('useGreenlightData storage sync', () => {
     vi.stubGlobal('fetch', fetchStub);
     const { result } = renderHook(() => useGreenlightData(), { wrapper });
 
-    await waitFor(() => expect(result.current.isError).toBe(true));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(result.current.isError).toBe(true);
     expect(result.current.state.stats).toEqual({});
-    await act(async () => {
-      await result.current.retryLoad();
-    });
-    await waitFor(() => expect(result.current.state.stats).toEqual(STORED.stats));
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(result.current.state.stats).toEqual(STORED.stats);
     expect(result.current.isError).toBe(false);
     expect(reads).toBe(2);
     expect(

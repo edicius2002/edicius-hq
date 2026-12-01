@@ -33,6 +33,7 @@ export function useFareRoutes() {
   const store = useStoredDocument<FareRoutes>({
     key: FARE_ROUTES_KEY,
     normalize: normalizeFareRoutes,
+    recoverRead: true,
     placeholder: EMPTY_FARE_ROUTES,
   });
 

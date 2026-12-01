@@ -42,7 +42,7 @@ describe('SaveStatus', () => {
   it('asks for a reload rather than a retry when the read is what failed', () => {
     render(<SaveStatus state="blocked" onRetry={vi.fn()} />);
 
-    expect(screen.getByRole('status')).toHaveTextContent('Reload to save');
+    expect(screen.getByRole('status')).toHaveTextContent('Saving unavailable');
     // Retrying a write that is refused would only fail again.
     expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
   });

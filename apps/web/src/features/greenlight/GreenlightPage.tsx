@@ -17,7 +17,6 @@ import { MonthlyChart } from '@/features/greenlight/ui/MonthlyChart';
 import { SegmentSummary } from '@/features/greenlight/ui/SegmentSummary';
 import { WeeklyChart } from '@/features/greenlight/ui/WeeklyChart';
 import { formatMoney } from '@/shared/lib/money';
-import { Button } from '@/shared/ui/Button';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Panel } from '@/shared/ui/Panel';
 import { PageSkeleton } from '@/shared/ui/PageSkeleton';
@@ -33,7 +32,6 @@ export function GreenlightPage() {
     hasLoaded,
     isFetching,
     isError,
-    retryLoad,
     saveState,
     retrySave,
     importCsv,
@@ -133,11 +131,6 @@ export function GreenlightPage() {
                   {localError || 'Could not load Greenlight data from storage.'}
                 </p>
               )}
-              {isError ? (
-                <Button variant="secondary" onClick={() => void retryLoad()}>
-                  Retry load
-                </Button>
-              ) : null}
               {saveState !== 'idle' && saveState !== 'saved' ? (
                 <SaveStatus state={saveState} onRetry={retrySave} />
               ) : null}

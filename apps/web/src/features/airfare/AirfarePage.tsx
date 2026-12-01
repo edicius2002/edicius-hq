@@ -255,7 +255,6 @@ export function AirfarePage() {
   // default map remains a city-pair map and requests no extra coordinates.
   const viaCodes = useMemo(() => [...new Set(viaSequences.flat())].sort(), [viaSequences]);
   const airports = useAirports(viaCodes);
-  const retryAirports = airports.refetch;
 
   /*
    * The same archive narrowed to the whole watch, for chart B.
@@ -490,7 +489,6 @@ export function AirfarePage() {
     () => (
       <RouteMap
         error={airports.isError}
-        onRetry={() => void retryAirports()}
         routes={geometries}
         stopRoutes={stopRoutes}
         selectedId={selectedKey}
@@ -504,7 +502,7 @@ export function AirfarePage() {
         onProjectionChange={setProjection}
       />
     ),
-    [geometries, stopRoutes, selectedKey, colours, projection, airports.isError, retryAirports],
+    [geometries, stopRoutes, selectedKey, colours, projection, airports.isError],
   );
 
   return (
@@ -707,7 +705,6 @@ export function AirfarePage() {
           historyLoading={selected !== null && history.isPending}
           historyError={history.error}
           historyAvailable={history.data !== undefined}
-          onHistoryRetry={() => void history.refetch()}
           route={selected}
           month={reading}
           watchedMonths={watchedMonths}
@@ -808,7 +805,6 @@ export function AirfarePage() {
           <FlightTable
             loading={selected !== null && history.isPending}
             error={history.error}
-            onRetry={() => void history.refetch()}
             snapshots={history.data?.archiveSnapshots ?? []}
             granularity={granularity}
             departure={reading ? formatFlightMonth(reading) : null}

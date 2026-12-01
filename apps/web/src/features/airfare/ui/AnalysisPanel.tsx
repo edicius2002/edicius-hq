@@ -191,7 +191,6 @@ type AnalysisPanelProps = {
   historyLoading?: boolean;
   historyError?: Error | null;
   historyAvailable?: boolean;
-  onHistoryRetry?: () => void;
   route: FareRoute | null;
   /**
    * Which of the route's months is being read.
@@ -300,7 +299,6 @@ export function AnalysisPanel({
   historyLoading = false,
   historyError = null,
   historyAvailable = true,
-  onHistoryRetry,
   route,
   month,
   watchedMonths,
@@ -569,7 +567,7 @@ export function AnalysisPanel({
   const historyNotice =
     historyError || updatingMonth ? (
       <div className={styles.plotNotice}>
-        <FareHistoryStatus error={historyError} onRetry={onHistoryRetry} />
+        <FareHistoryStatus error={historyError} />
         {updatingMonth && !historyError ? (
           <p role="status">Updating saved fares for {formatFlightMonth(updatingMonth)}…</p>
         ) : null}

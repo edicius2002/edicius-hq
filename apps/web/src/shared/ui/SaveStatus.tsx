@@ -12,7 +12,7 @@ const LABELS: Record<SaveState, string> = {
   saving: 'Saving…',
   saved: 'Saved',
   failed: 'Save failed',
-  blocked: 'Reload to save',
+  blocked: 'Saving unavailable',
 };
 
 /** Long enough to be read, short enough not to become the resting state. */
@@ -20,7 +20,7 @@ const SETTLE_MS = 2200;
 
 export type SaveStatusProps = {
   state: SaveState;
-  /** Offered on a failed write only. A blocked one needs a reload, not a retry. */
+  /** Offered on a failed write only. A blocked read prevents saving. */
   onRetry?: () => void;
 };
 

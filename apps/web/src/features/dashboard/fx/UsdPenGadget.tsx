@@ -45,8 +45,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
             <p role="alert">
               {latest.data
                 ? 'Could not refresh quotes. Showing saved captures.'
-                : 'Could not load quotes.'}{' '}
-              <button onClick={() => void latest.refetch()}>Retry quotes</button>
+                : 'Could not load quotes.'}
             </p>
           ) : null}
           {latest.isSuccess && rows.length === 0 ? <p>No quotes captured yet.</p> : null}
@@ -151,8 +150,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
             <p role="alert">
               {history.data
                 ? 'Could not refresh history. Showing saved captures.'
-                : 'Could not load history.'}{' '}
-              <button onClick={() => void history.refetch()}>Retry history</button>
+                : 'Could not load history.'}
             </p>
           ) : null}
           {history.data ? (

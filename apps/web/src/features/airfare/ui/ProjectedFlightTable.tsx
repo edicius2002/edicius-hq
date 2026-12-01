@@ -1,3 +1,4 @@
+import { useArchivePolling } from '../hooks/archiveQueryOptions';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -66,6 +67,7 @@ export function ProjectedFlightTable({
       departure,
       ...criteria,
     }),
+    ...useArchivePolling(),
     enabled: from !== null && to !== null,
   });
   const shown = useRetainedData(`${scope}:${revision}`, latestCapture === null ? null : query.data);
@@ -80,7 +82,6 @@ export function ProjectedFlightTable({
       loading={updating}
       updating={updating}
       error={query.error}
-      onRetry={() => void query.refetch()}
       remote={{
         data: shown?.data ?? null,
         criteria,

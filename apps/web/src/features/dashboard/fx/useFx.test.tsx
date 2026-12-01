@@ -242,6 +242,45 @@ it('pauses hidden polling and refreshes stale data on focus despite global defau
   client.clear();
 });
 
+it('backs off each failed FX read independently in a hidden tab and resets after success', async () => {
+  vi.useFakeTimers();
+  const reads: number[] = [];
+  mocks.latest.mockImplementation(async () => {
+    reads.push(Date.now());
+    if (reads.length <= 5) throw new Error('offline');
+    return [row];
+  });
+  mocks.history.mockRejectedValueOnce(new Error('offline'));
+  const { result, client } = mount();
+  act(() => emit('INITIAL_SESSION', { user: { id: 'A' } }));
+  await advance(10);
+  expect(result.current.latest.isError).toBe(true);
+  act(() => focusManager.setFocused(false));
+
+  await advance(500);
+  expect(result.current.history.data?.points).toEqual([row]);
+  await advance(13_000);
+  expect(reads.map((time) => time - reads[0])).toEqual([0, 500, 1500, 3500, 8500, 13500]);
+  expect(result.current.latest.data).toEqual([row]);
+  await advance(60_000);
+  expect(reads).toHaveLength(6);
+  expect(mocks.history).toHaveBeenCalledTimes(2);
+
+  mocks.latest.mockImplementationOnce(async () => {
+    reads.push(Date.now());
+    throw new Error('offline again');
+  });
+  await act(() => client.invalidateQueries({ queryKey: ['fx', 'A', 'latest'] }));
+  await advance(10);
+  expect(result.current.latest.isError).toBe(true);
+  expect(result.current.latest.data).toEqual([row]);
+  await advance(500);
+  expect(reads[7] - reads[6]).toBe(500);
+  expect(result.current.latest.isSuccess).toBe(true);
+  cleanup();
+  client.clear();
+});
+
 it('does not overlap slow quote requests and resumes polling after reconnect', async () => {
   vi.useFakeTimers();
   let resolve!: (rows: (typeof row)[]) => void;

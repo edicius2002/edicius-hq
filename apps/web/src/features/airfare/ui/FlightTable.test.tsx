@@ -1,6 +1,6 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
 import { FlightTable } from '@/features/airfare/ui/FlightTable';
 import { PriceHistoryChart } from '@/features/airfare/ui/PriceHistoryChart';
@@ -9,7 +9,6 @@ import type { FareOffer, FareSnapshot } from '@/shared/api/fares';
 afterEach(cleanup);
 
 it('does not claim there are no itineraries while loading or after a failed request', () => {
-  const retry = vi.fn();
   const { container, rerender } = render(
     <FlightTable snapshots={[]} granularity="day" departure={null} leg={null} loading />,
   );
@@ -29,13 +28,11 @@ it('does not claim there are no itineraries while loading or after a failed requ
       departure={null}
       leg={null}
       error={new Error('offline')}
-      onRetry={retry}
     />,
   );
   expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved fares');
   expect(screen.getByRole('alert').closest('tbody')).toBeInTheDocument();
-  screen.getByRole('button', { name: 'Retry' }).click();
-  expect(retry).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   expect(screen.getAllByRole('columnheader')).toHaveLength(7);
   expect(screen.queryAllByTestId('flight-skeleton-row')).toHaveLength(0);
   expect(screen.queryByText('No itineraries observed yet.')).not.toBeInTheDocument();

@@ -137,7 +137,7 @@ A failed first review restores the original schedule. A failed second review
 restores the ten-minute near profile with hourly 15–45 day boards. Unavailable
 database access uses the same fallback and retries the fixed review window
 after fifteen minutes. The decision and reason are logged in the Airfare
-service journal and saved in `airfare-cadence-review.json` under `LOCAL_DATA_DIR`.
+service journal and saved in `airfare-scheduler/airfare-cadence-review.json` under `LOCAL_DATA_DIR`.
 
 ## Routine Pi release updates
 

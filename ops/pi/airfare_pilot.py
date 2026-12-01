@@ -8,6 +8,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 
 DURATION_SECONDS = 48 * 60 * 60
@@ -119,5 +120,18 @@ def run_collector(stage: int) -> int:
     return subprocess.run([sys.executable, str(script)], env=env, check=False).returncode
 
 
+def main() -> int:
+    state = Path(os.environ["LOCAL_DATA_DIR"]) / "airfare-scheduler"
+    if sys.argv[1:] == ["--check-state"]:
+        # Exercise the collector account's create/rename permissions without
+        # starting the real pilot, using a request slot, or contacting a provider.
+        with TemporaryDirectory(dir=state) as tmp:
+            probe = Path(tmp) / "write"
+            probe.touch()
+            probe.replace(Path(tmp) / "renamed")
+        return 0
+    return tick(state, int(time.time()), run_collector)
+
+
 if __name__ == "__main__":
-    raise SystemExit(tick(Path(os.environ["LOCAL_DATA_DIR"]), int(time.time()), run_collector))
+    raise SystemExit(main())

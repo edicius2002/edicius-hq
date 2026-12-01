@@ -104,6 +104,7 @@ validate_local_safety() {
 }
 
 run_airfare_dry_run() {
+  run_as_service "$PYTHON" "$CURRENT_LINK/ops/pi/airfare_pilot.py" --check-state
   # The local rollback cache makes this a true dry run: no provider or remote
   # data-plane request is made by a command whose purpose is only inspection.
   run_as_service "$PYTHON" "$CURRENT_LINK/scripts/fares-collect.py" --watch-source local --dry-run 2>&1 | sanitize

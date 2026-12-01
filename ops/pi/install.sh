@@ -99,6 +99,15 @@ ensure_runtime() {
   for runtime_dir in x-profile kv bars sentiment codex-resets fx seace fares-drift; do
     install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$STATE_ROOT/$runtime_dir"
   done
+  local scheduler="$STATE_ROOT/airfare-scheduler" marker
+  install -d -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0750 "$scheduler"
+  for marker in airfare-near-pilot-start airfare-scheduler-slot airfare-cadence-review.json; do
+    if [[ -f "$STATE_ROOT/$marker" && ! -e "$scheduler/$marker" ]]; then
+      # The first two mtimes determine pilot expiry and the last attempted slot.
+      install -p -o "$SERVICE_USER" -g "$SERVICE_USER" -m 0600 "$STATE_ROOT/$marker" "$scheduler/$marker.tmp"
+      mv -T "$scheduler/$marker.tmp" "$scheduler/$marker"
+    fi
+  done
   runuser -u "$SERVICE_USER" -- test -w "$STATE_ROOT/fares-drift" || fail "Airfare drift samples are not writable by $SERVICE_USER"
   [[ ! -L "$STATE_ROOT/locks" ]] || fail "$STATE_ROOT/locks must not be a symlink"
   [[ ! -e "$STATE_ROOT/locks" || -d "$STATE_ROOT/locks" ]] || fail "$STATE_ROOT/locks must be a directory"

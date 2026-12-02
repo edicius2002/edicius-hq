@@ -48,14 +48,6 @@ function show(overrides: Partial<React.ComponentProps<typeof RouteDetail>> = {})
 }
 
 describe('RouteDetail', () => {
-  it('explains expired flight detail while keeping the route selected', () => {
-    show({ latest: null, insights: null, detailExpired: true, availabilityKnown: true });
-    expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-    expect(
-      screen.getByText('Flight details have expired. Price history is still available.'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('No confirmed current offer.')).not.toBeInTheDocument();
-  });
   it('shows the loading state without duplicating the route header', () => {
     show({ latest: null, insights: null, health: null, loading: true });
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
@@ -74,7 +66,9 @@ describe('RouteDetail', () => {
     show();
     expect(screen.getByText('Cheapest now')).toBeInTheDocument();
     expect(screen.getByText('$122.84')).toBeInTheDocument();
-    expect(screen.getByText('+4.1%')).toBeInTheDocument();
+    expect(screen.getByText('+4.1%').parentElement).toBe(
+      screen.getByText('JetSMART').closest('span')?.parentElement,
+    );
     expect(screen.getByText('JetSMART')).toBeInTheDocument();
     expect(screen.queryByText('Cheapest on')).not.toBeInTheDocument();
     expect(screen.queryByText('Vs usual')).not.toBeInTheDocument();
@@ -104,27 +98,24 @@ describe('RouteDetail', () => {
     expect(screen.queryByText('Usual range')).not.toBeInTheDocument();
     expect(screen.getByText('Usual')).toHaveStyle({ left: `${(8 / 45) * 100}%` });
     expect(screen.queryByText('now', { exact: true })).not.toBeInTheDocument();
-    const marker = container.querySelector<HTMLElement>('[data-range-marker="current"]');
-    expect(parseFloat(marker?.style.left ?? '')).toBeCloseTo(28.5333, 3);
+    expect(container.querySelector('[data-range-marker="current"]')).not.toBeInTheDocument();
     expect(screen.getByText('$110.00')).toBeInTheDocument();
     expect(screen.getByText('$155.00')).toBeInTheDocument();
   });
 
-  it.each([
-    { price: 50, side: '0%' },
-    { price: 200, side: '100%' },
-  ])('clamps a price outside the range to $side', ({ price, side }) => {
+  it('keeps the usual range in place when the current fare is outside it', () => {
     const { container } = show({
-      latest: { ...snapshot, offers: [{ ...snapshot.offers[0], price }] },
+      latest: { ...snapshot, offers: [{ ...snapshot.offers[0], price: 200 }] },
     });
-    expect(container.querySelector('[data-range-marker="current"]')).toHaveStyle({ left: side });
+    expect(container.querySelector('[data-range-marker="current"]')).not.toBeInTheDocument();
+    expect(screen.getByText('Usual')).toHaveStyle({ left: `${(8 / 45) * 100}%` });
   });
 
   it('keeps the range footprint without markers if insights are missing', () => {
     const { container } = show({ insights: null });
     expect(
       Array.from(container.querySelectorAll('[class*="ends"] span'), (end) => end.textContent),
-    ).toEqual([]);
+    ).toEqual(['—', '—']);
     expect(container.querySelectorAll('[data-range-marker]')).toHaveLength(0);
   });
 
@@ -141,9 +132,11 @@ describe('RouteDetail', () => {
     expect(container.querySelector('[data-range-marker]')).not.toBeInTheDocument();
   });
 
-  it('keeps the instruction for an open route without offers', () => {
-    show({ latest: null, insights: null });
-    expect(screen.getByText('Nothing observed yet. Run a collection pass.')).toBeInTheDocument();
+  it('shows a dash for a missing fare and keeps the usual price without an empty-state note', () => {
+    show({ latest: null });
+    expect(screen.getByText('Cheapest now').parentElement).toHaveTextContent('—');
+    expect(screen.getByText('$118.00')).toBeInTheDocument();
+    expect(screen.queryByRole('paragraph')).not.toBeInTheDocument();
   });
 
   it('keeps the detail layout with placeholder values before a route is selected', () => {

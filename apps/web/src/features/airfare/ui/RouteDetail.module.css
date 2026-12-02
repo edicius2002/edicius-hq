@@ -108,7 +108,6 @@
 }
 
 .tick,
-.dot,
 .usualLabel {
   position: absolute;
 }
@@ -120,16 +119,6 @@
   border-radius: 2px;
   background: var(--color-muted);
 }
-.dot {
-  top: 17px;
-  width: 10px;
-  height: 10px;
-  transform: translateX(-50%);
-  border-radius: 50%;
-  background: var(--color-text);
-  box-shadow: 0 0 0 3px var(--color-bg-2);
-}
-
 .usualLabel {
   font-size: 0.56rem;
   line-height: 1;
@@ -154,13 +143,6 @@
   overflow: hidden;
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
-}
-
-.emptyNote {
-  grid-column: 1 / -1;
-  margin: 0;
-  font-size: 0.6rem;
-  color: var(--color-muted);
 }
 
 @container route-panel (max-width: 410px) {

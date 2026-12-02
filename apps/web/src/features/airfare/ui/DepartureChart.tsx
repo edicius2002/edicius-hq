@@ -74,7 +74,7 @@ import {
   referenceFall,
   referenceSentence,
   referenceY,
-  type PairReference,
+  type ChartReference,
   type ReferenceFall,
 } from '@/features/airfare/lib/pairReference';
 import { niceTicks, observedEnds, ticksClear } from '@/features/airfare/lib/scales';
@@ -235,6 +235,7 @@ const KEY_ZOOM = 1.6;
 const DRAG_SLOP = 4;
 
 type DepartureChartProps = {
+  onPinnedFlightChange?: (flight: ScatterPoint | null) => void;
   snapshots: FareSnapshot[];
   /** Dates confirmed empty by two valid Google responses. */
   confirmedEmptyDates?: readonly string[];
@@ -315,7 +316,7 @@ type DepartureChartProps = {
    * Null where the pair has nothing priced yet, which draws no line rather than
    * a line at zero.
    */
-  reference?: PairReference | null;
+  reference?: ChartReference | null;
 };
 
 /** Where the crosshair is: on one itinerary, or on one whole departure date. */
@@ -378,6 +379,7 @@ function searchFor(point: ScatterPoint, leg: Leg | null): FlightSearch | null {
  * test can find and a screen reader can reach.
  */
 export function DepartureChart({
+  onPinnedFlightChange,
   snapshots,
   confirmedEmptyDates = [],
   curve,
@@ -741,6 +743,13 @@ export function DepartureChart({
    */
   if (pinned && reading === null) setPinned(false);
 
+  const pinnedFlight = pinned && reading?.kind === 'flight' ? reading.placed.point : null;
+  useEffect(() => {
+    if (!pinnedFlight) return;
+    onPinnedFlightChange?.(pinnedFlight);
+    return () => onPinnedFlightChange?.(null);
+  }, [pinnedFlight, onPinnedFlightChange]);
+
   /**
    * The drag in progress, or nothing.
    *
@@ -884,13 +893,12 @@ export function DepartureChart({
     reference === null || span === null
       ? null
       : {
-          value: reference.value,
+          label: formatMoney(reference.value, currency),
           fall: referenceFall(reference.value, span),
           y: referenceY(reference.value, span, { top: VIEW.pad.top, bottom: PLOT_BOTTOM }),
         };
   const referenceTag = {
-    width:
-      tagWidth(referenceAt === null ? '' : formatMoney(referenceAt.value, currency)) * fontScale,
+    width: tagWidth(referenceAt?.label ?? '') * fontScale,
   };
 
   /*
@@ -1860,7 +1868,7 @@ export function DepartureChart({
                 className={`${styles.tagText} ${styles.tagEnd}`}
                 data-testid="pair-reference-price"
               >
-                {formatMoney(referenceAt.value, currency)}
+                {referenceAt.label}
               </text>
               {/*
               A frame that is entirely on one side of the line: the rule is on a
@@ -2254,7 +2262,7 @@ function accessibleTail(
   currency: string,
   caption: string,
   ends: { low: number; high: number } | null,
-  reference: PairReference | null,
+  reference: ChartReference | null,
   fall: ReferenceFall | null,
 ): string {
   const prices = marks.flatMap((mark) => (mark.price === null ? [] : [mark.price]));

@@ -1,4 +1,5 @@
 import {
+  geoCentroid,
   geoCircle,
   geoDistance,
   geoInterpolate,
@@ -82,6 +83,7 @@ import {
 } from '@/features/airfare/hooks/useSubdivisions';
 
 import styles from './RouteMap.module.css';
+import type { StopFilter } from '../lib/stopFilter';
 
 /**
  * The selected route as an arc, with every watched endpoint marked, on a globe or flat map.
@@ -321,6 +323,9 @@ type RouteMapProps = {
   routes: RouteGeometry[];
   /** Distinct stop sequences for the selected month, already coordinate-resolved. */
   stopRoutes?: { id: string; points: LngLat[]; viaPoints: string[]; colour: string }[];
+  flightFocus?: 'direct' | 'connection' | null;
+  showDirect?: boolean;
+  stopFilter?: StopFilter;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** A colour per route id, so one arc can be told from the next. */
@@ -329,6 +334,8 @@ type RouteMapProps = {
   onProjectionChange: (projection: Projection) => void;
 };
 
+const EMPTY_STOP_ROUTES: NonNullable<RouteMapProps['stopRoutes']> = [];
+
 function readToken(element: HTMLElement, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim();
 }
@@ -336,7 +343,10 @@ function readToken(element: HTMLElement, name: string): string {
 export function RouteMap({
   error = false,
   routes,
-  stopRoutes = [],
+  stopRoutes = EMPTY_STOP_ROUTES,
+  flightFocus = null,
+  showDirect = true,
+  stopFilter = 'All',
   selectedId,
   onSelect,
   colours,
@@ -618,6 +628,14 @@ export function RouteMap({
   const selectedArcs = arcs.filter(({ route }) =>
     route.watches.some((watch) => watch.id === selectedId),
   );
+  const directArcs =
+    showDirect && stopFilter !== 'Steps' && flightFocus !== 'connection' ? selectedArcs : [];
+  const endpointArcs =
+    flightFocus || stopFilter !== 'All'
+      ? directArcs.length || stopRoutes.length || flightFocus
+        ? selectedArcs
+        : []
+      : arcs;
   const stops = useMemo(
     () =>
       stopRoutes.flatMap((stop) => {
@@ -2007,7 +2025,18 @@ export function RouteMap({
   const flatWidth = projection === 'mercator' ? painted.size.width : 0;
   const flatHeight = projection === 'mercator' ? painted.size.height : 0;
   useLayoutEffect(() => {
-    const selection = JSON.stringify([selectedId, fromLon, fromLat, toLon, toLat, focusRequest]);
+    const lines = stopRoutes.map((stop) => stop.points);
+    const selection = JSON.stringify([
+      selectedId,
+      fromLon,
+      fromLat,
+      toLon,
+      toLat,
+      flightFocus,
+      lines,
+      showDirect,
+      focusRequest,
+    ]);
     const previous = previousView.current;
     const view = { projection, selection, width: flatWidth, height: flatHeight };
     if (previous?.selection !== selection) manuallyMoved.current[projection] = false;
@@ -2026,15 +2055,23 @@ export function RouteMap({
     }
     const from: LngLat = [fromLon, fromLat];
     const to: LngLat = [toLon, toLat];
-    const [lon, lat] = geoInterpolate(from, to)(0.5);
+    if (lines.length && showDirect && flightFocus !== 'connection') lines.push([from, to]);
+    const itineraries = lines.length
+      ? { type: 'MultiLineString' as const, coordinates: lines }
+      : null;
+    const [lon, lat] = itineraries ? geoCentroid(itineraries) : geoInterpolate(from, to)(0.5);
     let move: (progress: number, zoom: number) => void;
     let scale: number;
     if (projection === 'globe') {
-      // In an orthographic view, each endpoint is sin(half the arc) radii from the centre.
-      scale = Math.min(
-        16,
-        Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(geoDistance(from, to) / 2))),
-      );
+      const radius = itineraries
+        ? Math.min(
+            Math.PI / 2,
+            Math.max(
+              ...itineraries.coordinates.flat().map((point) => geoDistance([lon, lat], point)),
+            ),
+          )
+        : geoDistance(from, to) / 2;
+      scale = Math.min(16, Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(radius))));
       const rotate = versor.interpolate(rotation.current, [-lon, -lat, 0]);
       move = (progress) => {
         rotation.current = rotate(progress);
@@ -2043,7 +2080,9 @@ export function RouteMap({
       if (!flatWidth || !flatHeight) return;
       // Put the map seam opposite the route before measuring its projected arc.
       const target = geoMercator().rotate([-lon, 0]).scale(1).translate([0, 0]);
-      const [[left, top], [right, bottom]] = geoPath(target).bounds(greatCircle(from, to));
+      const [[left, top], [right, bottom]] = geoPath(target).bounds(
+        itineraries ?? greatCircle(from, to),
+      );
       const base = mercatorBaseScale(flatWidth, flatHeight);
       const fitScale = Math.min(flatWidth / (right - left), flatHeight / (bottom - top));
       scale = Math.max(ZOOM.min, Math.min(ZOOM.max, (0.8 * fitScale) / base));
@@ -2092,6 +2131,9 @@ export function RouteMap({
     };
   }, [
     selectedId,
+    flightFocus,
+    stopRoutes,
+    showDirect,
     projection,
     fromLon,
     fromLat,
@@ -2313,7 +2355,7 @@ export function RouteMap({
    * covering the thing being decorated.
    */
   const claimed: Boxed[] = [];
-  for (const { route } of arcs) {
+  for (const { route } of endpointArcs) {
     for (const [point, code] of [
       [route.from, route.origin],
       [route.to, route.destination],
@@ -2492,7 +2534,7 @@ export function RouteMap({
             </text>
           ))}
 
-          {selectedArcs.map(({ route, line }) => {
+          {directArcs.map(({ route, line }) => {
             /*
              * `wearing`, not `leading` — the first watch in watchlist order,
              * and the one thing about this arc that nothing moves.
@@ -2706,7 +2748,7 @@ export function RouteMap({
             );
           })}
 
-          {arcs.flatMap(({ route }) =>
+          {endpointArcs.flatMap(({ route }) =>
             (
               [
                 [route.from, route.origin, true],

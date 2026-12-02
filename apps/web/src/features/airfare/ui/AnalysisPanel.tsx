@@ -21,9 +21,11 @@ import {
   activeKey,
   departureDays,
   stepKey,
+  type ScatterPoint,
   type WatchedRange,
 } from '@/features/airfare/lib/flightScatter';
-import type { PairReference } from '@/features/airfare/lib/pairReference';
+import type { ChartReference } from '@/features/airfare/lib/pairReference';
+import type { StopFilter } from '@/features/airfare/lib/stopFilter';
 import type { Viewport } from '@/features/airfare/lib/viewport';
 import { DepartureChart } from '@/features/airfare/ui/DepartureChart';
 import { PeriodSwitch } from '@/features/airfare/ui/PeriodSwitch';
@@ -60,6 +62,12 @@ type ChartView = 'moves' | 'days';
 const MOVES_NAME = 'How the price moved';
 
 const FLIGHTS_NAME = 'Flights seen';
+
+const NEXT_FILTER: Record<StopFilter, StopFilter> = {
+  All: 'Direct',
+  Direct: 'Steps',
+  Steps: 'All',
+};
 
 /** The departure controls take the same space before their frame can mount. */
 function PendingFrameControls() {
@@ -136,6 +144,9 @@ function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
 export const ANALYSIS_PANEL_ID = 'airfare-analysis';
 
 type AnalysisPanelProps = {
+  stopFilter?: StopFilter;
+  onStopFilterChange?: (filter: StopFilter) => void;
+  onPinnedFlightChange?: (flight: ScatterPoint | null) => void;
   detailExpired?: boolean;
   updatingMonth?: string | null;
   unavailableMonths?: readonly string[];
@@ -224,7 +235,7 @@ type AnalysisPanelProps = {
    * narrowed to that month, and the whole point of the reference is that it
    * comes from the pair's entire archive. See `lib/pairReference.ts`.
    */
-  reference?: PairReference | null;
+  reference?: ChartReference | null;
 };
 
 /**
@@ -243,6 +254,9 @@ type AnalysisPanelProps = {
  * switch above name the chart after the frame it is about to draw.
  */
 export function AnalysisPanel({
+  stopFilter = 'All',
+  onStopFilterChange,
+  onPinnedFlightChange,
   detailExpired = false,
   updatingMonth = null,
   unavailableMonths,
@@ -363,8 +377,16 @@ export function AnalysisPanel({
   // offered as a period, so fixing `isWatched` alone would have left the frame
   // unable to walk to the boards it had just learned to draw.
   const boardDays = useMemo(
-    () => [...new Set([...departureDays(watchedSnapshots), ...confirmedEmptyDates])].sort(),
-    [watchedSnapshots, confirmedEmptyDates],
+    () =>
+      [
+        ...new Set([
+          ...(stopFilter === 'All'
+            ? departureDays(watchedSnapshots)
+            : watchedSnapshots.map((board) => board.flightDate)),
+          ...confirmedEmptyDates,
+        ]),
+      ].sort(),
+    [watchedSnapshots, confirmedEmptyDates, stopFilter],
   );
   const keys = useMemo(
     () => framePeriodKeys(boardDays, curve, granularity),
@@ -452,6 +474,7 @@ export function AnalysisPanel({
       <EmptyPlot label={`${FLIGHTS_NAME}: departure data unavailable`} />
     ) : (
       <DepartureChart
+        onPinnedFlightChange={onPinnedFlightChange}
         unavailableMonths={unavailableMonths}
         key={routeKey ?? 'none'}
         snapshots={watchedSnapshots}
@@ -511,13 +534,27 @@ export function AnalysisPanel({
             {view === 'moves' ? MOVES_NAME : FLIGHTS_NAME}
           </button>
         </h3>
-        {view === 'days' ? (
-          <>
+        {view === 'days' && (
+          <div className={styles.filters}>
+            {onStopFilterChange && (
+              <button
+                type="button"
+                className={styles.chartToggle}
+                aria-label={`Flight type: ${stopFilter}`}
+                aria-description={`Switch to ${NEXT_FILTER[stopFilter]}`}
+                aria-controls="airfare-chart-plot"
+                onClick={() => onStopFilterChange(NEXT_FILTER[stopFilter])}
+              >
+                {stopFilter}
+              </button>
+            )}
             <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-            <div ref={setChartMeta} className={styles.chartReading}>
-              {departurePending ? <PendingFrameControls /> : null}
-            </div>
-          </>
+          </div>
+        )}
+        {view === 'days' ? (
+          <div ref={setChartMeta} className={styles.chartReading}>
+            {departurePending ? <PendingFrameControls /> : null}
+          </div>
         ) : (
           priceMonthSteps
         )}

@@ -6,11 +6,13 @@ vi.mock('./hooks/useFarePreload', () => ({ useFarePreload: () => {} }));
 import type { FareMonthProjection } from './data/fareProjections';
 import type { FareRoute } from './data/fareRoutes';
 import type { FareSnapshot } from '@/shared/api/fares';
+import type { RouteMap } from './ui/RouteMap';
 import { AirfarePage } from './AirfarePage';
 
 const state = vi.hoisted(() => ({
   fetchPage: vi.fn(),
   fetchMonth: vi.fn(),
+  fetchHistory: vi.fn(),
   mapRenders: 0,
   routes: [
     { origin: 'ARI', destination: 'SCL', months: ['2027-03', '2027-04'], currency: 'USD' },
@@ -33,6 +35,7 @@ const state = vi.hoisted(() => ({
 vi.mock('./data/supabaseAirfare', () => ({
   fetchFareFlightPage: state.fetchPage,
   fetchFareMonthProjection: state.fetchMonth,
+  fetchFareHistory: state.fetchHistory,
 }));
 vi.mock('./hooks/useFareRoutes', () => ({
   useFareRoutes: () => ({ routes: state.routes, saveState: 'saved', retrySave: state.retry }),
@@ -53,9 +56,16 @@ vi.mock('./hooks/useFareCalendar', () => ({
 vi.mock('./hooks/useAirports', () => ({ useAirports: () => ({ data: state.airports }) }));
 // Count the map boundary without loading globe geometry; navigation and queries are real.
 vi.mock('./ui/RouteMap', () => ({
-  RouteMap: () => {
+  RouteMap: ({ flightFocus, stopRoutes, showDirect }: React.ComponentProps<typeof RouteMap>) => {
     state.mapRenders += 1;
-    return <div />;
+    return (
+      <div
+        data-testid="map"
+        data-focus={flightFocus}
+        data-direct={showDirect}
+        data-stops={JSON.stringify(stopRoutes?.map((route) => route.viaPoints))}
+      />
+    );
   },
 }));
 vi.mock('./ui/RouteList', () => ({
@@ -154,6 +164,8 @@ function renderPage() {
   return client;
 }
 beforeEach(() => {
+  state.airports.clear();
+  state.fetchHistory.mockReset();
   state.routes = [
     { origin: 'ARI', destination: 'SCL', months: ['2027-03', '2027-04'], currency: 'USD' },
   ];
@@ -164,6 +176,181 @@ beforeEach(() => {
     .mockReset()
     .mockImplementation((_from, _to, month: string) => Promise.resolve(projection(month)));
   state.fetchPage.mockReset();
+});
+
+it('keeps the full price history while Flights seen and the current offer follow the filter', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const current = board('2027-03');
+  current.insights = { typical: 500, usualLow: 400, usualHigh: 600 };
+  current.offers[0].price = 120;
+  const connection = {
+    ...current,
+    flightDate: '2027-03-02',
+    insights: { typical: 100, usualLow: 85, usualHigh: 115 },
+    offers: [
+      {
+        ...current.offers[0],
+        departureAt: '2027-03-02T07:15',
+        price: 80,
+        transfers: 2,
+        flightNumber: '102',
+      },
+    ],
+  };
+  state.fetchMonth.mockResolvedValue(projection('2027-03', [current, connection]));
+  renderPage();
+  openDeparture();
+  const dots = await screen.findByTestId('flight-dots');
+  expect(dots.querySelectorAll('circle')).toHaveLength(2);
+  expect(state.fetchHistory).not.toHaveBeenCalled();
+  const cycle = (from: string) =>
+    fireEvent.click(screen.getByRole('button', { name: `Flight type: ${from}` }));
+  const detail = screen.getByRole('region', { name: 'Flight details' });
+  const range = screen.getByRole('group', { name: 'Usual fare range for all flights' });
+  for (const [from, to, amount, percent] of [
+    ['All', 'Direct', '$120.00', '+20.0%'],
+    ['Direct', 'Steps', '$80.00', '-20.0%'],
+  ]) {
+    cycle(from);
+    expect(detail).toHaveTextContent(`Cheapest now${amount}`);
+    expect(detail).toHaveTextContent(percent);
+    expect(range).toHaveTextContent('Usual $100.00');
+    expect(range).not.toHaveTextContent(percent);
+    expect(range.querySelector('[data-range-marker="current"]')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pair-reference-price').textContent).toBe('$100.00');
+    expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(1);
+    openHistory();
+    expect(screen.queryByRole('button', { name: /Flight type:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Cheapest fare/ })).toHaveTextContent('09-20: $100.00');
+    openDeparture();
+    expect(screen.getByRole('button', { name: `Flight type: ${to}` })).toBeInTheDocument();
+  }
+  cycle('Steps');
+  expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(2);
+  expect(state.fetchHistory).not.toHaveBeenCalled();
+});
+
+it('compares to All with one filtered observation and clears the percentage with no matching fare', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const current = board('2027-03');
+  current.insights = { typical: 500, usualLow: 400, usualHigh: 600 };
+  state.fetchMonth.mockResolvedValue({
+    ...projection('2027-03', [current]),
+    archiveSnapshots: [current],
+  });
+  renderPage();
+  openDeparture();
+  await screen.findByTestId('flight-dots');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  const detail = screen.getByRole('region', { name: 'Flight details' });
+  expect(detail).toHaveTextContent('Usual $500.00');
+  expect(detail).toHaveTextContent('-80.0%');
+  expect(screen.getByTestId('pair-reference-price')).toHaveTextContent('$500.00');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: Direct' }));
+  expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(0);
+  expect(detail).not.toHaveTextContent('$100.00');
+  expect(detail).toHaveTextContent('Cheapest now—');
+  expect(screen.getByLabelText('Variation unavailable')).toBeInTheDocument();
+  openHistory();
+  expect(screen.getByRole('img', { name: /Cheapest fare/ })).toHaveTextContent('09-20: $100.00');
+  expect(state.fetchHistory).not.toHaveBeenCalled();
+});
+
+it('leaves the usual fare empty when All has no provider reference', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const current = board('2027-03');
+  const prior = {
+    ...current,
+    capturedAt: '2026-09-19T10:00:00Z',
+    offers: [{ ...current.offers[0], price: 140 }],
+  };
+  state.fetchMonth.mockResolvedValue({
+    ...projection('2027-03', [current]),
+    pairReference: { value: 160, dates: 3 },
+    archiveSnapshots: [prior, current],
+  });
+  renderPage();
+  openDeparture();
+  await screen.findByTestId('flight-dots');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Flight details' })).toHaveTextContent('Usual —'),
+  );
+  expect(screen.getByLabelText('Variation unavailable')).toBeInTheDocument();
+  expect(screen.queryByTestId('pair-reference-price')).not.toBeInTheDocument();
+});
+
+it('maps only the right-clicked itinerary until its chart pin is released', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const march = board('2027-03');
+  march.offers.push({
+    ...march.offers[0],
+    flightNumber: '101',
+    price: 150,
+    transfers: 2,
+    viaPoints: ['LIM', 'CUZ'],
+  });
+  march.offers.push({ ...march.offers[0], flightNumber: '102', price: 200, transfers: 1 });
+  for (const code of ['ARI', 'SCL', 'LIM', 'CUZ', 'AQP']) {
+    state.airports.set(code, { code, latitude: 0, longitude: 0 });
+  }
+  state.fetchMonth.mockResolvedValue({
+    ...projection('2027-03', [march]),
+    viaSequences: [['AQP'], ['LIM', 'CUZ']],
+  });
+  renderPage();
+  openDeparture();
+  const dots = (await screen.findByTestId('flight-dots')).querySelectorAll('circle');
+  expect(dots).toHaveLength(3);
+  const svg = dots[0].ownerSVGElement!;
+  vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 760, 308));
+  const pin = (index: number) =>
+    fireEvent.contextMenu(svg, {
+      clientX: Number(dots[index].getAttribute('cx')),
+      clientY: Number(dots[index].getAttribute('cy')),
+    });
+  const map = screen.getByTestId('map');
+  pin(1);
+  expect(map).toHaveAttribute('data-focus', 'connection');
+  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+  pin(0);
+  expect(map).toHaveAttribute('data-focus', 'direct');
+  expect(map).toHaveAttribute('data-stops', '[]');
+  pin(2);
+  expect(map).toHaveAttribute('data-focus', 'connection');
+  expect(map).toHaveAttribute('data-stops', '[]');
+  expect(screen.getByText('Stop locations unavailable for this flight.')).toBeInTheDocument();
+  pin(2);
+  expect(map).not.toHaveAttribute('data-focus');
+  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+  expect(map).toHaveAttribute('data-direct', 'true');
+  pin(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  expect(map).not.toHaveAttribute('data-focus');
+  expect(map).toHaveAttribute('data-direct', 'true');
+  expect(map).toHaveAttribute('data-stops', '[]');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: Direct' }));
+  expect(map).toHaveAttribute('data-direct', 'false');
+  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+});
+
+it('does not invent a direct arc for a month with only connecting flights', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const march = board('2027-03');
+  march.offers[0] = { ...march.offers[0], transfers: 1, viaPoints: ['LIM'] };
+  for (const code of ['ARI', 'SCL', 'LIM']) {
+    state.airports.set(code, { code, latitude: 0, longitude: 0 });
+  }
+  state.fetchMonth.mockResolvedValue(projection('2027-03', [march]));
+  renderPage();
+  openDeparture();
+  await screen.findByTestId('flight-dots');
+  const map = screen.getByTestId('map');
+  expect(map).toHaveAttribute('data-direct', 'false');
+  expect(map).toHaveAttribute('data-stops', '[["LIM"]]');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  expect(map).toHaveAttribute('data-direct', 'false');
+  expect(map).toHaveAttribute('data-stops', '[]');
 });
 
 it('follows the next collected watched month into the selected tab and price history', async () => {
@@ -257,7 +444,9 @@ it('keeps confirmed empty dates blank until a later successful fetch restores cu
   });
   const client = renderPage();
   openDeparture();
-  await screen.findByText('No confirmed current offer.');
+  await screen.findByLabelText('Variation unavailable');
+  const detail = screen.getByRole('region', { name: 'Flight details' });
+  expect(detail).toHaveTextContent('Cheapest now—');
   expect(screen.queryByRole('region', { name: 'Current fetch status' })).not.toBeInTheDocument();
   expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(0);
 
@@ -267,7 +456,7 @@ it('keeps confirmed empty dates blank until a later successful fetch restores cu
   await waitFor(() =>
     expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(1),
   );
-  expect(screen.queryByText('No confirmed current offer.')).toBeNull();
+  expect(detail).toHaveTextContent('Cheapest now$100.00');
 });
 
 it('shows an adjacent valid offer while the confirmed empty date stays historical', async () => {
@@ -304,7 +493,9 @@ it('shows an adjacent valid offer while the confirmed empty date stays historica
     expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(1),
   );
   expect(screen.queryByRole('region', { name: 'Current fetch status' })).not.toBeInTheDocument();
-  expect(screen.queryByText('No confirmed current offer.')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Flight details' })).toHaveTextContent(
+    'Cheapest now$80.00',
+  );
 });
 
 it.each(['legacy projection', 'archive fallback'])(
@@ -323,9 +514,10 @@ it.each(['legacy projection', 'archive fallback'])(
     state.fetchMonth.mockResolvedValue(month);
     renderPage();
 
-    expect(
-      await screen.findByText(/Current availability has not been verified/),
-    ).toBeInTheDocument();
+    await screen.findByLabelText('Variation unavailable');
+    expect(screen.getByRole('region', { name: 'Flight details' })).toHaveTextContent(
+      'Cheapest now—',
+    );
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByRole('img', { name: /Cheapest fare for/ })).toBeInTheDocument();
   },

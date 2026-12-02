@@ -23,7 +23,7 @@ const wrapper = queryWrapper();
 const stubRoutes = (initial: unknown) => stubKvStore({ key: 'airfare-routes', initial });
 
 describe('useFareRoutes storage sync', () => {
-  it('hydrates stored routes and persists an add', async () => {
+  it('persists both directions together when adding a new route', async () => {
     const api = stubRoutes({ version: 1, routes: [] });
     const { result } = renderHook(() => useFareRoutes(), { wrapper });
 
@@ -33,10 +33,11 @@ describe('useFareRoutes storage sync', () => {
     await act(async () => {
       await result.current.add({ ...LIM_SCL, origin: 'lim' });
     });
-    expect(result.current.routes).toEqual([LIM_SCL]);
+    const routes = [LIM_SCL, { ...LIM_SCL, origin: 'SCL', destination: 'LIM' }];
+    expect(result.current.routes).toEqual(routes);
 
     window.dispatchEvent(new Event('pagehide'));
-    await waitFor(() => expect(api.stored).toEqual({ version: 1, routes: [LIM_SCL] }));
+    await waitFor(() => expect(api.stored).toEqual({ version: 1, routes }));
   });
 
   it('persists a removal', async () => {

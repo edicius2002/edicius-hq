@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  formatFlightMonth,
   monthOf,
   openingMonth,
   readingMonth,
@@ -27,8 +26,6 @@ import {
   snapshotsForMonths,
 } from '@/features/airfare/lib/series';
 import { AnalysisPanel, ANALYSIS_PANEL_ID } from '@/features/airfare/ui/AnalysisPanel';
-import { FlightTable } from '@/features/airfare/ui/FlightTable';
-import { ProjectedFlightTable } from '@/features/airfare/ui/ProjectedFlightTable';
 import { RouteDetail } from '@/features/airfare/ui/RouteDetail';
 import { RouteList } from '@/features/airfare/ui/RouteList';
 import { RouteMap, type Projection } from '@/features/airfare/ui/RouteMap';
@@ -182,13 +179,7 @@ export function AirfarePage() {
    * How this route was last read: its period, its place in the archive, and its
    * zoom.
    *
-   * Here rather than in the analysis panel because the flight table under that
-   * panel is grouped by the same period — two owners would let the chart and the
-   * table disagree about what a week is. Per route rather than per page because
-   * a watch is what the reader is comparing: opening a second one and coming
-   * back should leave the first as it was, which is a thing the old single
-   * granularity and the panel's own cleared-on-change anchor together could not
-   * do.
+   * Keep these controls per route so switching back restores its last reading.
    *
    * The month goes down with the key because it is what a route that has never
    * been opened is read as — `a-watch-opens-on-its-own-month`. A watch holds
@@ -468,15 +459,8 @@ export function AirfarePage() {
   }, [airports.data, selected]);
 
   /*
-   * The open route as the two panels that link out to airlines need it.
-   *
-   * Assembled once here rather than twice at the two call sites, because the
-   * country is the awkward half: a `FareRoute` carries the city pair and
-   * nothing else, and which storefront a carrier's booking search opens in is
-   * decided by the origin airport's country, which lives on the airports table
-   * this page already holds for the map. Two copies of that lookup would be two
-   * places for the chart and the table to start disagreeing about whether a
-   * flight is reachable.
+   * The departure chart needs the origin airport's country to link to the
+   * airline's booking storefront.
    *
    * Memoised because the chart depends on its identity: it is a dependency of
    * the memo that builds ~899 `<circle>` elements, and a fresh literal each
@@ -520,34 +504,8 @@ export function AirfarePage() {
 
   return (
     <section className={styles.page} aria-label="Airfare">
-      {/*
-        A title and nothing beside it.
-
-        The page-wide "Collect now" is withdrawn rather than fixed. It had been
-        wrong since 12.210 in a way that is invisible from the outside: the
-        press used to hold the connection open for the length of the pass, and
-        once the pass moved onto the server's own task the same call returned in
-        milliseconds — so the button flashed "Collecting…" for an instant, the
-        archive's queries were invalidated at the moment the pass *started* and
-        refetched exactly what was already on screen, and the "Last collection"
-        panel underneath described a pass with no results in it yet, every time.
-
-        What replaced it is per-row and was always the better shape. A press on
-        a row says which month it means; this one meant "everything", which the
-        server was going to reduce to whatever the cadence allowed anyway, and
-        the reader could not see which part of "everything" was moving. The row
-        watches its own pass to the end and draws it.
-      */}
-
-      {/*
-        The map, watchlist and flight details are grid children in a fixed row.
-        The list spends that height
-        inside its own scroller rather than making the row taller.
-      */}
       <div className={styles.top}>
-        <Panel
-          className={`${styles.tall} ${styles.panel} ${styles.visualPanel} ${styles.mapPanel}`}
-        >
+        <Panel className={styles.mapPanel}>
           {map}
           {undrawn > 0 ? (
             <p className={styles.note}>
@@ -558,7 +516,7 @@ export function AirfarePage() {
         </Panel>
 
         <Panel
-          className={`${styles.tall} ${styles.panel} ${styles.routesPanel}`}
+          className={styles.routesPanel}
           onClick={(event) => {
             if (event.target !== event.currentTarget) return;
             setSelectedId(null);
@@ -663,167 +621,78 @@ export function AirfarePage() {
             }}
             onMove={(from, to) => void watchlist.move(from, to)}
           />
+          <section aria-label="Flight details">
+            <RouteDetail
+              route={selected}
+              month={reading}
+              latest={latest}
+              insights={insights}
+              health={health}
+              availabilityKnown={history.data?.availabilityKnown ?? false}
+              detailExpired={history.data?.retention?.detailExpired ?? false}
+              cities={cities}
+              /* A pending archive is not an empty one; keep the detail's loading copy honest. */
+              loading={history.isPending}
+            />
+          </section>
         </Panel>
 
-        <Panel className={`${styles.tall} ${styles.panel}`} aria-label="Flight details">
-          <RouteDetail
+        <Panel
+          id={ANALYSIS_PANEL_ID}
+          className={styles.analysisPanel}
+          aria-busy={history.isPreviousData && history.isFetching}
+        >
+          <AnalysisPanel
+            detailExpired={history.data?.retention?.detailExpired ?? false}
+            updatingMonth={history.isPreviousData && history.isFetching ? activeMonth : null}
+            unavailableMonths={unavailableMonths}
+            historyLoading={selected !== null && history.isPending}
+            historyError={history.error}
+            historyAvailable={history.data !== undefined}
             route={selected}
             month={reading}
-            latest={latest}
-            insights={insights}
-            health={health}
-            availabilityKnown={history.data?.availabilityKnown ?? false}
-            detailExpired={history.data?.retention?.detailExpired ?? false}
-            cities={cities}
-            /* A pending archive is not an empty one; keep the detail's loading copy honest. */
-            loading={history.isPending}
-          />
-        </Panel>
-
-        {/*
-          "Last collection" stood here and is withdrawn with the button that
-          filled it. It said what a pass looked at, changed, failed and skipped
-          — decisions 8.8 and 8.41, and none of that rule is abandoned: what a
-          press could not do still travels beside what it could, on the row that
-          pressed. What went is the panel, which since 12.210 was reporting a
-          document read at the instant the pass began and so printed "0
-          departures looked at, 0 changed, 0 failed" for every press.
-        */}
-      </div>
-
-      {/*
-        The analysis runs the full width, under all three columns. Its own component
-        since 12.170: the three views, the two switches and the period the
-        reader is on are one mechanism, and the period has to outlive the view
-        that shows it — which it cannot do if it is state inside one of them.
-      */}
-      {/*
-        The id the watchlist's month tabs point `aria-controls` at.
-
-        It was exported, imported and referenced and sat on no element at all —
-        a dangling association, which is the failure the whole "state it rather
-        than infer it from the tree" argument exists to avoid. `Panel` spreads
-        `HTMLAttributes`, so this needs no change to the component.
-      */}
-      <Panel
-        id={ANALYSIS_PANEL_ID}
-        className={`${styles.panel} ${styles.visualPanel} ${styles.analysisPanel}`}
-        aria-busy={history.isPreviousData && history.isFetching}
-      >
-        <AnalysisPanel
-          detailExpired={history.data?.retention?.detailExpired ?? false}
-          updatingMonth={history.isPreviousData && history.isFetching ? activeMonth : null}
-          unavailableMonths={unavailableMonths}
-          historyLoading={selected !== null && history.isPending}
-          historyError={history.error}
-          historyAvailable={history.data !== undefined}
-          route={selected}
-          month={reading}
-          watchedMonths={watchedMonths}
-          fetchedMonths={fetchedMonths}
-          onMonthChange={setMonth}
-          monthSnapshots={snapshots}
-          watchedSnapshots={watchedSnapshots}
-          confirmedEmptyDates={confirmedEmptyDates}
-          baseline={[]}
-          priceDays={history.data?.priceDays}
-          providerDays={history.data?.providerDays}
-          unsoldDays={history.data?.unsoldDays}
-          curve={calendar.data?.horizon ?? null}
-          /*
+            watchedMonths={watchedMonths}
+            fetchedMonths={fetchedMonths}
+            onMonthChange={setMonth}
+            monthSnapshots={snapshots}
+            watchedSnapshots={watchedSnapshots}
+            confirmedEmptyDates={confirmedEmptyDates}
+            baseline={[]}
+            priceDays={history.data?.priceDays}
+            providerDays={history.data?.providerDays}
+            unsoldDays={history.data?.unsoldDays}
+            curve={calendar.data?.horizon ?? null}
+            /*
             `isPending` is false on a failed query, so passing it alone left a
             500 from `/api/fares/calendar` rendering as "no booking horizon
             collected for this route yet" — a fault at our end reported as a
             fact about the route's fares. Both halves of the query's state now
             travel, and the chart has three branches rather than two — 12.237.
           */
-          curveLoading={calendar.isPending}
-          curveError={calendar.error}
-          reference={reference}
-          granularity={granularity}
-          onGranularityChange={(next) => {
-            setGranularity(next);
-            followAnchorMonth(routeView.anchor, next);
-          }}
-          anchor={routeView.anchor}
-          onAnchorChange={(next) => {
-            setAnchor(next);
-            followAnchorMonth(next, granularity);
-          }}
-          viewport={routeView.viewport}
-          onViewportChange={setViewport}
-          /*
+            curveLoading={calendar.isPending}
+            curveError={calendar.error}
+            reference={reference}
+            granularity={granularity}
+            onGranularityChange={(next) => {
+              setGranularity(next);
+              followAnchorMonth(routeView.anchor, next);
+            }}
+            anchor={routeView.anchor}
+            onAnchorChange={(next) => {
+              setAnchor(next);
+              followAnchorMonth(next, granularity);
+            }}
+            viewport={routeView.viewport}
+            onViewportChange={setViewport}
+            /*
             And the leg, which chart B needs for one thing: which of its marks
             can be reached at their own airline, and where the flight number in
             the line under the plot links to.
           */
-          leg={leg}
-        />
-      </Panel>
-
-      {/*
-        Its own panel rather than a heading inside the chart's. The chart
-        answers "is this route cheaper than usual"; the table answers "cheaper
-        on what, and which ones moved". Two questions, two boxes.
-
-        The same granularity drives both, so the switch above moves the table's
-        period with the chart's last bucket — a table of the whole archive
-        under a chart of one day would be two answers to one question.
-      */}
-      {/*
-        The heading is the table's own, and it is the only panel here where it
-        is — 12.257. The owner wants it on the filter row rather than above it,
-        and a heading in this file cannot share a line with controls rendered
-        in another. All that crosses the boundary is the departure the reader
-        picked, already formatted: `FlightTable` writes the words.
-      */}
-      <Panel className={styles.panel}>
-        {/*
-          The heading moved into the table with 12.257, onto the filter row —
-          so what this page hands over is the departure in words rather than a
-          sentence around it. `formatFlightMonth(selected.month)` where that
-          was `formatReading`: a watch names a month and nothing narrower
-          (12.260), so the table's name is `Flights seen · March 2027` and can
-          no longer be a single date over a month of rows.
-        */}
-        {/*
-          And the leg, which the table needs for one thing only: the link from
-          each row's flight number out to that airline's own booking search. A
-          row carries its carrier and its departure stamp and nothing about the
-          city pair, and the origin's country is not in the archive at all — it
-          is on the airports table this page already holds for the map. It is
-          the same object the analysis panel above is given, so the two panels
-          cannot disagree about which flights are reachable.
-        */}
-        {selected && reading && history.data && !history.data.availabilityKnown ? (
-          <p className={styles.note} role="status">
-            {history.data.latestCapture
-              ? `Historical observations last captured ${history.data.latestCapture.slice(0, 10)}. `
-              : 'No historical observations yet. '}
-            Current flight offers are unavailable until this month has confirmed date checks.
-          </p>
-        ) : selected && reading && history.data && history.data.revision !== 'archive' ? (
-          <ProjectedFlightTable
-            key={selectedKey}
-            route={selected}
-            month={reading}
-            revision={history.data.revision}
-            latestCapture={history.data.latestCapture}
-            granularity={granularity}
-            departure={formatFlightMonth(reading)}
             leg={leg}
           />
-        ) : (
-          <FlightTable
-            loading={selected !== null && history.isPending}
-            error={history.error}
-            snapshots={history.data?.archiveSnapshots ?? []}
-            granularity={granularity}
-            departure={reading ? formatFlightMonth(reading) : null}
-            leg={leg}
-          />
-        )}
-      </Panel>
+        </Panel>
+      </div>
 
       {rowCollection.notices.length > 0 ? (
         <div className={styles.collectAnnouncements} data-testid="collect-announcements">

@@ -1,11 +1,11 @@
-/* The map sets the desktop row's height; this column spends every pixel of it. */
 .detail {
   display: flex;
-  flex: 1 1 0;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   overflow-wrap: anywhere;
+  border-top: 1px solid var(--color-border);
+  padding: 10px 4px 0;
 }
 
 .head {
@@ -45,12 +45,11 @@
 
 /* Identical block shells hold loaded content and loading placeholders. */
 .body {
-  display: flex;
-  flex: 1 1 0;
-  flex-direction: column;
-  justify-content: space-between;
-  min-height: 0;
-  margin-top: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.5fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 8px;
   position: relative;
 }
 
@@ -66,12 +65,12 @@
   display: grid;
   align-content: start;
   gap: 9px;
-  min-height: 76px;
+  min-width: 0;
 }
 
 .priceLine {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   align-items: center;
   min-width: 0;
@@ -141,7 +140,7 @@
 .range {
   display: grid;
   gap: 10px;
-  min-height: 84px;
+  min-width: 0;
 }
 
 .track {
@@ -235,9 +234,8 @@
 
 .footer {
   box-sizing: border-box;
-  min-height: 27px;
-  padding-top: 10px;
-  border-top: 1px solid var(--color-border);
+  grid-column: 1 / -1;
+  text-align: end;
   color: var(--color-muted);
   font-size: 0.6rem;
   line-height: 1.2;
@@ -263,95 +261,18 @@
   white-space: nowrap;
 }
 
-/* Reserve the same hero height as data replaces placeholders. */
-@media (min-width: 1001px) and (max-width: 1517px) {
-  .hero {
-    min-height: 97px;
-  }
+.footer:empty {
+  display: none;
 }
 
-/* Three columns remain beside the map through 641px, with less room for type. */
-@media (min-width: 641px) and (max-width: 1000px) {
-  .pair {
-    font-size: 0.78rem;
-  }
-  .when {
-    font-size: 0.54rem;
-  }
-  .cities {
-    font-size: 0.58rem;
-  }
+@container route-panel (max-width: 380px) {
   .body {
-    margin-top: 12px;
-  }
-  .hero {
-    min-height: 86px;
+    gap: 6px 10px;
   }
   .price {
-    font-size: 1.28rem;
+    font-size: 1.15rem;
   }
-  .chip {
-    font-size: 0.46rem;
-  }
-  .airline {
-    font-size: 0.53rem;
-  }
-  .airlineLong {
-    font-size: 0.46rem;
-  }
-  .tileValue {
-    font-size: 0.82rem;
-  }
-  .ends {
-    font-size: 0.62rem;
-  }
-  .footer {
-    font-size: 0.52rem;
-  }
-}
-
-/* The narrowest side-by-side track needs the same reserve at smaller type. */
-@media (min-width: 641px) and (max-width: 850px) {
-  .hero {
-    min-height: 97px;
-  }
-}
-
-/* Stacked panels cannot inherit the map's row height. */
-@media (max-width: 640px) {
-  .detail {
-    flex: none;
-    height: 330px;
-  }
-  .pair {
-    font-size: 0.82rem;
-  }
-  .when {
-    font-size: 0.56rem;
-  }
-  .cities {
-    font-size: 0.6rem;
-  }
-  .body {
-    margin-top: 12px;
-  }
-  .hero {
-    min-height: 72px;
-  }
-  .price {
-    font-size: 1.35rem;
-  }
-  .tile,
-  .tileSkeleton {
-    min-height: 58px;
-  }
-  .tileValue {
-    font-size: 0.85rem;
-  }
-  .ends {
-    font-size: 0.65rem;
-  }
-  .footer {
-    font-size: 0.55rem;
+  .tile {
+    padding: 6px;
   }
 }

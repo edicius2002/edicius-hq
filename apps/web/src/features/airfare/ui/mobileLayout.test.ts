@@ -44,12 +44,11 @@ describe('Airfare mobile layout contracts', () => {
     expect(page).toContain('env(safe-area-inset-left');
     expect(page).toContain('env(safe-area-inset-right');
     expect(page).toContain('var(--space-3)');
-    expect(rule('AirfarePage', '.page .visualPanel')).toMatch(/padding-inline:\s*0/);
   });
 
   it('gives the mobile period switch its own row above the pager', () => {
     expect(rule('AnalysisPanel', '.chartMeta')).toMatch(
-      /grid-template-areas:\s*['"]period['"]\s*['"]pager['"]/,
+      /grid-template-areas:\s*['"]month period['"]\s*['"]pager pager['"]/,
     );
     expect(rule('AnalysisPanel', '.chartMeta')).not.toMatch(/min-height/);
     expect(mobile('AnalysisPanel')).not.toMatch(/44\.99cqw/);
@@ -107,10 +106,5 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('RouteMap', '.switch')).toMatch(/padding:\s*1px/);
     expect(rule('RouteMap', '.switch')).toMatch(/top:\s*8px/);
     expect(rule('RouteMap', '.switch')).toMatch(/right:\s*8px/);
-  });
-  it('reserves one phone detail height and steps its type down', () => {
-    expect(rule('RouteDetail', '.detail')).toMatch(/height:\s*330px/);
-    expect(rule('RouteDetail', '.price')).toMatch(/font-size:\s*1\.35rem/);
-    expect(rule('RouteDetail', '.tile')).toMatch(/min-height:\s*58px/);
   });
 });

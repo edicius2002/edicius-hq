@@ -455,25 +455,6 @@ SPEND_RETENTION_DAYS = 90
 # Raising it is a measurement, not an edit: count the heartbeats.
 BUSIEST_DAY_ON_RECORD = 329
 
-# How often the scheduled collector fires, in minutes, and therefore how long
-# one invocation has.
-#
-# Not a preference. It is the interval of the Windows task "\Edicius airfare",
-# created 2026-08-22, whose command line is recorded in
-# `scripts/fares-collect.py`. The task is `MultipleInstances = IgnoreNew`, so an
-# invocation that runs past this makes the next firing disappear with no error,
-# no log and no missing data that looks unlike a quiet market — `fare_passes`
-# carries the measurement, and the reason that ledger exists at all.
-#
-# Written here rather than described in a comment because a pass now has to fit
-# inside it: `collect_due` takes a deadline from this and reports what it ran
-# out of window for as `pass-window-full`, the way it already reports what it
-# ran out of budget for. A watch holding several months is what made that worth
-# building — the first scheduled pass after a month is added polls every day of
-# it, because a brand-new month has no heartbeats and nothing in it is
-# `not-due`.
-SCHEDULER_INTERVAL_MINUTES = 10 if AIRFARE_NEAR_PILOT else 15
-
 # Cadence against how far away the departure is, as (days out, minutes between
 # polls). The shape follows the measurement: at 14 days out a fare moved on 27%
 # of days with a median jump of 14%, while at 150 days it moved on 22% of days

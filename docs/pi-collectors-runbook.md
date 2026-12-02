@@ -97,9 +97,8 @@ Each result must be `disabled`. There is no `git pull` at boot and no command
 activates a moving branch.
 
 Both one-shot timers also run `OnBootSec=2min`, retain their calendar schedule,
-persistent catch-up, and 30-second jitter. Airfare is bounded with
-`TimeoutStartSec=20min`: this permits its 15-minute scheduled pass plus small
-startup/teardown overhead, while preventing an unbounded one-shot.
+persistent catch-up, and configured jitter. An Airfare scan can run across
+timer ticks. systemd waits for the active scan to finish before starting another.
 
 ## Airfare near-departure pilot
 

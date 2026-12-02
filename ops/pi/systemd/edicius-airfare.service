@@ -5,7 +5,7 @@ After=network-online.target
 
 [Service]
 Type=oneshot
-TimeoutStartSec=20min
+TimeoutStartSec=infinity
 # A busy manual collection is deferred to the next timer tick after a bounded wait.
 SuccessExitStatus=75
 User=edicius-collector

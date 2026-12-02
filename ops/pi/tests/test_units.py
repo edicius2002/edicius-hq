@@ -93,10 +93,10 @@ def test_timers_run_two_minutes_after_boot_without_losing_calendar_jitter_or_per
     assert f"RandomizedDelaySec={expected_jitter}" in text.splitlines()
 
 
-def test_airfare_oneshot_has_a_bounded_twenty_minute_start_timeout() -> None:
+def test_airfare_oneshot_allows_long_scans_to_finish() -> None:
     text = (SYSTEMD / "edicius-airfare.service").read_text(encoding="utf-8")
     assert "Type=oneshot" in text
-    assert "TimeoutStartSec=20min" in text
+    assert "TimeoutStartSec=infinity" in text.splitlines()
 
 
 @pytest.mark.parametrize("unit", (SYSTEMD / "edicius-airfare.service", SYSTEMD / "edicius-sentiment.service"))

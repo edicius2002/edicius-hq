@@ -1,22 +1,23 @@
 .form {
   position: relative;
   display: grid;
-  grid-template-columns: auto minmax(0, 14rem) auto;
-  justify-content: center;
+  grid-template-columns: minmax(0, 1.9fr) minmax(0, 4fr) minmax(0, 1fr);
+  grid-template-areas: 'airports months submit';
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
 }
 
 .airports {
+  grid-area: airports;
   display: grid;
-  justify-items: center;
-  gap: 3px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px var(--space-1);
 }
 
 .airports > div {
   display: block;
-  width: 2.5rem;
+  min-width: 0;
 }
 
 .form input {
@@ -38,6 +39,7 @@
 }
 
 .year {
+  grid-column: 1 / -1;
   color: var(--color-text);
   font-size: 0.7rem;
   font-weight: 600;
@@ -47,7 +49,8 @@
 }
 
 .submit {
-  max-width: 3.6rem;
+  grid-area: submit;
+  width: 100%;
   min-height: 32px;
   padding: 2px 7px;
   font-size: 0.68rem;
@@ -56,6 +59,7 @@
 }
 
 .months {
+  grid-area: months;
   min-width: 0;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -144,24 +148,16 @@
   font-size: 0.85rem;
 }
 
-@media (min-width: 641px) and (max-width: 1000px) {
+@container route-panel (max-width: 25rem) {
   .form {
-    gap: 3px;
-  }
-  .year {
-    font-size: 0.55rem;
-  }
-  .months {
-    gap: 3px 1px;
-  }
-  .monthChip {
-    padding-inline: 0;
-    font-size: 0.56rem;
+    grid-template-columns: minmax(0, 4fr) minmax(0, 1fr);
+    grid-template-areas:
+      'airports submit'
+      'months  submit';
   }
   .submit {
-    max-width: 2.5rem;
     padding-inline: 3px;
-    font-size: 0.58rem;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -175,9 +171,5 @@
   }
   .year {
     font-size: 0.6rem;
-  }
-  .submit {
-    max-width: 2.7rem;
-    padding-inline: 4px;
   }
 }

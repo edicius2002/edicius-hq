@@ -71,6 +71,7 @@
 
 /* Keep the editor and list close within the fixed-height panel. */
 .routesPanel {
+  container: route-panel / inline-size;
   gap: 6px;
 }
 

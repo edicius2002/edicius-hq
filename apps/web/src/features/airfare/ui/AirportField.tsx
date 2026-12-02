@@ -12,6 +12,7 @@ const DEBOUNCE_MS = 120;
 type AirportFieldProps = {
   id: string;
   label: string;
+  hideLabel?: boolean;
   value: string;
   placeholder?: string;
   onChange: (code: string, selected?: boolean) => void;
@@ -50,6 +51,7 @@ type AirportFieldProps = {
 export function AirportField({
   id,
   label,
+  hideLabel = false,
   value,
   placeholder,
   onChange,
@@ -119,12 +121,13 @@ export function AirportField({
 
   return (
     <div className={layout === 'inline' ? `${styles.field} ${styles.inline}` : styles.field}>
-      <label htmlFor={id}>{label}</label>
+      {!hideLabel && <label htmlFor={id}>{label}</label>}
       <div
         className={layout === 'inline' ? `${styles.control} ${styles.unanchored}` : styles.control}
       >
         <input
           id={id}
+          aria-label={hideLabel ? label : undefined}
           value={value}
           onChange={(event) => change(event.target.value)}
           onCompositionStart={() => {

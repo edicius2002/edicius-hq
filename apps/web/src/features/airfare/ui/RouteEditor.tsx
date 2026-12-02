@@ -237,6 +237,8 @@ export function RouteEditor({
         <AirportField
           id="airfare-origin"
           label="Origin"
+          hideLabel
+          placeholder="ORI"
           value={origin}
           onChange={(code, picked) => changeAirport('origin', code, picked)}
           align="left"
@@ -245,6 +247,8 @@ export function RouteEditor({
         <AirportField
           id="airfare-destination"
           label="Destination"
+          hideLabel
+          placeholder="DES"
           value={destination}
           onChange={(code, picked) => changeAirport('destination', code, picked)}
           align="right"

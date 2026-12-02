@@ -499,8 +499,13 @@ describe('RouteList', () => {
     expect(screen.getByRole('form', { name: /add a route/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Origin')).toHaveValue('');
     expect(screen.getByLabelText('Destination')).toHaveValue('');
-    expect(screen.getByLabelText('Origin')).not.toHaveAttribute('placeholder');
-    expect(screen.getByLabelText('Destination')).not.toHaveAttribute('placeholder');
+    expect(screen.getByRole('combobox', { name: 'Origin' })).toHaveAttribute('placeholder', 'ORI');
+    expect(screen.getByRole('combobox', { name: 'Destination' })).toHaveAttribute(
+      'placeholder',
+      'DES',
+    );
+    expect(screen.queryByText('Origin')).not.toBeInTheDocument();
+    expect(screen.queryByText('Destination')).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Departing' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Departure year' })).not.toBeInTheDocument();
     expect(

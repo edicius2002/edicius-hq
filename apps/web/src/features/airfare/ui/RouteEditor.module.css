@@ -18,17 +18,9 @@
 }
 
 .airports > div {
-  display: grid;
-  justify-items: center;
-  gap: 2px;
+  display: block;
   width: min(5rem, 100%);
   min-width: 0;
-}
-
-.form label {
-  color: var(--color-muted);
-  font-size: 0.68rem;
-  text-align: center;
 }
 
 /* Compact inputs leave room for the year and submit action on the same row. */
@@ -193,16 +185,6 @@
   .airports,
   .submit {
     justify-self: center;
-  }
-  .airports > div {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    width: auto;
-    max-width: 7.5rem;
-    gap: 4px;
-  }
-  .form label {
-    font-size: 0.6rem;
   }
   .form input {
     min-height: 32px;

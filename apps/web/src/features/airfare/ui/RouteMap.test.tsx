@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowDelay } from '@/features/airfare/lib/arcFlow';
 import { pairKey, type LngLat, type RouteGeometry } from '@/features/airfare/lib/geo';
 import { nameBox } from '@/features/airfare/lib/globe';
-import { RouteMap } from '@/features/airfare/ui/RouteMap';
+import { RouteMap, type Projection } from '@/features/airfare/ui/RouteMap';
 import { queryWrapper } from '@/test/queryWrapper';
 
 /*
@@ -1764,6 +1764,54 @@ describe('RouteMap', () => {
           },
           { timeout: 3500 },
         );
+      },
+    );
+
+    it.each(['globe', 'mercator'] as const)(
+      'opens the other projection already framed and animates back from a manual %s view',
+      async (projection) => {
+        const other = projection === 'globe' ? 'mercator' : 'globe';
+        const { props, container, rerender } = renderMap({
+          projection,
+          selectedId: null,
+          routes: [LIM_CUZ],
+        });
+        const show = (view: Projection) =>
+          rerender(<RouteMap {...props} selectedId={LIM_CUZ.leading} projection={view} />);
+        const path = () => container.querySelector('path[aria-label]')!.getAttribute('d');
+        const expectCentered = () => {
+          const dots = [...container.querySelectorAll('circle')];
+          expect(dots).toHaveLength(2);
+          for (const [axis, centre] of [
+            ['cx', 480],
+            ['cy', 270],
+          ] as const) {
+            const middle = dots.reduce((sum, dot) => sum + Number(dot.getAttribute(axis)), 0) / 2;
+            expect(middle).toBeCloseTo(centre, 1);
+          }
+        };
+        show(projection);
+        // Switch before the selection animation has finished.
+        show(other);
+        expectCentered();
+        const otherFrame = path();
+        show(projection);
+        expectCentered();
+        const framed = path();
+        const stage = container.querySelector('[class*="stage"]')!;
+        pointer(stage, 'pointerDown', [480, 270]);
+        pointer(stage, 'pointerMove', [565, 300]);
+        pointer(stage, 'pointerUp', [565, 300]);
+        const moved = path();
+        expect(moved).not.toBe(framed);
+        show(other);
+        expect(path()).toBe(otherFrame);
+        show(projection);
+        expect(path()).toBe(moved);
+        await waitFor(() => expect(path()).toBe(framed), { timeout: 3500 });
+        show(other);
+        show(projection);
+        expect(path()).toBe(framed);
       },
     );
 

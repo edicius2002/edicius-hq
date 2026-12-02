@@ -1,13 +1,21 @@
-.head,
-.chartMeta {
-  display: flex;
+.head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: 'title period pager';
+  grid-template-rows: 32px;
   align-items: center;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 6px 10px;
+  column-gap: 8px;
+}
+
+.head > [role='group']:not(.monthSteps) {
+  grid-area: period;
+  justify-self: end;
 }
 
 .chartTitle {
+  grid-area: title;
+  display: flex;
+  align-items: center;
   margin: 0;
 }
 
@@ -22,9 +30,11 @@
   cursor: pointer;
 }
 
-.chartToggle:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+.chartToggle:hover,
+.chartToggle:focus-visible,
+.chartToggle:active {
+  color: var(--color-accent);
+  text-decoration: none;
 }
 
 .chartToggle:focus-visible {
@@ -32,16 +42,9 @@
   outline-offset: 2px;
 }
 
-.chartMeta {
-  width: 100%;
-}
-
-.chartMeta time {
-  color: var(--color-muted);
-  font-size: 0.74rem;
-}
-
 .monthSteps {
+  grid-area: pager;
+  justify-self: end;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -74,27 +77,25 @@
   outline-offset: 2px;
 }
 
-/*
- * The departure SVG sets the wide plot height. Each pending, loaded and empty
- * state gets its chart's own aspect ratio, so the stage contains the drawing
- * without a spare band below its axis.
- */
+/* Both readings share a plot viewport and room for the text below its axis. */
 .body {
+  --plot-height: calc(100cqi * 308 / 760);
+  --readout-height: 1.5rem;
   position: relative;
   min-width: 0;
-  aspect-ratio: 760 / 308;
-  overflow: hidden;
+  height: calc(var(--plot-height) + var(--readout-height));
+  overflow: auto;
+  scrollbar-width: thin;
 }
 
-/* Loaded charts include a wrapping detail row below the SVG. */
-.body:has(figure) {
-  aspect-ratio: auto;
+.body svg[role='img'],
+.plotSkeleton {
+  width: 100%;
+  height: var(--plot-height);
 }
 
 .emptyPlot {
   display: block;
-  width: 100%;
-  height: auto;
 }
 
 .emptyGrid {
@@ -108,14 +109,10 @@
   stroke-width: 1;
 }
 
-/* The history chart changes to its readable compact axis below 400px. */
-@container (max-width: 399px) {
-  .movesBody {
-    aspect-ratio: 505 / 284;
-  }
-
-  .skeletonMoves {
-    aspect-ratio: 505 / 284;
+@container (width < 400px) {
+  .body {
+    --plot-height: calc(100cqi * 284 / 505);
+    --readout-height: 2.5rem;
   }
 }
 
@@ -123,16 +120,11 @@
   position: absolute;
   inset: 0 0 auto;
   box-sizing: border-box;
-  aspect-ratio: 760 / 308;
   display: grid;
   grid-template-columns: 12% minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) 16px;
   gap: 4px;
   padding: 8px 16px 8px 0;
-}
-
-.skeletonMoves {
-  aspect-ratio: 760 / 308;
 }
 
 .skeletonPriceAxis {
@@ -221,9 +213,8 @@
 }
 
 .chartReading {
-  /* Reserve the portalled frame controls before the departure plot loads. */
-  min-width: 152px;
-  min-height: 26px;
+  grid-area: pager;
+  justify-self: end;
 }
 
 .pendingPager {
@@ -234,22 +225,16 @@
   height: 26px;
 }
 
-@media (max-width: 640px) {
-  .chartMeta {
-    display: grid;
+@container (max-width: 480px) {
+  .head {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'month period' 'pager pager';
+    grid-template-rows: repeat(2, 32px);
+    grid-template-areas: 'title period' 'pager pager';
+    row-gap: 4px;
   }
-  .chartMeta time {
-    grid-area: month;
-  }
-  .chartMeta > [role='group'] {
-    grid-area: period;
-  }
-  .chartReading {
-    grid-area: pager;
-    justify-self: end;
-  }
+}
+
+@media (max-width: 640px) {
   .monthSteps button {
     width: 32px;
     height: 32px;

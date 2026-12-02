@@ -46,12 +46,11 @@ describe('Airfare mobile layout contracts', () => {
     expect(page).toContain('var(--space-3)');
   });
 
-  it('gives the mobile period switch its own row above the pager', () => {
-    expect(rule('AnalysisPanel', '.chartMeta')).toMatch(
-      /grid-template-areas:\s*['"]month period['"]\s*['"]pager pager['"]/,
+  it('reserves the same header rows for both charts in narrow panels', () => {
+    const css = sources['./AnalysisPanel.module.css'];
+    expect(css).toMatch(
+      /@container \(max-width: 480px\)\s*\{\s*\.head\s*\{[^}]*grid-template-rows:\s*repeat\(2, 32px\)/,
     );
-    expect(rule('AnalysisPanel', '.chartMeta')).not.toMatch(/min-height/);
-    expect(mobile('AnalysisPanel')).not.toMatch(/44\.99cqw/);
   });
 
   it.each([

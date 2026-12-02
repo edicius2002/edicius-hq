@@ -245,7 +245,7 @@ it('shows the departure frame month in the desktop heading', () => {
   render(<Harness />);
   openDeparture();
   click('Next month');
-  expect(screen.getByText('April 2027', { selector: 'time' })).toBeInTheDocument();
+  expect(screen.queryByText('April 2027', { selector: 'time' })).not.toBeInTheDocument();
 
   expect(screen.getByRole('heading', { name: 'ARI → SCL · April 2027' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();

@@ -75,11 +75,7 @@ function PendingFrameControls() {
 /** The plot slot keeps its footprint while either archive is in flight. */
 function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
   return (
-    <div
-      className={`${styles.plotSkeleton} ${kind === 'moves' ? styles.skeletonMoves : ''}`}
-      role="status"
-      data-testid="analysis-plot-skeleton"
-    >
+    <div className={styles.plotSkeleton} role="status" data-testid="analysis-plot-skeleton">
       <span className={styles.srOnly}>Loading {label}</span>
       <div className={styles.skeletonPriceAxis}>
         {[0, 1, 2, 3].map((tick) => (
@@ -534,23 +530,17 @@ export function AnalysisPanel({
           </button>
         </h3>
         {view === 'days' ? (
-          <div className={styles.chartMeta}>
-            {departureTitleMonth && (
-              <time dateTime={departureTitleMonth}>{formatFlightMonth(departureTitleMonth)}</time>
-            )}
+          <>
             <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
             <div ref={setChartMeta} className={styles.chartReading}>
               {departurePending ? <PendingFrameControls /> : null}
             </div>
-          </div>
+          </>
         ) : (
           priceMonthSteps
         )}
       </div>
-      <div
-        id="airfare-chart-plot"
-        className={`${styles.body} ${view === 'moves' ? styles.movesBody : ''}`}
-      >
+      <div id="airfare-chart-plot" className={styles.body}>
         {view === 'moves' ? priceChart : departureChart}
         {view === 'days' ? expiredNotice : null}
         {historyNotice}

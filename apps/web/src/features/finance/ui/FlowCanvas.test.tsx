@@ -136,6 +136,25 @@ function KeyboardCanvas({
 }
 
 describe('canvas keyboard route', () => {
+  it('opens shortcut help from the canvas keyboard and returns focus after closing', () => {
+    renderCanvas(populated());
+    const canvas = screen.getByRole('region', { name: 'Diagram canvas' });
+    const help = () => screen.queryByRole('region', { name: 'Canvas keyboard shortcuts' });
+    expect(screen.queryByRole('button', { name: /^keyboard shortcuts$/i })).toBeNull();
+    expect(help()).toBeNull();
+    canvas.focus();
+    fireEvent.keyDown(canvas, { key: '?' });
+    expect(help()).toBeVisible();
+    fireEvent.keyDown(canvas, { key: 'Escape' });
+    expect(help()).toBeNull();
+    fireEvent.keyDown(canvas, { key: '?' });
+    const close = screen.getByRole('button', { name: 'Close shortcuts' });
+    close.focus();
+    fireEvent.click(close);
+    expect(help()).toBeNull();
+    expect(canvas).toHaveFocus();
+  });
+
   function viewportOf(container: HTMLElement): HTMLDivElement {
     return container.firstElementChild as HTMLDivElement;
   }

@@ -212,8 +212,12 @@ describe('FinancePage', () => {
       expect([...waiting.keys()].sort()).toEqual(['finance', 'finance-camera-views']),
     );
     waiting.get('finance')?.(remoteDocument(createEmptyDocument('default'), 7));
+    expect(await screen.findByRole('status', { name: 'Restoring diagram view' })).toBeVisible();
     waiting.get('finance-camera-views')?.(null);
-    await screen.findByRole('button', { name: 'Add account' });
+    await waitFor(() =>
+      expect(screen.queryByRole('status', { name: 'Restoring diagram view' })).toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: 'Add account' })).toBeEnabled();
   });
 
   it('blocks editing until the initial camera read recovers automatically', async ({

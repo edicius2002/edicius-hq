@@ -100,6 +100,7 @@
 }
 
 .side {
+  container: finance-sidebar / inline-size;
   display: grid;
   gap: var(--space-2);
   grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
@@ -117,7 +118,28 @@
 /* Keep the two boxes aligned to the compact controls inside them. */
 .side > .properties,
 .side > .summary {
+  --panel-label-size: 0.65rem;
+  --panel-value-size: 0.8rem;
+  --panel-name-size: 0.85rem;
   padding: var(--space-2) var(--space-3);
+}
+
+@container finance-sidebar (min-width: 18rem) {
+  .side > .properties,
+  .side > .summary {
+    --panel-label-size: 0.7rem;
+    --panel-value-size: 0.85rem;
+    --panel-name-size: 0.9rem;
+  }
+}
+
+@container finance-sidebar (min-width: 22rem) {
+  .side > .properties,
+  .side > .summary {
+    --panel-label-size: 0.75rem;
+    --panel-value-size: 0.9rem;
+    --panel-name-size: 1rem;
+  }
 }
 
 /*
@@ -149,6 +171,7 @@
 }
 
 .summarySection {
+  text-align: center;
   display: grid;
   gap: var(--space-2);
   max-width: 100%;
@@ -156,7 +179,7 @@
 
 .summaryTitle {
   color: var(--color-muted);
-  font-size: 0.65rem;
+  font-size: var(--panel-label-size);
   font-weight: 800;
   letter-spacing: 0.08em;
   margin: 0;
@@ -164,42 +187,40 @@
 }
 
 .summaryItems {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.25rem var(--space-2);
-}
-
-@container (min-width: 18rem) {
-  .summaryItems {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-4);
 }
 
 .summaryItem {
-  display: flex;
-  gap: 0.15rem;
-  font-size: 0.66rem;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: center;
+  gap: 0.25em;
+  max-width: 100%;
   font-variant-numeric: tabular-nums;
-  min-width: 0;
 }
 
 .summaryAsset {
   color: var(--color-muted);
-  font-size: 0.64rem;
+  font-size: var(--panel-label-size);
   font-weight: 700;
 }
 
 .summaryValue {
   color: var(--color-income);
-  font-size: 0.66rem;
+  font-size: var(--panel-value-size);
   font-weight: 700;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.summaryEmpty {
-  color: var(--color-muted);
-  font-size: 0.85rem;
+.summaryItem:only-child .summaryValue {
+  /* A single balance can use the full row. Reserve room for its asset code. */
+  font-size: clamp(var(--panel-value-size), min(6.5cqi, 135cqi / var(--amount-length)), 1.6rem);
+  line-height: 1.2;
 }
 
 @media (max-width: 1000px) {

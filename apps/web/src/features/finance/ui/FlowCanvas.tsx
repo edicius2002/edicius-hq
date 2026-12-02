@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { DiagramSurfaceSkeleton } from '@/shared/ui/FinanceSkeletons';
 import {
   useDiagramCamera,
   type DiagramCameraPersistence,
@@ -888,7 +889,9 @@ export function FlowCanvas({
         shortcuts.
       </span>
       {isRestoringCamera ? (
-        <div className={styles.restoringMessage}>Restoring diagram view…</div>
+        <div className={styles.restoringMessage} role="status" aria-label="Restoring diagram view">
+          <DiagramSurfaceSkeleton />
+        </div>
       ) : null}
       {/* The world. It carries no size of its own: it is the origin the camera
           moves and everything inside it is placed in world coordinates, which
@@ -1032,40 +1035,28 @@ export function FlowCanvas({
         </button>
       </div>
 
-      <div className={styles.keyboardHelp}>
-        <button
-          type="button"
-          className={styles.control}
-          aria-expanded={shortcutsOpen}
-          aria-controls="finance-canvas-keyboard-help"
-          onClick={() => setShortcutsOpen((open) => !open)}
-        >
-          Keyboard shortcuts
-        </button>
-        {shortcutsOpen ? (
-          <section
-            id="finance-canvas-keyboard-help"
-            className={styles.shortcuts}
-            aria-label="Canvas keyboard shortcuts"
+      {shortcutsOpen ? (
+        <section className={styles.shortcuts} aria-label="Canvas keyboard shortcuts">
+          <strong>Canvas keyboard shortcuts</strong>
+          <span>Arrows: select the nearest node in that direction.</span>
+          <span>Shift + arrows: move selected node or frame; add Alt for 50px steps.</span>
+          <span>Ctrl + Shift + arrows: resize selected frame; add Alt for 50px steps.</span>
+          <span>C, A, Enter: connect, choose anchor, and confirm; Escape cancels.</span>
+          <span>
+            F: next frame. Shift + F: create a frame. E: next flow. Ctrl + arrows: pan. Home: fit.
+          </span>
+          <button
+            type="button"
+            className={styles.closeHelp}
+            onClick={() => {
+              setShortcutsOpen(false);
+              focusCanvas();
+            }}
           >
-            <strong>Canvas keyboard shortcuts</strong>
-            <span>Arrows: select the nearest node in that direction.</span>
-            <span>Shift + arrows: move selected node or frame; add Alt for 50px steps.</span>
-            <span>Ctrl + Shift + arrows: resize selected frame; add Alt for 50px steps.</span>
-            <span>C, A, Enter: connect, choose anchor, and confirm; Escape cancels.</span>
-            <span>
-              F: next frame. Shift + F: create a frame. E: next flow. Ctrl + arrows: pan. Home: fit.
-            </span>
-            <button
-              type="button"
-              className={styles.closeHelp}
-              onClick={() => setShortcutsOpen(false)}
-            >
-              Close shortcuts
-            </button>
-          </section>
-        ) : null}
-      </div>
+            Close shortcuts
+          </button>
+        </section>
+      ) : null}
 
       {nodes.length || frames.length ? (
         <CanvasMinimap

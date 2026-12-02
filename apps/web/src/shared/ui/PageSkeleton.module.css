@@ -42,7 +42,7 @@
 
 .stack,
 .resetOverview,
-.summaryRows {
+.propertyFields {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
@@ -244,9 +244,16 @@
   padding-inline-start: 2.5rem;
 }
 
+.page.finance {
+  max-width: none;
+  align-content: stretch;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
 .financeWorkspace {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(15rem, 20rem);
+  grid-template-columns: minmax(0, 1fr) clamp(15rem, 25%, 24rem);
   gap: var(--space-4);
   min-width: 0;
 }
@@ -254,11 +261,14 @@
   flex-wrap: wrap;
 }
 .diagramCanvas {
-  min-height: 31rem;
+  min-height: 12rem;
+  grid-template-rows: auto minmax(0, 1fr);
+  align-content: stretch;
 }
 .diagramSurface {
   position: relative;
-  min-height: 26rem;
+  min-height: 0;
+  height: 100%;
   overflow: hidden;
   background-image: radial-gradient(var(--color-border) 1px, transparent 1px);
   background-size: 17px 17px;
@@ -295,8 +305,42 @@
   width: 20%;
   transform: rotate(72deg);
 }
-.propertyPanel {
-  min-height: 15rem;
+.financeWorkspace > .stack {
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--space-2);
+}
+
+.propertyPanel,
+.balancePanel {
+  overflow: hidden;
+  padding: var(--space-2) var(--space-3);
+}
+
+.balancePanel {
+  align-content: safe center;
+}
+
+.balanceSkeleton {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+}
+
+.propertyFields[data-idle] > span,
+.balanceSkeleton[data-idle] > span {
+  animation: none;
+}
+
+@media (max-width: 1000px) {
+  .financeWorkspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .financeWorkspace > .stack {
+    grid-template-rows: auto auto;
+  }
+  .diagramCanvas {
+    height: 50dvh;
+  }
 }
 
 .statRow {
@@ -518,16 +562,9 @@
 }
 @media (max-width: 52rem) {
   .twoColumns,
-  .financeWorkspace,
   .investingWorkspace,
   .projectionColumns {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .diagramCanvas {
-    min-height: 21rem;
-  }
-  .diagramSurface {
-    min-height: 17rem;
   }
   .sentiment > .plot {
     min-height: 17rem;

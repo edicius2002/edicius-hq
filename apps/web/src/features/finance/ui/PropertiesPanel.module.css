@@ -5,19 +5,11 @@
   gap: var(--space-2);
 }
 
-.empty {
-  display: grid;
-  align-content: center;
-  gap: var(--space-2);
-  color: var(--color-muted);
-  font-size: 0.85rem;
-  text-align: center;
-}
-
 /*
  * The kind badge and the name share a line, with the name at the right edge.
  */
 .header {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: var(--space-2);
@@ -39,9 +31,9 @@
   border: 0;
   color: var(--color-text);
   cursor: text;
-  flex: 0 1 7rem;
+  flex: 1;
   font: inherit;
-  font-size: 0.75rem;
+  font-size: clamp(0.8rem, 125cqi / var(--name-length), var(--panel-name-size));
   font-weight: 700;
   margin-inline-start: auto;
   min-width: 0;
@@ -65,7 +57,7 @@
   border-radius: 999px;
   color: var(--badge-color);
   background: var(--badge-bg);
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   font-weight: 800;
   letter-spacing: 0.08em;
   padding: 2px 9px;
@@ -75,7 +67,7 @@
 .field {
   display: grid;
   gap: 0.15rem;
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   color: var(--color-muted);
 }
 
@@ -88,9 +80,10 @@
   border-radius: 7px;
   color: var(--color-text);
   font: inherit;
-  font-size: 0.6rem;
+  font-size: var(--panel-value-size);
   padding: 0.25rem;
   width: 100%;
+  min-width: 0;
 }
 
 .input:focus-visible,
@@ -112,7 +105,6 @@
  */
 .notes {
   field-sizing: content;
-  font-size: 0.6rem;
   line-height: 1.4;
   max-width: 100%;
   resize: vertical;
@@ -144,13 +136,13 @@
 
 .addAssetRow button,
 .settle button {
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   padding: 0.25rem 0.4rem;
 }
 
 .sectionTitle {
   color: var(--color-muted);
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   font-weight: 800;
   letter-spacing: 0.08em;
   /* The grid gap already separates it from what came before; the extra margin
@@ -162,12 +154,11 @@
 /* 31% caps the grid at three tracks even when the panels stack on a wide page. */
 .assets {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(max(5.3rem, 31%), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, 31%)), 1fr));
   gap: 0.35rem var(--space-2);
 }
 
 .accountAssets .asset {
-  grid-template-columns: 1.7rem minmax(0, 1fr);
   gap: 0.25rem;
 }
 
@@ -175,15 +166,15 @@
   padding-inline: 0.1rem;
 }
 
-.accountAssets .assetBroken {
-  grid-template-columns: 1.7rem minmax(0, 8rem) auto;
-}
-
 .frameAsset {
   display: grid;
   gap: 0.1rem;
   min-width: 0;
-  font-size: 0.64rem;
+  font-size: var(--panel-label-size);
+}
+
+.assets > :only-child :is(input, strong) {
+  font-size: clamp(var(--panel-value-size), 5cqi, 1.15rem);
 }
 
 .frameAsset span {
@@ -192,6 +183,7 @@
 
 .frameAsset strong {
   color: var(--color-income);
+  font-size: var(--panel-value-size);
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
@@ -202,10 +194,9 @@
  */
 .asset {
   display: grid;
-  grid-template-columns: 1.4rem minmax(0, 1fr);
+  grid-template-columns: fit-content(9ch) minmax(0, 1fr);
   align-items: center;
   gap: 0.15rem;
-  font-size: 0.62rem;
   min-width: 0;
 }
 
@@ -217,15 +208,11 @@
   color: var(--color-muted);
   cursor: pointer;
   font: inherit;
-  font-size: 0.52rem;
+  font-size: var(--panel-label-size);
   font-weight: 800;
   min-width: 0;
   overflow: hidden;
-  padding: 2px 0;
-  /* The input takes eight characters and this track holds about four, so a long
-     ticker gets clipped. The ellipsis is what says so: without it the symbol
-     ends mid-glyph and reads as a rendering fault rather than as a name that
-     did not fit. The full symbol stays in the button's title either way. */
+  padding: 2px 0.25em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -250,13 +237,13 @@
 /* The rare over-allocation uses a full row to keep its amount and warning readable. */
 .assetBroken {
   grid-column: 1 / -1;
-  grid-template-columns: 1.4rem minmax(0, 8rem) auto;
+  grid-template-columns: fit-content(9ch) minmax(0, 8rem) auto;
   justify-content: start;
 }
 
 .assetOverFlag {
   color: var(--color-danger);
-  font-size: 0.52rem;
+  font-size: var(--panel-label-size);
   font-weight: 800;
   text-transform: uppercase;
   white-space: nowrap;
@@ -287,7 +274,7 @@
   gap: 0.2rem;
 }
 
-@container (max-width: 15.5rem) {
+@container (max-width: 19rem) {
   .feePair {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -303,7 +290,7 @@
 
 .settleBlocked {
   color: var(--color-danger);
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -315,7 +302,7 @@
   border: 1px solid var(--color-border);
   border-radius: 7px;
   padding: var(--space-2);
-  font-size: 0.6rem;
+  font-size: var(--panel-value-size);
 }
 
 .chainRow {
@@ -336,61 +323,12 @@
 
 .warning {
   color: var(--color-danger);
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   margin: 0;
 }
 
 .hint {
   color: var(--color-muted);
-  font-size: 0.6rem;
+  font-size: var(--panel-label-size);
   margin: 0;
-}
-
-/* Wider panels give form fields and explanatory text room to read comfortably. */
-@container (min-width: 18rem) {
-  .badge,
-  .field,
-  .sectionTitle,
-  .hint,
-  .warning,
-  .settleBlocked,
-  .chain,
-  .frameAsset {
-    font-size: 0.68rem;
-  }
-
-  .input,
-  .select,
-  .notes {
-    font-size: 0.68rem;
-    padding: 0.3rem 0.4rem;
-  }
-
-  /* The three-column asset lists keep their compact ticker and amount fields. */
-  .asset .input,
-  .addAssetInput {
-    font-size: 0.6rem;
-    padding: 0.25rem;
-  }
-
-  .settle button {
-    font-size: 0.68rem;
-  }
-}
-
-@media (max-width: 640px) {
-  .empty {
-    font-size: 0.7rem;
-  }
-
-  .badge,
-  .field,
-  .sectionTitle,
-  .hint,
-  .warning,
-  .settleBlocked,
-  .chain,
-  .frameAsset {
-    font-size: 0.6rem;
-  }
 }

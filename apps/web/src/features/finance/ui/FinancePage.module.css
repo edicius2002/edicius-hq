@@ -1,15 +1,8 @@
 .page {
-  display: grid;
-  /*
-   * The header is one line of controls, not a section of the page. At
-   * --space-5 the gap under it read as empty screen rather than as separation
-   * from the canvas, and the shell's own --space-6 above it did the same: 40px
-   * of padding over a 26px row. Both are spent on the canvas instead, which is
-   * the only thing here that benefits from height.
-   */
+  display: flex;
+  flex-direction: column;
   gap: var(--space-2);
-  margin-block-start: calc(var(--space-4) * -1);
-  width: 100%;
+  min-height: 0;
 }
 
 /*
@@ -101,21 +94,24 @@
 
 .workspace {
   display: grid;
+  flex: 1;
   gap: var(--space-4);
-  grid-template-columns: minmax(0, 1fr) 20rem;
-  width: 100%;
-  /* `stretch`, not `start`: the canvas has no natural height worth respecting —
-     it is a window onto a diagram — so the side column decides how tall the row
-     is and the canvas fills it. With `start` the two ended at different places
-     and the diagram stopped short of the totals beside it. */
-  align-items: stretch;
+  grid-template-columns: minmax(0, 1fr) clamp(15rem, 25%, 24rem);
 }
 
 .side {
   display: grid;
   gap: var(--space-2);
-  align-content: start;
+  grid-template-rows: minmax(0, 3fr) minmax(0, 2fr);
   min-width: 0;
+}
+
+@media (width > 1000px) {
+  .workspace {
+    /* Long property forms scroll within their share of the remaining row. */
+    grid-template-rows: minmax(0, 1fr);
+    min-height: 12rem;
+  }
 }
 
 /* Keep the two boxes aligned to the compact controls inside them. */
@@ -133,7 +129,6 @@
 .properties {
   align-content: start;
   container-type: inline-size;
-  height: 18.5rem;
   overflow-y: auto;
   /* A resized Notes field must not shift the inputs when scrolling starts. */
   scrollbar-gutter: stable;
@@ -150,8 +145,6 @@
   gap: var(--space-2);
   align-content: safe center;
   container-type: inline-size;
-  height: 12rem;
-  /* Let the page scroll when the pointer is over this panel. */
   overflow-y: auto;
 }
 
@@ -213,16 +206,19 @@
   .workspace {
     grid-template-columns: minmax(0, 1fr);
   }
+
+  .side {
+    grid-template-rows: auto auto;
+  }
+
+  .properties,
+  .summary {
+    overflow: visible;
+  }
 }
 
 /* Match the shell's phone breakpoint; each control row gets the full content width. */
 @media (max-width: 640px) {
-  .summary {
-    height: auto;
-    min-height: 10rem;
-    overflow-y: visible;
-  }
-
   .headerActions button {
     font-size: 0.6rem;
     line-height: 1.1;

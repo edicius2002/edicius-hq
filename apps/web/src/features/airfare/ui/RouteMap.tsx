@@ -334,6 +334,8 @@ type RouteMapProps = {
   onProjectionChange: (projection: Projection) => void;
 };
 
+const EMPTY_STOP_ROUTES: NonNullable<RouteMapProps['stopRoutes']> = [];
+
 function readToken(element: HTMLElement, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim();
 }
@@ -341,7 +343,7 @@ function readToken(element: HTMLElement, name: string): string {
 export function RouteMap({
   error = false,
   routes,
-  stopRoutes = [],
+  stopRoutes = EMPTY_STOP_ROUTES,
   flightFocus = null,
   showDirect = true,
   stopFilter = 'All',
@@ -2018,17 +2020,12 @@ export function RouteMap({
   }, [zoom, zoomTarget]);
 
   const route = selectedArcs[0]?.route;
-  const itineraries = useMemo(() => {
-    if (!stopRoutes.length || !route) return null;
-    const lines = stopRoutes.map((stop) => stop.points);
-    if (showDirect && flightFocus !== 'connection') lines.push([route.from, route.to]);
-    return { type: 'MultiLineString' as const, coordinates: lines };
-  }, [route, stopRoutes, showDirect, flightFocus]);
   const [fromLon, fromLat] = route?.from ?? [];
   const [toLon, toLat] = route?.to ?? [];
   const flatWidth = projection === 'mercator' ? painted.size.width : 0;
   const flatHeight = projection === 'mercator' ? painted.size.height : 0;
   useLayoutEffect(() => {
+    const lines = stopRoutes.map((stop) => stop.points);
     const selection = JSON.stringify([
       selectedId,
       fromLon,
@@ -2036,7 +2033,8 @@ export function RouteMap({
       toLon,
       toLat,
       flightFocus,
-      itineraries,
+      lines,
+      showDirect,
       focusRequest,
     ]);
     const previous = previousView.current;
@@ -2057,6 +2055,10 @@ export function RouteMap({
     }
     const from: LngLat = [fromLon, fromLat];
     const to: LngLat = [toLon, toLat];
+    if (lines.length && showDirect && flightFocus !== 'connection') lines.push([from, to]);
+    const itineraries = lines.length
+      ? { type: 'MultiLineString' as const, coordinates: lines }
+      : null;
     const [lon, lat] = itineraries ? geoCentroid(itineraries) : geoInterpolate(from, to)(0.5);
     let move: (progress: number, zoom: number) => void;
     let scale: number;
@@ -2130,7 +2132,8 @@ export function RouteMap({
   }, [
     selectedId,
     flightFocus,
-    itineraries,
+    stopRoutes,
+    showDirect,
     projection,
     fromLon,
     fromLat,

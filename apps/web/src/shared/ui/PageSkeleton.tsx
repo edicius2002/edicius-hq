@@ -1,5 +1,10 @@
 import type { ReactNode } from 'react';
 
+import {
+  BalanceSkeleton,
+  DiagramSurfaceSkeleton,
+  PropertyFieldsSkeleton,
+} from './FinanceSkeletons';
 import { RowsSkeleton } from './RowsSkeleton';
 import { Skeleton } from './Skeleton';
 import styles from './PageSkeleton.module.css';
@@ -137,13 +142,7 @@ function DiagramCanvas() {
   return (
     <Frame shape="diagram-canvas" className={styles.diagramCanvas}>
       <Skeleton width="20%" height={11} />
-      <div className={styles.diagramSurface}>
-        <Skeleton className={`${styles.diagramNode} ${styles.nodeOne}`} width="26%" height={64} />
-        <Skeleton className={`${styles.diagramNode} ${styles.nodeTwo}`} width="22%" height={64} />
-        <Skeleton className={`${styles.diagramNode} ${styles.nodeThree}`} width="28%" height={64} />
-        <span className={`${styles.connector} ${styles.connectorOne}`} aria-hidden="true" />
-        <span className={`${styles.connector} ${styles.connectorTwo}`} aria-hidden="true" />
-      </div>
+      <DiagramSurfaceSkeleton />
     </Frame>
   );
 }
@@ -304,18 +303,11 @@ export function PageSkeleton({ page }: { page: PageSkeletonKind }) {
             <DiagramCanvas />
             <div className={styles.stack}>
               <Frame shape="property-panel" className={styles.propertyPanel}>
-                <Skeleton width="48%" height={16} />
-                <Skeleton width="90%" height={12} />
-                <Skeleton width="72%" height={12} />
-                <Skeleton width="85%" height={32} />
+                <PropertyFieldsSkeleton />
               </Frame>
-              <Frame shape="balance-summary">
-                <Skeleton width="45%" height={16} />
-                <div className={styles.summaryRows}>
-                  <Skeleton width="80%" height={13} />
-                  <Skeleton width="65%" height={13} />
-                  <Skeleton width="90%" height={13} />
-                </div>
+              <Frame shape="balance-summary" className={styles.balancePanel}>
+                <BalanceSkeleton />
+                <BalanceSkeleton />
               </Frame>
             </div>
           </div>

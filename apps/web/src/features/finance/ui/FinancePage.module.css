@@ -171,6 +171,7 @@
 }
 
 .summarySection {
+  text-align: center;
   display: grid;
   gap: var(--space-2);
   max-width: 100%;
@@ -186,25 +187,20 @@
 }
 
 .summaryItems {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.25rem var(--space-2);
-}
-
-@container (min-width: 18rem) {
-  .summaryItems {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-4);
 }
 
 .summaryItem {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 0.15rem;
-  font-size: var(--panel-value-size);
+  justify-content: center;
+  gap: 0.25em;
+  max-width: 100%;
   font-variant-numeric: tabular-nums;
-  min-width: 0;
 }
 
 .summaryAsset {
@@ -215,14 +211,16 @@
 
 .summaryValue {
   color: var(--color-income);
+  font-size: var(--panel-value-size);
   font-weight: 700;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.summaryEmpty {
-  color: var(--color-muted);
-  font-size: var(--panel-value-size);
+.summaryItem:only-child .summaryValue {
+  /* A single balance can use the full row. Reserve room for its asset code. */
+  font-size: clamp(var(--panel-value-size), min(6.5cqi, 135cqi / var(--amount-length)), 1.6rem);
+  line-height: 1.2;
 }
 
 @media (max-width: 1000px) {

@@ -44,7 +44,7 @@ function StatefulPanel({
   selection,
   initialDiagram = diagramWithFlow,
 }: {
-  selection: { type: 'node' | 'flow'; id: string };
+  selection: Parameters<typeof PropertiesPanel>[0]['selection'];
   initialDiagram?: () => Diagram;
 }) {
   const [diagram, setDiagram] = useState(initialDiagram);
@@ -64,6 +64,17 @@ function StatefulPanel({
 
   return <PropertiesPanel diagram={diagram} selection={selection} actions={actions} />;
 }
+
+it('replaces the idle skeleton with fields and restores it when the selection is gone', () => {
+  const panel = render(<StatefulPanel selection={null} />);
+  expect(panel.container.querySelector('[data-idle]')).toBeInTheDocument();
+  expect(screen.queryByRole('textbox')).toBeNull();
+  panel.rerender(<StatefulPanel selection={{ type: 'node', id: 'a1' }} />);
+  expect(screen.getByRole('textbox', { name: 'Name' })).toBeVisible();
+  expect(panel.container.querySelector('[data-idle]')).toBeNull();
+  panel.rerender(<StatefulPanel selection={{ type: 'node', id: 'removed' }} />);
+  expect(panel.container.querySelector('[data-idle]')).toBeInTheDocument();
+});
 
 describe('node name', () => {
   it('keeps an empty name editable with a visible prompt', async () => {

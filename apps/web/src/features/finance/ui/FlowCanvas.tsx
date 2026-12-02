@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 
+import { DiagramSurfaceSkeleton } from '@/shared/ui/FinanceSkeletons';
 import {
   useDiagramCamera,
   type DiagramCameraPersistence,
@@ -888,7 +889,9 @@ export function FlowCanvas({
         shortcuts.
       </span>
       {isRestoringCamera ? (
-        <div className={styles.restoringMessage}>Restoring diagram view…</div>
+        <div className={styles.restoringMessage} role="status" aria-label="Restoring diagram view">
+          <DiagramSurfaceSkeleton />
+        </div>
       ) : null}
       {/* The world. It carries no size of its own: it is the origin the camera
           moves and everything inside it is placed in world coordinates, which

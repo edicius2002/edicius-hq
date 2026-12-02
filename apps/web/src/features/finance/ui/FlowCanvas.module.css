@@ -75,9 +75,6 @@
   position: absolute;
   inset: 0;
   display: grid;
-  place-content: center;
-  color: var(--color-muted);
-  font-size: 0.78rem;
 }
 
 /*

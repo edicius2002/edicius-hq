@@ -22,6 +22,7 @@ import {
 import { Button } from '@/shared/ui/Button';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Panel } from '@/shared/ui/Panel';
+import { BalanceSkeleton } from '@/shared/ui/FinanceSkeletons';
 import { PageSkeleton } from '@/shared/ui/PageSkeleton';
 import { SaveStatus } from '@/shared/ui/SaveStatus';
 
@@ -506,15 +507,23 @@ function SummarySection({ title, totals }: { title: string; totals: AssetTotal[]
       <h2 className={styles.summaryTitle}>{title}</h2>
       {totals.length ? (
         <div className={styles.summaryItems}>
-          {totals.map((total) => (
-            <div key={total.asset} className={styles.summaryItem}>
-              <span className={styles.summaryAsset}>{total.asset}</span>
-              <span className={styles.summaryValue}>{formatAmount(total.amount)}</span>
-            </div>
-          ))}
+          {totals.map((total) => {
+            const amount = formatAmount(total.amount);
+            return (
+              <div key={total.asset} className={styles.summaryItem}>
+                <span className={styles.summaryAsset}>{total.asset}</span>
+                <span
+                  className={styles.summaryValue}
+                  style={{ '--amount-length': amount.length } as React.CSSProperties}
+                >
+                  {amount}
+                </span>
+              </div>
+            );
+          })}
         </div>
       ) : (
-        <p className={styles.summaryEmpty}>Nothing yet.</p>
+        <BalanceSkeleton emptyLabel={`No ${title.toLowerCase()} balances.`} />
       )}
     </section>
   );

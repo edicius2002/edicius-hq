@@ -23,7 +23,7 @@
 }
 
 .price {
-  font-size: 1.3rem;
+  font-size: 1.2rem;
   line-height: 1;
   letter-spacing: -0.03em;
 }
@@ -88,7 +88,7 @@
 
 .track {
   position: relative;
-  height: 40px;
+  height: 32px;
 }
 
 .bar {
@@ -107,8 +107,7 @@
 
 .tick,
 .dot,
-.usualLabel,
-.nowLabel {
+.usualLabel {
   position: absolute;
 }
 .tick {
@@ -129,26 +128,19 @@
   box-shadow: 0 0 0 3px var(--color-bg-2);
 }
 
-.usualLabel,
-.nowLabel {
+.usualLabel {
   font-size: 0.56rem;
   line-height: 1;
   white-space: nowrap;
-}
-.usualLabel {
   top: 0;
   color: var(--color-muted);
-}
-.nowLabel {
-  bottom: 0;
-  color: var(--color-text);
 }
 
 .ends {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 0.62rem;
+  font-size: 0.56rem;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
@@ -185,6 +177,6 @@
     margin-inline-start: auto;
   }
   .price {
-    font-size: 1.15rem;
+    font-size: 1.05rem;
   }
 }

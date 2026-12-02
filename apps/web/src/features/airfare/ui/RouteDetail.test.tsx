@@ -100,10 +100,12 @@ describe('RouteDetail', () => {
   });
 
   it('marks the current and usual positions with no range title', () => {
-    show();
+    const { container } = show();
     expect(screen.queryByText('Usual range')).not.toBeInTheDocument();
     expect(screen.getByText('Usual')).toHaveStyle({ left: `${(8 / 45) * 100}%` });
-    expect(parseFloat(screen.getByText('now').style.left)).toBeCloseTo(28.5333, 3);
+    expect(screen.queryByText('now', { exact: true })).not.toBeInTheDocument();
+    const marker = container.querySelector<HTMLElement>('[data-range-marker="current"]');
+    expect(parseFloat(marker?.style.left ?? '')).toBeCloseTo(28.5333, 3);
     expect(screen.getByText('$110.00')).toBeInTheDocument();
     expect(screen.getByText('$155.00')).toBeInTheDocument();
   });
@@ -112,8 +114,10 @@ describe('RouteDetail', () => {
     { price: 50, side: '0%' },
     { price: 200, side: '100%' },
   ])('clamps a price outside the range to $side', ({ price, side }) => {
-    show({ latest: { ...snapshot, offers: [{ ...snapshot.offers[0], price }] } });
-    expect(screen.getByText('now')).toHaveStyle({ left: side });
+    const { container } = show({
+      latest: { ...snapshot, offers: [{ ...snapshot.offers[0], price }] },
+    });
+    expect(container.querySelector('[data-range-marker="current"]')).toHaveStyle({ left: side });
   });
 
   it('keeps the range footprint without markers if insights are missing', () => {

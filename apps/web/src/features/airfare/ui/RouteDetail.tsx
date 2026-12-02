@@ -111,15 +111,11 @@ export function RouteDetail({
             <span className={styles.tick} data-range-marker style={{ left: usualPosition }} />
           )}
           {route && currentPosition && (
-            <>
-              <span className={styles.dot} data-range-marker style={{ left: currentPosition }} />
-              <span
-                className={styles.nowLabel}
-                style={{ left: currentPosition, transform: `translateX(-${currentPosition})` }}
-              >
-                now
-              </span>
-            </>
+            <span
+              className={styles.dot}
+              data-range-marker="current"
+              style={{ left: currentPosition }}
+            />
           )}
         </div>
         {route && hasRange && (

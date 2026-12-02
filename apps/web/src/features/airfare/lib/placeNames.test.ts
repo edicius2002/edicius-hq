@@ -23,6 +23,7 @@ import {
   roomFade,
   roomForName,
   screenArea,
+  regionalBorderOpacity,
   subdivisionFade,
   withoutOverlaps,
 } from '@/features/airfare/lib/globe';
@@ -660,6 +661,13 @@ describe('countriesInView', () => {
 });
 
 /* ------------------------------------------------ the third rung of names -- */
+
+it('fades regional borders across the zoom range in either direction', () => {
+  const levels = [1, 4, 6, 8, 10, 12, 32];
+  const opacity = [0, 0, 0.15625, 0.5, 0.84375, 1, 1];
+  expect(levels.map(regionalBorderOpacity)).toEqual(opacity);
+  expect(levels.reverse().map(regionalBorderOpacity)).toEqual(opacity.reverse());
+});
 
 describe('subdivisionFade', () => {
   it('shows no subdivisions on a view of the whole world', () => {

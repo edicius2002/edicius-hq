@@ -1,6 +1,7 @@
 import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { publishNationalBorders } from './publish-national-borders.mjs';
 
 /*
  * Publishes the map's first-level subdivisions as static files of the web app.
@@ -41,3 +42,4 @@ for (const name of files) {
 writeFileSync(join(destination, 'index.json'), JSON.stringify({ countries }), 'utf8');
 
 console.log(`Published ${files.length} subdivision files to apps/web/public/geography.`);
+publishNationalBorders(root, join(root, 'apps/web/public/geography/national'));

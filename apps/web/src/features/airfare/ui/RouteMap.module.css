@@ -28,16 +28,8 @@
   --map-ocean-lit: color-mix(in srgb, var(--color-bg) 45%, #22303c);
   --map-land: color-mix(in srgb, #404040 94%, var(--color-surface-soft));
   --map-border: color-mix(in srgb, #171717 92%, var(--color-bg));
-  /*
-   * A subdivision border, which has to read as *inside* the country border it
-   * sits within rather than beside it. Half the separation: measured, the
-   * national line is 1.68 against the land and this one is 1.34, so the two
-   * are never mistaken for each other and neither disappears. Width does the
-   * other half of the work — see the canvas, where this is stroked at 0.55 of
-   * the national width. Colour alone was not enough at 8x, where every line on
-   * the map is at its heaviest.
-   */
-  --map-border-inner: color-mix(in srgb, var(--map-border) 50%, var(--map-land));
+  /* Regional lines are lighter than land; national outlines remain dark. */
+  --map-border-inner: color-mix(in srgb, var(--color-text) 52%, var(--map-land));
   --map-halo: color-mix(in srgb, var(--color-accent) 12%, transparent);
   /*
    * The globe's own night side, painted over land and water alike once
@@ -165,6 +157,10 @@
 
 .grabbable {
   cursor: grab;
+}
+
+.stage[data-projection='globe'] {
+  --map-border: #dfd0bb;
 }
 
 .grabbable:active {

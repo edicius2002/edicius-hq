@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import publishedAssets from '../apps/web/precios-assets.json' with { type: 'json' };
 
 const endpoints = new Set([
   '/api/bloques',
@@ -26,6 +27,18 @@ const assetTypes = new Map([
 ]);
 const framePolicy =
   "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src https:; connect-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'";
+
+// A Pi release with a different layout can still serve its matching scripts via the relay.
+export function versionPreciosShell(html: string, assets = publishedAssets) {
+  const shell = html.replace(
+    /(<div hidden id="inicio-publicado" data-json=")[^"]*("><\/div>)/,
+    '$1$2',
+  );
+  if (createHash('sha256').update(shell).digest('hex') !== assets.shellSha256) return html;
+  return html
+    .replace('href="/api/precios?path=/api/hq-ui/app.css"', `href="${assets.css}"`)
+    .replace('src="/api/precios?path=/api/hq-ui/app.js"', `src="${assets.js}"`);
+}
 
 export async function readPrecios(
   request: Request,
@@ -71,14 +84,17 @@ export async function readPrecios(
           { status: 502, headers },
         );
       }
-      return new Response(payload.content, {
-        headers: {
-          ...headers,
-          'Content-Type': `${assetType}; charset=utf-8`,
-          'Content-Security-Policy': framePolicy,
-          'Referrer-Policy': 'no-referrer',
+      return new Response(
+        path === entryPoint ? versionPreciosShell(payload.content) : payload.content,
+        {
+          headers: {
+            ...headers,
+            'Content-Type': `${assetType}; charset=utf-8`,
+            'Content-Security-Policy': framePolicy,
+            'Referrer-Policy': 'no-referrer',
+          },
         },
-      });
+      );
     }
     return new Response(result.body, {
       status: result.status,

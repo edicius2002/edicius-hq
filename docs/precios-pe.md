@@ -9,10 +9,16 @@ The server deletes each request and its response after delivery or timeout. A wo
 1. Deploy the catalog from the precios-pe repository and verify a local search. The web process uses a read-only database role.
 2. Apply `neon/migrations/20261201_precios_relay.sql` to the existing HQ database as its application owner. Provision an independent random password for `precios_relay_worker`. Store its direct, TLS-enabled connection in `PRECIOS_RELAY_DATABASE_URL` inside the root-owned, mode-0600 file `/etc/edicius-hq/precios-relay.env`.
 3. Install `ops/pi/precios-relay-worker.py` under `/opt/precios-pe/ops/` and its systemd unit from `ops/pi/systemd/`. Reload systemd and enable `edicius-precios-relay.service`. It uses the existing HQ Python environment on the Pi. Its only HTTP destination is the local catalog.
-4. Deploy HQ to the existing Vercel project. The iframe, its JavaScript and CSS, and catalog data load through authenticated, allowlisted GET requests to the Pi. Release UI changes from the private precios-pe repository.
+4. Deploy HQ to the existing Vercel project. The iframe HTML and catalog data load through authenticated, allowlisted reads from the Pi. HQ serves the matching JavaScript and CSS from immutable, content-addressed Vercel URLs.
 5. Verify that an anonymous request to `/api/precios?path=/api/stores` returns 401. With an HQ session, open the catalog, search for an item and open its price history. An unavailable Pi should produce an explicit error.
 
 See the precios-pe repository's operations guide for the checked off-Pi backups and recovery procedure.
+
+## Updating catalog assets
+
+Run `node scripts/publish-precios-assets.mjs <catalog-checkout> <catalog-commit>` in HQ whenever the catalog HTML, JavaScript or CSS changes. Commit the updated manifest and generated assets together. The command builds just the browser code and styles from that Git revision. Keep previously published files so open tabs can still use their pinned URLs.
+
+HQ recognizes the supported HTML template by its SHA-256 after removing the dynamic bootstrap value from the hash input. It preserves the original bootstrap in the response. A different template continues to load its own matching assets through the private relay. A JS- or CSS-only change becomes visible in HQ when its new manifest is deployed.
 
 ## Following a request
 

@@ -96,6 +96,10 @@
   height: var(--plot-height);
 }
 
+.body svg[role='img']:focus:not(:focus-visible) {
+  outline: none;
+}
+
 .emptyPlot {
   display: block;
 }

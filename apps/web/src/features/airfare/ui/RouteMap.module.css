@@ -159,10 +159,6 @@
   cursor: grab;
 }
 
-.stage[data-projection='globe'] {
-  --map-border: #dfd0bb;
-}
-
 .grabbable:active {
   cursor: grabbing;
 }

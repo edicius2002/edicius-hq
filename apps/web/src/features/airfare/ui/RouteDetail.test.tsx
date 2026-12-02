@@ -74,7 +74,7 @@ describe('RouteDetail', () => {
     show();
     expect(screen.getByText('Cheapest now')).toBeInTheDocument();
     expect(screen.getByText('$122.84')).toBeInTheDocument();
-    expect(screen.getByText('+4.1% vs usual')).toBeInTheDocument();
+    expect(screen.getByText('+4.1%')).toBeInTheDocument();
     expect(screen.getByText('JetSMART')).toBeInTheDocument();
     expect(screen.queryByText('Cheapest on')).not.toBeInTheDocument();
     expect(screen.queryByText('Vs usual')).not.toBeInTheDocument();
@@ -91,9 +91,9 @@ describe('RouteDetail', () => {
   });
 
   it.each([
-    { price: 100, text: '-15.3% vs usual', tone: 'cheap' },
-    { price: 122.84, text: '+4.1% vs usual', tone: 'neutral' },
-    { price: 140, text: '+18.6% vs usual', tone: 'dear' },
+    { price: 100, text: '-15.3%', tone: 'cheap' },
+    { price: 122.84, text: '+4.1%', tone: 'neutral' },
+    { price: 140, text: '+18.6%', tone: 'dear' },
   ])('uses the $tone comparison tone', ({ price, text, tone }) => {
     show({ latest: { ...snapshot, offers: [{ ...snapshot.offers[0], price }] } });
     expect(screen.getByText(text).className).toContain(tone);

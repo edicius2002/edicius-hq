@@ -83,7 +83,7 @@ export function RouteDetail({
         {vsUsual !== null && route && (
           <span className={`${styles.chip} ${styles[tone]}`}>
             {vsUsual > 0 ? '+' : ''}
-            {vsUsual.toFixed(1)}% vs usual
+            {vsUsual.toFixed(1)}%
           </span>
         )}
         {airlineName && route && (

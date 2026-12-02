@@ -20,7 +20,7 @@
 /**
  * The visible stretch: where it starts, and how long it is.
  *
- * Both in minutes from the start of the frame. `start` is never negative and
+ * Both in the axis's units from the start of the frame (minutes for flights, days for history). `start` is never negative and
  * `start + span` never runs past the frame's end — `clampViewport` is the only
  * thing that constructs one, and every function here returns through it.
  */
@@ -57,9 +57,13 @@ export function fullViewport(spanMinutes: number): Viewport {
  * minutes — but a caller handed a degenerate frame should get a viewport of it
  * rather than one wider than the thing it is a view of.
  */
-export function clampViewport(view: Viewport, spanMinutes: number): Viewport {
-  const frame = Math.max(spanMinutes, 0);
-  const floor = Math.min(MIN_VIEWPORT_MINUTES, frame);
+export function clampViewport(
+  view: Viewport,
+  frameSpan: number,
+  minimumSpan = MIN_VIEWPORT_MINUTES,
+): Viewport {
+  const frame = Math.max(frameSpan, 0);
+  const floor = Math.min(minimumSpan, frame);
   const span = Math.min(Math.max(view.span, floor), frame);
   const start = Math.min(Math.max(view.start, 0), frame - span);
   return { start, span };
@@ -105,16 +109,17 @@ export function isFull(view: Viewport, spanMinutes: number): boolean {
  */
 export function zoomAt(
   view: Viewport,
-  spanMinutes: number,
+  frameSpan: number,
   spanFactor: number,
   anchor: number,
+  minimumSpan = MIN_VIEWPORT_MINUTES,
 ): Viewport {
   const held = Math.min(Math.max(anchor, 0), 1);
   const at = view.start + held * view.span;
-  const frame = Math.max(spanMinutes, 0);
-  const floor = Math.min(MIN_VIEWPORT_MINUTES, frame);
+  const frame = Math.max(frameSpan, 0);
+  const floor = Math.min(minimumSpan, frame);
   const span = Math.min(Math.max(view.span * spanFactor, floor), frame);
-  return clampViewport({ start: at - held * span, span }, spanMinutes);
+  return clampViewport({ start: at - held * span, span }, frameSpan, minimumSpan);
 }
 
 /**

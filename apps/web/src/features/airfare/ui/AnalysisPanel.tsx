@@ -455,6 +455,7 @@ export function AnalysisPanel({
       <PlotSkeleton label="saved fare history" kind="moves" />
     ) : historyError && !historyAvailable ? null : (
       <PriceBandChart
+        key={`${routeKey}:${month}`}
         ours={ours}
         baseline={theirs}
         unsold={oursUnsold}

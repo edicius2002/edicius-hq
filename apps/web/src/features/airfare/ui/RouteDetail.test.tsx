@@ -70,7 +70,7 @@ describe('RouteDetail', () => {
 
   it('shows a hidden skeleton in each figure slot', () => {
     const { container } = show({ latest: null, insights: null, health: null, loading: true });
-    expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(9);
+    expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(8);
     expect(screen.getByRole('status')).toHaveTextContent('Loading fares');
     expect(screen.queryByText(/nothing observed yet/i)).not.toBeInTheDocument();
   });
@@ -130,22 +130,12 @@ describe('RouteDetail', () => {
     expect(container.querySelectorAll('[data-range-marker]')).toHaveLength(0);
   });
 
-  it.each([
-    { departureAt: '2027-03-09T05:45', day: 'Tuesday · 09' },
-    { departureAt: '2027-03-01T05:45', day: 'Monday · 01' },
-  ])('formats $departureAt as $day without timezone shifting', ({ departureAt, day }) => {
-    show({ latest: { ...snapshot, offers: [{ ...snapshot.offers[0], departureAt }] } });
-    expect(
-      within(screen.getByText('Cheapest day').parentElement!).getByText(day),
-    ).toBeInTheDocument();
-  });
-
-  it('puts usually and cheapest day in separate tiles above the footer', () => {
+  it('shows only the usual fare tile above the footer', () => {
     const { container } = show();
     const tiles = container.querySelectorAll('[data-detail-tile]');
-    expect(tiles).toHaveLength(2);
+    expect(tiles).toHaveLength(1);
     expect(within(tiles[0] as HTMLElement).getByText('$118.00')).toBeInTheDocument();
-    expect(within(tiles[1] as HTMLElement).getByText('Tuesday · 09')).toBeInTheDocument();
+    expect(screen.queryByText('Cheapest day')).not.toBeInTheDocument();
     expect(container.querySelector('footer')).toHaveTextContent('Last look 02/10/2026 11:27');
   });
 
@@ -168,9 +158,9 @@ describe('RouteDetail', () => {
     expect(screen.queryByText('usual')).not.toBeInTheDocument();
     expect(screen.queryByText('now')).not.toBeInTheDocument();
     expect(screen.getByText('00.00')).toBeInTheDocument();
-    expect(screen.getByText('????? · 00')).toBeInTheDocument();
+    expect(screen.queryByText('Cheapest day')).not.toBeInTheDocument();
     expect(container.querySelector('[data-range-bar]')).toBeInTheDocument();
     expect(container.querySelectorAll('[data-range-marker]')).toHaveLength(0);
-    expect(container.querySelectorAll('[data-detail-tile]')).toHaveLength(2);
+    expect(container.querySelectorAll('[data-detail-tile]')).toHaveLength(1);
   });
 });

@@ -694,7 +694,7 @@ export function AirfarePage() {
       */}
       <Panel
         id={ANALYSIS_PANEL_ID}
-        className={`${styles.panel} ${styles.visualPanel}`}
+        className={`${styles.panel} ${styles.visualPanel} ${styles.analysisPanel}`}
         aria-busy={history.isPreviousData && history.isFetching}
       >
         <AnalysisPanel

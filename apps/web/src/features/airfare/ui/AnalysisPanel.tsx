@@ -596,22 +596,16 @@ export function AnalysisPanel({
             </div>
           </section>
           <section className={styles.column} aria-labelledby="departure-chart-title">
-            <div className={styles.columnHead}>
-              <div className={styles.departureTitle}>
-                <h3 id="departure-chart-title" className={styles.chartTitle}>
-                  {FLIGHTS_NAME}
-                </h3>
-                {departureTitleMonth && (
-                  <time dateTime={departureTitleMonth}>
-                    {formatFlightMonth(departureTitleMonth)}
-                  </time>
-                )}
-              </div>
-              <div className={styles.chartMeta}>
-                <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-                <div ref={setChartMeta} className={styles.chartReading}>
-                  {departurePending ? <PendingFrameControls /> : null}
-                </div>
+            <div className={styles.departureHead}>
+              <h3 id="departure-chart-title" className={styles.chartTitle}>
+                {FLIGHTS_NAME}
+              </h3>
+              {departureTitleMonth && (
+                <time dateTime={departureTitleMonth}>{formatFlightMonth(departureTitleMonth)}</time>
+              )}
+              <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
+              <div ref={setChartMeta} className={styles.chartReading}>
+                {departurePending ? <PendingFrameControls /> : null}
               </div>
             </div>
             <div className={styles.body}>

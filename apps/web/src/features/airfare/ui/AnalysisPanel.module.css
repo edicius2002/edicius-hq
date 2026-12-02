@@ -71,16 +71,33 @@
   font-weight: 600;
 }
 
-.departureTitle {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  column-gap: 0.5em;
+.departureHead {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto minmax(max-content, 1fr);
+  grid-template-areas: 'title month period pager';
+  align-items: center;
+  gap: 2px 8px;
 }
 
-.departureTitle time {
+.departureHead h3 {
+  grid-area: title;
+}
+
+.departureHead time {
+  grid-area: month;
   color: var(--color-muted);
   font-size: 0.8rem;
+}
+
+.departureHead > [role='group'] {
+  grid-area: period;
+}
+
+@container (max-width: 590px) {
+  .departureHead {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title period' 'month pager';
+  }
 }
 
 .monthSteps {
@@ -266,7 +283,7 @@
   border: 0;
 }
 
-/* On phones these controls follow the switch; on desktop they sit under B's title. */
+/* Phone controls follow the chart switch. */
 .chartMeta {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);

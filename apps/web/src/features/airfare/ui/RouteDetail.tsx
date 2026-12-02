@@ -21,25 +21,12 @@ type RouteDetailProps = {
   detailExpired?: boolean;
 };
 
-/**
- * The provider's departure is airport wall clock without a zone. Parse only
- * its calendar date, then use UTC weekday arithmetic so the browser's zone
- * cannot turn an early departure into the previous day.
- */
-function cheapestDay(departureAt: string): string {
-  const [year, month, day] = departureAt.slice(0, 10).split('-').map(Number);
-  const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
-    new Date(Date.UTC(year, month - 1, day)).getUTCDay()
-  ];
-  return `${weekday} · ${String(day).padStart(2, '0')}`;
-}
-
 /** Keep both markers inside the painted track, including outlying offers. */
 function rangePosition(value: number, low: number, high: number): string {
   return `${Math.max(0, Math.min(100, ((value - low) / (high - low)) * 100))}%`;
 }
 
-/** A monthly price board, the provider's usual range, and the chosen departure. */
+/** A monthly price board and the provider's usual range. */
 export function RouteDetail({
   route,
   month,
@@ -76,15 +63,9 @@ export function RouteDetail({
               <div className={styles.bar} data-range-bar />
             </div>
           </div>
-          <div className={styles.tiles}>
-            <div className={styles.tile} data-detail-tile>
-              <span className={styles.label}>Usually</span>
-              <strong className={styles.tileValue}>00.00</strong>
-            </div>
-            <div className={styles.tile} data-detail-tile>
-              <span className={styles.label}>Cheapest day</span>
-              <strong className={styles.tileValue}>????? · 00</strong>
-            </div>
+          <div className={styles.tile} data-detail-tile>
+            <span className={styles.label}>Usually</span>
+            <strong className={styles.tileValue}>00.00</strong>
           </div>
           <footer className={styles.footer}>Last look ??/??/???? ??:??</footer>
         </div>
@@ -139,10 +120,7 @@ export function RouteDetail({
             <Skeleton width="100%" height={56} />
             <Skeleton width="100%" height={18} />
           </div>
-          <div className={styles.tiles}>
-            <Skeleton className={styles.tileSkeleton} width="100%" radius={9} />
-            <Skeleton className={styles.tileSkeleton} width="100%" radius={9} />
-          </div>
+          <Skeleton className={styles.tileSkeleton} width="100%" radius={9} />
           <footer className={styles.footer}>
             <Skeleton width="70%" height={12} />
           </footer>
@@ -236,19 +214,11 @@ export function RouteDetail({
             </div>
           </div>
 
-          <div className={styles.tiles}>
-            <div className={styles.tile} data-detail-tile>
-              <span className={styles.label}>Usually</span>
-              <strong className={styles.tileValue}>
-                {typical !== null ? formatMoney(typical, route.currency) : NO_VALUE}
-              </strong>
-            </div>
-            <div className={styles.tile} data-detail-tile>
-              <span className={styles.label}>Cheapest day</span>
-              <strong className={styles.tileValue}>
-                {cheapest ? cheapestDay(cheapest.departureAt) : NO_VALUE}
-              </strong>
-            </div>
+          <div className={styles.tile} data-detail-tile>
+            <span className={styles.label}>Usually</span>
+            <strong className={styles.tileValue}>
+              {typical !== null ? formatMoney(typical, route.currency) : NO_VALUE}
+            </strong>
           </div>
 
           <footer className={styles.footer}>

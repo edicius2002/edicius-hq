@@ -66,12 +66,10 @@ function tracks(viewport: number): number[] {
 }
 
 describe('the three-panel airfare row', () => {
-  it('uses the map stage for a 520px row', () => {
-    const stage = Number(/min-height:\s*(\d+)px/.exec(rule('stage', MAP))?.[1]);
-    const panelPadding = /padding:\s*var\(--space-3\)/.test(PAGE) ? 15 : 20;
-    expect(stage + panelPadding * 2 + 2).toBe(520);
+  it('lets the map fill the compact desktop row', () => {
+    expect(rule('stage', MAP)).toMatch(/min-height:\s*0/);
     expect(rule('top', PAGE)).toMatch(/align-items:\s*stretch/);
-    expect(rule('top', PAGE)).toMatch(/height:\s*520px/);
+    expect(rule('top', PAGE)).toMatch(/height:\s*420px/);
     expect(rule('top', PAGE)).toMatch(/grid-template-rows:\s*minmax\(0,\s*1fr\)/);
   });
 
@@ -104,8 +102,8 @@ describe('the three-panel airfare row', () => {
     expect(phone).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)/);
     expect(phone).toMatch(/--airfare-routes-contain:\s*size/);
     expect(phone).toMatch(/--airfare-routes-flex:\s*1 1 0/);
-    expect(rule('mapPanel', phone)).toMatch(/height:\s*calc\(100vw \+ 16px\)/);
-    expect(rule('routesPanel', phone)).toMatch(/height:\s*640px/);
+    expect(rule('mapPanel', phone)).toMatch(/height:\s*min\(85vw, 360px\)/);
+    expect(rule('routesPanel', phone)).toMatch(/height:\s*480px/);
   });
 
   it('fits four months inside the narrowest desktop route and form tracks', () => {
@@ -131,11 +129,10 @@ describe('the three-panel airfare row', () => {
     expect(rule('detail', DETAIL)).toMatch(/flex-direction:\s*column/);
     expect(rule('detail', DETAIL)).toMatch(/overflow-wrap:\s*anywhere/);
     expect(rule('body', DETAIL)).toMatch(/justify-content:\s*space-between/);
-    expect(DETAIL).toMatch(/\._priceLine_\w+,\s*\._tiles_\w+\s*\{/);
-    expect(rule('tiles', DETAIL)).toMatch(
+    expect(rule('priceLine', DETAIL)).toMatch(
       /grid-template-columns:\s*repeat\(auto-fit, minmax\(min\(100%, 8rem\), 1fr\)\)/,
     );
     const phone = media(DETAIL, '(max-width: 640px)');
-    expect(phone).toMatch(/height:\s*405px/);
+    expect(phone).toMatch(/height:\s*330px/);
   });
 });

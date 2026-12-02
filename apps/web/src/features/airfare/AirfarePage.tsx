@@ -436,29 +436,6 @@ export function AirfarePage() {
   }, [watchlist.routes]);
 
   /*
-   * The open route's two cities, read straight from the airports.
-   *
-   * This used to come off the drawn geometry, and it cannot any more: an arc
-   * names the leg it is currently flowing along, and only the arc holding the
-   * open watch is guaranteed to be flowing along that one. The detail panel
-   * underneath says "Santiago to Lima" about the route the reader has open, so
-   * it has to ask about that route rather than about the line drawn for its
-   * pair — a question that stays answerable while the watchlist is loading and
-   * there is no geometry at all.
-   *
-   * Asking the airport table directly is also the simpler question. The map's
-   * geometry was only ever a place these two strings happened to be sitting.
-   */
-  const cities = useMemo(() => {
-    const known = airports.data;
-    if (!selected || !known) return { from: null, to: null };
-    return {
-      from: known.get(selected.origin)?.city ?? null,
-      to: known.get(selected.destination)?.city ?? null,
-    };
-  }, [airports.data, selected]);
-
-  /*
    * The departure chart needs the origin airport's country to link to the
    * airline's booking storefront.
    *
@@ -624,13 +601,11 @@ export function AirfarePage() {
           <section aria-label="Flight details">
             <RouteDetail
               route={selected}
-              month={reading}
               latest={latest}
               insights={insights}
               health={health}
               availabilityKnown={history.data?.availabilityKnown ?? false}
               detailExpired={history.data?.retention?.detailExpired ?? false}
-              cities={cities}
               /* A pending archive is not an empty one; keep the detail's loading copy honest. */
               loading={history.isPending}
             />

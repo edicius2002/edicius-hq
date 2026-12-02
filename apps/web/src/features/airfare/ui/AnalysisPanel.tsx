@@ -527,23 +527,10 @@ export function AnalysisPanel({
             type="button"
             className={styles.chartToggle}
             aria-controls="airfare-chart-plot"
-            title={`Switch to ${view === 'moves' ? FLIGHTS_NAME : MOVES_NAME}`}
+            aria-description={`Switch to ${view === 'moves' ? FLIGHTS_NAME : MOVES_NAME}`}
             onClick={() => setView(view === 'moves' ? 'days' : 'moves')}
           >
             {view === 'moves' ? MOVES_NAME : FLIGHTS_NAME}
-            <svg
-              aria-hidden="true"
-              width="16"
-              height="16"
-              viewBox="0 0 20 20"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            >
-              <path d="M3 7h13l-3-3M17 13H4l3 3" />
-            </svg>
           </button>
         </h3>
         {view === 'days' ? (

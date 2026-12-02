@@ -584,7 +584,7 @@ describe('the controls that are gone', () => {
   it('opens on price history and switches back using the same title button', () => {
     render(<Harness />);
     const toggle = screen.getByRole('button', { name: MOVES });
-    expect(toggle).toHaveAttribute('title', 'Switch to Flights seen');
+    expect(toggle).toHaveAccessibleDescription('Switch to Flights seen');
     fireEvent.click(toggle);
     expect(toggle).toHaveAccessibleName('Flights seen');
     fireEvent.click(toggle);

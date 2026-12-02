@@ -60,9 +60,8 @@ describe('the airfare map and route workspace', () => {
     expect(narrowList).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
   });
 
-  it('arranges current fare, range and usual fare in the route footer', () => {
-    expect(rule('body', DETAIL)).toMatch(/display:\s*grid/);
-    expect(rule('body', DETAIL)).toMatch(/grid-template-columns:.*minmax.*minmax.*minmax/);
-    expect(rule('footer', DETAIL)).toMatch(/grid-column:\s*1 \/ -1/);
+  it('uses the route footer width for the price, comparison and range', () => {
+    expect(rule('detail', DETAIL)).toContain("grid-template-areas: 'fare meta range'");
+    expect(rule('range', DETAIL)).toContain('grid-area: range');
   });
 });

@@ -86,7 +86,6 @@ describe('the narrow shell', () => {
 
     expect(trigger()).toBeInTheDocument();
     expect(screen.queryByText(/^API(?: online| offline|…)?$/)).not.toBeInTheDocument();
-    // The control the wide branch uses; its absence is what makes the row fit.
     expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument();
   });
 
@@ -212,17 +211,30 @@ describe('the narrow shell', () => {
       expect(drawer()).not.toBeInTheDocument();
     });
   });
+});
 
-  it('leaves the gesture behind on the wide branch', () => {
-    vi.unstubAllGlobals();
-    stubNarrow(false);
-    renderNav();
+it('keeps all sections visible in menu order on wide screens', () => {
+  stubNarrow(false);
+  renderNav('/seace/published');
 
-    swipe([5, 400], [5 + SWIPE_THRESHOLD + 1, 400]);
-
-    expect(drawer()).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument();
-  });
+  const nav = screen.getByRole('navigation', { name: 'Primary' });
+  expect(
+    within(nav)
+      .getAllByRole('link')
+      .map((link) => link.textContent),
+  ).toEqual([
+    'Dashboard',
+    'Finance',
+    'Greenlight',
+    'Investing',
+    'Airfare',
+    'SEACE',
+    'Sentiment',
+    'Precios PE',
+  ]);
+  expect(within(nav).getByRole('link', { current: 'page' })).toHaveTextContent('SEACE');
+  swipe([5, 400], [5 + SWIPE_THRESHOLD + 1, 400]);
+  expect(screen.queryByTestId('drawer-scrim')).not.toBeInTheDocument();
 });
 
 it('preloads the intended route on pointer and keyboard focus', () => {

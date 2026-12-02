@@ -513,7 +513,7 @@ describe('RouteList', () => {
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('form', { name: /add a route/i })).getByRole('button', {
-        name: 'Add route',
+        name: 'Add',
       }),
     ).toBeInTheDocument();
   });
@@ -554,7 +554,7 @@ describe('RouteList', () => {
     await user.type(screen.getByLabelText('Origin'), 'LIM');
     await user.type(screen.getByLabelText('Destination'), 'MAD');
     await user.click(within(strip).getByRole('button', { name: 'December 2026' }));
-    await user.click(screen.getByRole('button', { name: /add route/i }));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(within(strip).queryAllByRole('button', { pressed: true })).toHaveLength(0);
 

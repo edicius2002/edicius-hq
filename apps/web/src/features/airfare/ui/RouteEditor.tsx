@@ -251,7 +251,7 @@ export function RouteEditor({
           placeholder="DES"
           value={destination}
           onChange={(code, picked) => changeAirport('destination', code, picked)}
-          align="right"
+          align="left"
           layout="inline"
         />
 
@@ -259,22 +259,6 @@ export function RouteEditor({
           {years || '—'}
         </output>
       </div>
-      <Button
-        type={editing && !changed ? 'button' : 'submit'}
-        variant={editing && !changed ? 'secondary' : 'primary'}
-        disabled={checking}
-        size="small"
-        className={styles.submit}
-        onClick={editing && !changed ? onCancel : undefined}
-      >
-        {checking
-          ? 'Checking airports...'
-          : editing
-            ? changed
-              ? 'Save changes'
-              : 'Cancel'
-            : 'Add route'}
-      </Button>
       <div className={styles.months} role="group" aria-label="Departing">
         {available.map((month) => (
           <button
@@ -292,6 +276,22 @@ export function RouteEditor({
           <p className={styles.note}>No upcoming months with recorded fares.</p>
         )}
       </div>
+      <Button
+        type={editing && !changed ? 'button' : 'submit'}
+        variant={editing && !changed ? 'secondary' : 'primary'}
+        disabled={checking}
+        size="small"
+        className={styles.submit}
+        onClick={editing && !changed ? onCancel : undefined}
+      >
+        {checking
+          ? 'Checking airports...'
+          : editing
+            ? changed
+              ? 'Save changes'
+              : 'Cancel'
+            : 'Add'}
+      </Button>
       {/*
         Warnings use a `status` region, so
         a screen reader is not interrupted by something the reader can act on at

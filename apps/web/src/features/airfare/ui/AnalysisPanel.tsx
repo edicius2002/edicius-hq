@@ -541,7 +541,11 @@ export function AnalysisPanel({
           priceMonthSteps
         )}
       </div>
-      <div id="airfare-chart-plot" className={styles.body}>
+      <div
+        id="airfare-chart-plot"
+        className={styles.body}
+        onContextMenu={(event) => event.preventDefault()}
+      >
         {view === 'moves' ? priceChart : departureChart}
         {view === 'days' ? expiredNotice : null}
         {historyNotice}

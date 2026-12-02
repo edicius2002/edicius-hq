@@ -1735,6 +1735,31 @@ describe('RouteMap', () => {
       expect(strokes()).not.toContain(asStored('stroke', '#d6a65d'));
     });
 
+    it('opens a route from its airport and frames both endpoints on selection', async () => {
+      const { props, container, rerender } = renderMap({ selectedId: null, routes: [LIM_CUZ] });
+      const stage = container.querySelector('[class*="stage"]')!;
+      const airport = screen.getByText('CUZ');
+      pointer(airport, 'pointerDown', [500, 300]);
+      pointer(stage, 'pointerUp', [500, 300]);
+      expect(props.onSelect).toHaveBeenCalledWith(LIM_CUZ.leading);
+      const initialWidth = spread(container);
+      rerender(<RouteMap {...props} selectedId={LIM_CUZ.leading} />);
+      await waitFor(
+        () => {
+          const xs = [...container.querySelectorAll('circle')].map((dot) =>
+            Number(dot.getAttribute('cx')),
+          );
+          const ys = [...container.querySelectorAll('circle')].map((dot) =>
+            Number(dot.getAttribute('cy')),
+          );
+          expect((xs[0] + xs[1]) / 2).toBeCloseTo(480, 1);
+          expect((ys[0] + ys[1]) / 2).toBeCloseTo(270, 1);
+          expect(spread(container)).toBeGreaterThan(initialWidth * 2);
+        },
+        { timeout: 3500 },
+      );
+    });
+
     it('opens a route when its line is pressed', () => {
       const { props, container } = renderMap({ selectedId: LIM_MAD.leading });
       const stage = container.querySelector('[class*="stage"]')!;

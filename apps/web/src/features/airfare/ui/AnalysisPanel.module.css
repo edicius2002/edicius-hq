@@ -79,6 +79,8 @@
 
 /* Both readings share a plot viewport and room for the text below its axis. */
 .body {
+  -webkit-user-select: none;
+  user-select: none;
   --plot-height: calc(100cqi * 308 / 760);
   --readout-height: 1.5rem;
   position: relative;

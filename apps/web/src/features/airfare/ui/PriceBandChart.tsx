@@ -1,4 +1,4 @@
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { useChartWheelZoom } from '../hooks/useChartWheelZoom';
 import { clampViewport, fullViewport, zoomAt, type Viewport } from '../lib/viewport';
@@ -19,6 +19,7 @@ import {
   readingAt,
   readingSentence,
   timeAxisTag,
+  viewUnitsPerPixel,
 } from '@/features/airfare/lib/crosshair';
 import { formatMoney } from '@/shared/lib/money';
 import { useElementSize } from '@/shared/lib/useElementSize';
@@ -206,6 +207,7 @@ export function PriceBandChart({
   const frameDays = keys.length ? axis.position(keys[keys.length - 1]) - firstDay : 0;
   // Store the absolute start day so a background backfill cannot shift a zoomed reading.
   const [windowDays, setWindowDays] = useState<Viewport | null>(null);
+  const drag = useRef<{ pointer: number; x: number; start: number; span: number } | null>(null);
   const visible = historyViewport(windowDays, firstDay, frameDays);
   const from = firstDay + visible.start;
   const to = from + visible.span;
@@ -214,6 +216,7 @@ export function PriceBandChart({
     span !== null && frameDays > 1,
     { width: viewWidth, height: viewHeight, pad: VIEW.pad },
     (factor, anchor) => {
+      drag.current = null;
       setWindowDays((previous) => {
         const held = historyViewport(previous, firstDay, frameDays);
         const next = zoomAt(held, frameDays, factor, anchor, 1);
@@ -523,15 +526,50 @@ export function PriceBandChart({
         <svg
           ref={svg}
           className={styles.chart}
+          data-zoomed={visible.span < frameDays || undefined}
           style={{ fontSize }}
           viewBox={`0 0 ${viewWidth} ${viewHeight}`}
           role="img"
           tabIndex={0}
           aria-label={accessibleName}
           aria-describedby={`${help} ${status}`}
-          onPointerMove={trackPointer}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || event.pointerType === 'touch' || visible.span >= frameDays)
+              return;
+            drag.current = {
+              pointer: event.pointerId,
+              x: event.clientX,
+              start: from,
+              span: visible.span,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setCursor(null);
+          }}
+          onPointerMove={(event) => {
+            const held = drag.current;
+            if (!held || held.pointer !== event.pointerId) return trackPointer(event);
+            const box = event.currentTarget.getBoundingClientRect();
+            if (!box.width || !box.height) return;
+            const dx =
+              (event.clientX - held.x) *
+              viewUnitsPerPixel(box, { width: viewWidth, height: viewHeight });
+            const days = (dx * held.span) / (viewWidth - VIEW.pad.left - VIEW.pad.right);
+            const next = historyViewport(
+              { start: held.start - days, span: held.span },
+              firstDay,
+              frameDays,
+            );
+            setWindowDays({ start: firstDay + next.start, span: next.span });
+          }}
           onPointerUp={(event) => {
+            if (drag.current?.pointer === event.pointerId) drag.current = null;
             if (narrow && event.pointerType === 'touch') trackPointer(event);
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
           }}
           onPointerLeave={(event) => {
             if (!narrow || event.pointerType !== 'touch') setCursor(null);
@@ -749,7 +787,8 @@ export function PriceBandChart({
 
       <p id={help} className={styles.srOnly}>
         Left and right arrow keys move the crosshair one {unit} at a time and read out that
-        period&rsquo;s figures. Scroll over the plot to zoom around the pointer.
+        period&rsquo;s figures. Scroll over the plot to zoom around the pointer. When zoomed in,
+        drag left or right to move through the dates.
       </p>
       <p id={status} className={styles.srOnly} role="status">
         {reading === null

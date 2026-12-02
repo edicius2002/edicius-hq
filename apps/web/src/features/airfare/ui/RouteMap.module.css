@@ -338,6 +338,15 @@
   cursor: pointer;
 }
 
+.airportTarget {
+  fill: transparent;
+}
+
+[data-airport-route] .airportTarget {
+  pointer-events: all;
+  cursor: pointer;
+}
+
 .hit:hover + .arc {
   stroke-width: 3;
   opacity: 1;

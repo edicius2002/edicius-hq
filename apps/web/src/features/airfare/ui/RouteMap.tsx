@@ -1,4 +1,12 @@
-import { geoCircle, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo';
+import {
+  geoCircle,
+  geoDistance,
+  geoInterpolate,
+  geoMercator,
+  geoOrthographic,
+  geoPath,
+  type GeoProjection,
+} from 'd3-geo';
 import {
   Fragment,
   useCallback,
@@ -348,6 +356,12 @@ export function RouteMap({
   const zoom = useRef(1);
   /** Where a gesture has asked the scale to go; `zoom` eases towards it. */
   const zoomTarget = useRef(1);
+  const camera = useRef<{
+    rotate: (progress: number) => [number, number, number];
+    startZoom: number;
+    elapsed: number;
+  } | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   /**
    * The screen point a zoom is pinned to, and the place that must stay under
    * it.
@@ -1562,7 +1576,7 @@ export function RouteMap({
    * Called from `endGesture` for a rotate or pan drag and from `stepZoom`/`endGlide`
    * for a zoom glide — the two places that ever notice one just ended.
    */
-  function scheduleSettle() {
+  const scheduleSettle = useCallback(() => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
     coarseUntil.current = performance.now() + SETTLE_MS;
     settleTimer.current = setTimeout(() => {
@@ -1577,7 +1591,7 @@ export function RouteMap({
       }
       commit();
     }, SETTLE_MS);
-  }
+  }, [commit, draw, narrow]);
 
   useEffect(() => {
     return () => {
@@ -1652,6 +1666,7 @@ export function RouteMap({
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    cancelCamera();
     const { offsetX, offsetY } = event.nativeEvent;
     touches.current.set(event.pointerId, { x: offsetX, y: offsetY });
     // A new drag starting inside a previous gesture's settle window replaces
@@ -1676,7 +1691,10 @@ export function RouteMap({
 
     const target = event.target as Element | null;
     pressed.current = {
-      route: target?.getAttribute?.('data-route') ?? null,
+      route:
+        target?.closest('[data-airport-route]')?.getAttribute('data-airport-route') ??
+        target?.getAttribute?.('data-route') ??
+        null,
       x: offsetX,
       y: offsetY,
     };
@@ -1745,7 +1763,10 @@ export function RouteMap({
     pressed.current = null;
     if (press && event.type === 'pointerup') {
       const { offsetX, offsetY } = event.nativeEvent;
-      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) onSelect(press.route);
+      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) {
+        onSelect(press.route);
+        if (press.route && press.route === selectedId) setFocusRequest((count) => count + 1);
+      }
     }
     const held = gesture.current;
     if (!held) return;
@@ -1846,6 +1867,21 @@ export function RouteMap({
    * gesture started.
    */
   function stepZoom(elapsed: number) {
+    const focus = camera.current;
+    if (focus) {
+      focus.elapsed += elapsed;
+      const t = Math.min(1, focus.elapsed / 550);
+      const progress = t * t * (3 - 2 * t);
+      rotation.current = focus.rotate(progress);
+      zoom.current = focus.startZoom * (zoomTarget.current / focus.startZoom) ** progress;
+      if (t === 1) {
+        zoom.current = zoomTarget.current;
+        camera.current = null;
+        scheduleSettle();
+        setMoving(false);
+      }
+      return true;
+    }
     if (zoom.current === zoomTarget.current) return false;
     applyZoom(approach(zoom.current, zoomTarget.current, elapsed));
     if (zoom.current === zoomTarget.current) {
@@ -1901,6 +1937,7 @@ export function RouteMap({
 
   /** Ask for a new scale, pinned to a point, and let the easing take it there. */
   function aimZoom(factor: number, at: [number, number]) {
+    cancelCamera();
     const next = Math.min(ZOOM.max, Math.max(ZOOM.min, zoomTarget.current * factor));
     if (next === zoomTarget.current) return false;
 
@@ -1922,6 +1959,50 @@ export function RouteMap({
    * one synchronous commit per frame — instead of one render per event.
    */
   const wheelStop = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function cancelCamera() {
+    if (!camera.current) return;
+    camera.current = null;
+    zoomTarget.current = zoom.current;
+    setMoving(false);
+  }
+
+  const route = selectedArcs[0]?.route;
+  const [fromLon, fromLat] = route?.from ?? [];
+  const [toLon, toLat] = route?.to ?? [];
+  useEffect(() => {
+    if (
+      projection !== 'globe' ||
+      fromLon == null ||
+      fromLat == null ||
+      toLon == null ||
+      toLat == null
+    )
+      return;
+    const from: LngLat = [fromLon, fromLat];
+    const to: LngLat = [toLon, toLat];
+    const [lon, lat] = geoInterpolate(from, to)(0.5);
+    // In an orthographic view, each endpoint is sin(half the arc) radii from the centre.
+    const scale = Math.min(
+      16,
+      Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(geoDistance(from, to) / 2))),
+    );
+    if (wheelStop.current) clearTimeout(wheelStop.current);
+    anchor.current = null;
+    zoomTarget.current = scale;
+    camera.current = {
+      rotate: versor.interpolate(rotation.current, [-lon, -lat, 0]),
+      startZoom: zoom.current,
+      elapsed: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 550 : 0,
+    };
+    const frame = requestAnimationFrame(() => {
+      if (camera.current) setMoving(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelCamera();
+    };
+  }, [selectedId, projection, fromLon, fromLat, toLon, toLat, focusRequest]);
 
   /*
    * The handler goes through a ref so the listener itself can be attached
@@ -2546,7 +2627,22 @@ export function RouteMap({
                */
               const departure = isOrigin || route.bothWays;
               return (
-                <g key={`${route.id}-${code}`} style={{ opacity: surfaceOpacity(point) }}>
+                <g
+                  key={`${route.id}-${code}`}
+                  style={{ opacity: surfaceOpacity(point) }}
+                  data-airport-route={
+                    isGlobe && geoDistance(point, [-centre[0], -centre[1]]) < Math.PI / 2
+                      ? nextWatch(route, selectedId)
+                      : undefined
+                  }
+                >
+                  <rect
+                    className={styles.airportTarget}
+                    x={xy[0] - 8}
+                    y={xy[1] - 9}
+                    width={20 + code.length * 7}
+                    height={18}
+                  />
                   <circle
                     cx={xy[0]}
                     cy={xy[1]}

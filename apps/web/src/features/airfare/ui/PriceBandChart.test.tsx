@@ -103,6 +103,27 @@ describe('wheel zoom on the price history', () => {
     expect(datePositions()).toEqual(full);
   });
 
+  it('pans a zoomed window between the first and last observations while held', () => {
+    const svg = chart();
+    const capture = vi.fn();
+    svg.setPointerCapture = capture;
+    const line = () => screen.getByTestId('ours-line').getAttribute('d');
+    const press = { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 400, clientY: 100 };
+    fireEvent.pointerDown(svg, press);
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.wheel(svg, { clientX: 744, clientY: 100, deltaY: -500 });
+    const last = line();
+    fireEvent.pointerDown(svg, press);
+    fireEvent.pointerMove(svg, { ...press, clientX: 1400 });
+    const first = line();
+    expect(first).not.toBe(last);
+    fireEvent.pointerMove(svg, { ...press, clientX: 2400 });
+    expect(line()).toBe(first);
+    fireEvent.pointerUp(svg, press);
+    fireEvent.pointerMove(svg, press);
+    expect(line()).toBe(first);
+  });
+
   it('accumulates smaller wheel steps in line units', () => {
     const svg = chart();
     const middle = () => Number(svg.querySelectorAll('circle')[1].getAttribute('cx'));

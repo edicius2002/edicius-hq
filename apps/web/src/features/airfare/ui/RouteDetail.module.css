@@ -1,6 +1,6 @@
 .detail {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) minmax(0, 1.8fr);
+  grid-template-columns: max-content minmax(0, 1.25fr) minmax(0, 1.6fr);
   grid-template-areas: 'fare meta range';
   align-items: center;
   gap: 4px 14px;
@@ -32,6 +32,8 @@
   grid-area: meta;
   display: flex;
   align-items: center;
+  justify-content: center;
+  text-align: center;
   flex-wrap: wrap;
   gap: 3px 6px;
   min-width: 0;
@@ -39,7 +41,7 @@
 
 .checked {
   width: 100%;
-  font-size: 0.53rem;
+  font-size: 0.65rem;
   color: var(--color-muted);
 }
 
@@ -47,7 +49,7 @@
   display: inline-block;
   padding: 3px 6px;
   border-radius: 99px;
-  font-size: 0.51rem;
+  font-size: 0.65rem;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -68,7 +70,7 @@
 
 .airline {
   max-width: 100%;
-  font-size: 0.59rem;
+  font-size: 0.72rem;
   line-height: 1.2;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -163,18 +165,11 @@
 
 @container route-panel (max-width: 410px) {
   .detail {
-    grid-template-columns: max-content minmax(0, 1fr);
-    grid-template-areas:
-      'fare range'
-      'meta meta';
-    gap: 5px 14px;
+    grid-template-columns: max-content minmax(0, 1.25fr) minmax(0, 1fr);
+    gap: 5px 6px;
   }
   .meta {
-    gap: 3px 8px;
-  }
-  .checked {
-    width: auto;
-    margin-inline-start: auto;
+    gap: 3px 4px;
   }
   .price {
     font-size: 1.05rem;

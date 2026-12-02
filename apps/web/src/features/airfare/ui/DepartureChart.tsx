@@ -93,6 +93,7 @@ import { formatMoney } from '@/shared/lib/money';
 
 import { CrosshairLabel } from './CrosshairLabel';
 import styles from './DepartureChart.module.css';
+import { EmptyPlot } from './EmptyPlot';
 
 /** The gap between the price plate and the plot, as on the price chart. */
 const PRICE_GAP = 8;
@@ -824,10 +825,10 @@ export function DepartureChart({
 
   if (period === null) {
     return (
-      <p className={styles.empty}>
-        Nothing collected for this route yet. The first collection pass fills this frame — one dot
-        per itinerary in the months this route is watched on, and one price a date beyond them.
-      </p>
+      <figure className={styles.figure}>
+        <EmptyPlot label={`${label}: no departures collected`} />
+        <figcaption className={styles.empty}>Nothing collected for this route yet.</figcaption>
+      </figure>
     );
   }
 
@@ -1372,29 +1373,27 @@ export function DepartureChart({
     <div className={styles.head}>
       {/* Keep the same controls at the right edge on every frame. */}
       <div className={styles.corner}>
-        {keys.length > 1 ? (
-          <div className={styles.steps}>
-            <button
-              type="button"
-              onClick={() => onStep(-1)}
-              disabled={!previous}
-              aria-label={`Previous ${UNIT[granularity]}`}
-            >
-              &lsaquo;
-            </button>
-            <span>
-              {keys.indexOf(period.key) + 1} / {keys.length}
-            </span>
-            <button
-              type="button"
-              onClick={() => onStep(1)}
-              disabled={!next}
-              aria-label={`Next ${UNIT[granularity]}`}
-            >
-              &rsaquo;
-            </button>
-          </div>
-        ) : null}
+        <div className={styles.steps}>
+          <button
+            type="button"
+            onClick={() => onStep(-1)}
+            disabled={!previous}
+            aria-label={`Previous ${UNIT[granularity]}`}
+          >
+            &lsaquo;
+          </button>
+          <span>
+            {keys.indexOf(period.key) + 1} / {keys.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => onStep(1)}
+            disabled={!next}
+            aria-label={`Next ${UNIT[granularity]}`}
+          >
+            &rsaquo;
+          </button>
+        </div>
 
         {/* Keep the pin visible so a pinned reading has an obvious way out. */}
         <button

@@ -169,7 +169,10 @@
     gap: 5px 6px;
   }
   .meta {
-    gap: 3px 4px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: 3px;
   }
   .price {
     font-size: 1.05rem;

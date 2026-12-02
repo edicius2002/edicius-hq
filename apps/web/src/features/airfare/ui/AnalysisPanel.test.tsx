@@ -377,6 +377,7 @@ it('keeps settled empty copies in the chart slot', () => {
   render(<Harness monthSnapshots={[]} watchedSnapshots={[]} baseline={[]} curve={null} />);
   openDeparture();
   expect(screen.getByText(/Nothing collected for this route yet/)).toBeInTheDocument();
+  expect(screen.getByRole('img', { name: /no departures collected/ })).toBeInTheDocument();
   expect(screen.queryByTestId('analysis-plot-skeleton')).not.toBeInTheDocument();
   click('Flights seen');
   expect(screen.getByText('No observations yet')).toBeInTheDocument();
@@ -817,7 +818,10 @@ describe('where the reader may walk', () => {
     render(<Harness curve={null} />);
     openDeparture();
     click('Month');
-    expect(screen.queryByLabelText('Next month')).not.toBeInTheDocument();
+    expect(screen.getByText('1 / 1')).toBeVisible();
+    expect(screen.getByLabelText('Previous month')).toBeDisabled();
+    expect(screen.getByLabelText('Next month')).toBeDisabled();
+    expect(screen.getByRole('img', { name: /What each departure date costs/ })).toBeVisible();
     expect(screen.queryByTestId('horizon-note')).not.toBeInTheDocument();
   });
 });

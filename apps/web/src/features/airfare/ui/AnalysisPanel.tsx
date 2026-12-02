@@ -32,6 +32,7 @@ import type { CalendarCurve, FarePricePoint, FareSnapshot } from '@/shared/api/f
 import { Skeleton } from '@/shared/ui/Skeleton';
 
 import styles from './AnalysisPanel.module.css';
+import { EmptyPlot } from './EmptyPlot';
 import { FareHistoryStatus } from './FareHistoryStatus';
 
 /**
@@ -106,28 +107,6 @@ function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
         ))}
       </div>
     </div>
-  );
-}
-
-/** Chart axes stay visible before a route is chosen, without suggesting fare data. */
-function EmptyPlot({ label }: { label: string }) {
-  return (
-    <svg
-      className={styles.emptyPlot}
-      viewBox="0 0 760 308"
-      role="img"
-      aria-label={`${label}: no route selected`}
-      data-testid="analysis-empty-plot"
-    >
-      {[48, 106, 164, 222].map((y) => (
-        <line key={y} x1="66" x2="742" y1={y} y2={y} className={styles.emptyGrid} />
-      ))}
-      <line x1="66" x2="742" y1="260" y2="260" className={styles.emptyAxis} />
-      <line x1="66" x2="66" y1="20" y2="260" className={styles.emptyAxis} />
-      {[66, 201, 336, 471, 606, 742].map((x) => (
-        <line key={x} x1={x} x2={x} y1="260" y2="266" className={styles.emptyAxis} />
-      ))}
-    </svg>
   );
 }
 
@@ -450,7 +429,7 @@ export function AnalysisPanel({
 
   const priceChart =
     route === null ? (
-      <EmptyPlot label={MOVES_NAME} />
+      <EmptyPlot label={`${MOVES_NAME}: no route selected`} />
     ) : archivePending ? (
       <PlotSkeleton label="saved fare history" kind="moves" />
     ) : historyError && !historyAvailable ? null : (
@@ -466,10 +445,12 @@ export function AnalysisPanel({
     );
   const departureChart =
     route === null ? (
-      <EmptyPlot label={FLIGHTS_NAME} />
+      <EmptyPlot label={`${FLIGHTS_NAME}: no route selected`} />
     ) : departurePending ? (
       <PlotSkeleton label="departure prices" kind="days" />
-    ) : historyError && !historyAvailable && curve === null ? null : (
+    ) : historyError && !historyAvailable && curve === null ? (
+      <EmptyPlot label={`${FLIGHTS_NAME}: departure data unavailable`} />
+    ) : (
       <DepartureChart
         unavailableMonths={unavailableMonths}
         key={routeKey ?? 'none'}

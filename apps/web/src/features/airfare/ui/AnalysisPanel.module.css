@@ -221,13 +221,14 @@
 .chartReading {
   grid-area: pager;
   justify-self: end;
+  min-inline-size: 9rem;
 }
 
 .pendingPager {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  width: 152px;
+  width: 100%;
   height: 26px;
 }
 

@@ -10,6 +10,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 
+import { useChartWheelZoom } from '../hooks/useChartWheelZoom';
 import { useElementSize } from '@/shared/lib/useElementSize';
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
 import { formatFlightDate } from '@/features/airfare/data/fareRoutes';
@@ -83,7 +84,6 @@ import {
   fullViewport,
   isFull,
   panBy,
-  spanFactorForWheel,
   visibleDays,
   zoomAt,
   type Viewport,
@@ -93,6 +93,7 @@ import { formatMoney } from '@/shared/lib/money';
 
 import { CrosshairLabel } from './CrosshairLabel';
 import styles from './DepartureChart.module.css';
+import { EmptyPlot } from './EmptyPlot';
 
 /** The gap between the price plate and the plot, as on the price chart. */
 const PRICE_GAP = 8;
@@ -472,25 +473,9 @@ export function DepartureChart({
     onViewportChange(isFull(next, frameSpan) ? null : next);
   };
 
-  /*
-   * The wheel is bound by hand rather than with `onWheel`, and that is not a
-   * style choice.
-   *
-   * React attaches `wheel` at the root as a **passive** listener, and
-   * `preventDefault` inside a passive listener is ignored — with a warning in
-   * the console and no other symptom. Bound through JSX the zoom would work
-   * perfectly and scroll the page out from under the chart at the same time,
-   * which reads as the chart running away rather than as a listener option.
-   *
-   * The anchor is `clientX` against `getBoundingClientRect`, never `offsetX`. A
-   * synthetic `WheelEvent` carries `offsetX` as 0, so a handler reading it
-   * anchors every scripted zoom at the left edge of the plot and sails off the
-   * frame — the same trap the map's wheel handler is still in, and the reason
-   * four verification attempts were lost to a map that looked broken and was
-   * not. Read this way a scripted wheel and a real one land in the same place,
-   * so what a test sees is what a reader sees.
-   */
-  const svg = useRef<SVGSVGElement | null>(null);
+  const svg = useChartWheelZoom(period !== null && frameSpan > 0, VIEW, (factor, anchor) => {
+    write(zoomAt(view, frameSpan, factor, anchor));
+  });
   /*
    * The line under the plot, held so the chart can tell "focus left" from
    * "focus moved into the reading".
@@ -502,30 +487,6 @@ export function DepartureChart({
    * a thing nobody is told.
    */
   const readout = useRef<HTMLParagraphElement | null>(null);
-  const latest = useRef({ view, frameSpan, write });
-  useEffect(() => {
-    latest.current = { view, frameSpan, write };
-  });
-
-  const drawn = period !== null;
-  useEffect(() => {
-    const node = svg.current;
-    if (node === null) return;
-
-    const onWheel = (event: WheelEvent) => {
-      const { view: held, frameSpan: frame, write: put } = latest.current;
-      if (frame <= 0 || event.deltaY === 0) return;
-      const box = node.getBoundingClientRect();
-      const at = pointerInView(box, VIEW, event.clientX, event.clientY);
-      if (at === null) return;
-      event.preventDefault();
-      put(zoomAt(held, frame, spanFactorForWheel(event.deltaY, event.deltaMode), anchorOf(at.x)));
-    };
-
-    node.addEventListener('wheel', onWheel, { passive: false });
-    return () => node.removeEventListener('wheel', onWheel);
-  }, [drawn]);
-
   /*
    * The boards, filtered to the dates the boards may speak for.
    *
@@ -864,10 +825,10 @@ export function DepartureChart({
 
   if (period === null) {
     return (
-      <p className={styles.empty}>
-        Nothing collected for this route yet. The first collection pass fills this frame — one dot
-        per itinerary in the months this route is watched on, and one price a date beyond them.
-      </p>
+      <figure className={styles.figure}>
+        <EmptyPlot label={`${label}: no departures collected`} />
+        <figcaption className={styles.empty}>Nothing collected for this route yet.</figcaption>
+      </figure>
     );
   }
 
@@ -1412,29 +1373,27 @@ export function DepartureChart({
     <div className={styles.head}>
       {/* Keep the same controls at the right edge on every frame. */}
       <div className={styles.corner}>
-        {keys.length > 1 ? (
-          <div className={styles.steps}>
-            <button
-              type="button"
-              onClick={() => onStep(-1)}
-              disabled={!previous}
-              aria-label={`Previous ${UNIT[granularity]}`}
-            >
-              &lsaquo;
-            </button>
-            <span>
-              {keys.indexOf(period.key) + 1} / {keys.length}
-            </span>
-            <button
-              type="button"
-              onClick={() => onStep(1)}
-              disabled={!next}
-              aria-label={`Next ${UNIT[granularity]}`}
-            >
-              &rsaquo;
-            </button>
-          </div>
-        ) : null}
+        <div className={styles.steps}>
+          <button
+            type="button"
+            onClick={() => onStep(-1)}
+            disabled={!previous}
+            aria-label={`Previous ${UNIT[granularity]}`}
+          >
+            &lsaquo;
+          </button>
+          <span>
+            {keys.indexOf(period.key) + 1} / {keys.length}
+          </span>
+          <button
+            type="button"
+            onClick={() => onStep(1)}
+            disabled={!next}
+            aria-label={`Next ${UNIT[granularity]}`}
+          >
+            &rsaquo;
+          </button>
+        </div>
 
         {/* Keep the pin visible so a pinned reading has an obvious way out. */}
         <button

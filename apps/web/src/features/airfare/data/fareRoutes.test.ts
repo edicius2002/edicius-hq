@@ -234,9 +234,23 @@ describe('normalizeFareRoutes', () => {
 });
 
 describe('route transitions', () => {
-  it('adds a route and normalizes it on the way in', () => {
-    const next = addRoute(EMPTY_FARE_ROUTES, { ...LIM_SCL, origin: 'lim' });
-    expect(next.routes).toEqual([LIM_SCL]);
+  it('creates both directions with the same normalized months and currency', () => {
+    const next = addRoute(EMPTY_FARE_ROUTES, {
+      ...LIM_SCL,
+      origin: 'lim',
+      months: ['2026-12', '2026-10'],
+      currency: 'eur',
+    });
+    const outbound = { ...LIM_SCL, months: ['2026-10', '2026-12'], currency: 'EUR' };
+    expect(next.routes).toEqual([outbound, { ...outbound, origin: 'SCL', destination: 'LIM' }]);
+    const edited = editRoute(next, routeId(outbound), { ...outbound, months: ['2027-01'] });
+    expect(edited.routes[1]).toBe(next.routes[1]);
+  });
+
+  it('preserves a return watch that already exists when creating the outbound route', () => {
+    const reverse = { ...LIM_SCL, origin: 'SCL', destination: 'LIM', months: ['2027-02'] };
+    const next = addRoute({ version: 1, routes: [reverse] }, LIM_SCL);
+    expect(next.routes).toEqual([reverse, LIM_SCL]);
   });
 
   it('adding one that is already watched is a no-op, not a move', () => {
@@ -252,10 +266,10 @@ describe('route transitions', () => {
      * document because the failure worth catching is the row jumping to the end
      * of a list whose order the collector spends its budget down.
      */
-    const document = addRoute(addRoute(EMPTY_FARE_ROUTES, LIM_SCL), {
-      ...LIM_SCL,
-      destination: 'MAD',
-    });
+    const document: FareRoutes = {
+      version: 1,
+      routes: [LIM_SCL, { ...LIM_SCL, destination: 'MAD' }],
+    };
     const next = addRoute(document, { ...LIM_SCL, months: ['2026-12'] });
     expect(next.routes.map((route) => route.destination)).toEqual(['SCL', 'MAD']);
     expect(next.routes[0].months).toEqual(['2026-10', '2026-12']);
@@ -274,7 +288,7 @@ describe('route transitions', () => {
       destination: 'MAD',
     });
     expect(addRoute(document, LIM_SCL)).toBe(document);
-    expect(document.routes.map((route) => route.destination)).toEqual(['SCL', 'MAD']);
+    expect(document.routes.map(routeId)).toEqual(['LIM|SCL', 'SCL|LIM', 'LIM|MAD', 'MAD|LIM']);
   });
 
   it('refuses a route it could not repair', () => {
@@ -285,7 +299,7 @@ describe('route transitions', () => {
 
   it('removes by id and leaves the document alone when nothing matched', () => {
     const document = addRoute(EMPTY_FARE_ROUTES, LIM_SCL);
-    expect(removeRoute(document, routeId(LIM_SCL)).routes).toEqual([]);
+    expect(removeRoute(document, routeId(LIM_SCL)).routes).toEqual([document.routes[1]]);
     expect(removeRoute(document, 'LIM|MAD')).toBe(document);
   });
 

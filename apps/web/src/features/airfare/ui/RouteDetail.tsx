@@ -1,4 +1,4 @@
-import { formatFlightMonth, type FareRoute } from '@/features/airfare/data/fareRoutes';
+import type { FareRoute } from '@/features/airfare/data/fareRoutes';
 import { variation } from '@/features/airfare/lib/flights';
 import { formatInstant } from '@/features/airfare/lib/series';
 import type { FareInsights, FareOffer, FareSnapshot, WatchHealth } from '@/shared/api/fares';
@@ -9,12 +9,9 @@ import styles from './RouteDetail.module.css';
 
 type RouteDetailProps = {
   route: FareRoute | null;
-  /** Which of the route's months is being read. The figures are all of it. */
-  month: string | null;
   latest: FareSnapshot | null;
   insights: FareInsights | null;
   health: WatchHealth | null;
-  cities: { from: string | null; to: string | null };
   /** A new route's archive can be pending even though its data is absent. */
   loading?: boolean;
   availabilityKnown?: boolean;
@@ -29,50 +26,13 @@ function rangePosition(value: number, low: number, high: number): string {
 /** A monthly price board and the provider's usual range. */
 export function RouteDetail({
   route,
-  month,
   latest,
   insights,
   health,
-  cities,
   loading = false,
   availabilityKnown,
   detailExpired = false,
 }: RouteDetailProps) {
-  if (!route) {
-    return (
-      <div className={styles.detail}>
-        <header className={styles.head}>
-          <h3 className={styles.pair}>
-            ??? <span className={styles.to}>→</span> ???
-          </h3>
-          <p className={styles.cities}>??? to ???</p>
-        </header>
-        <div className={styles.body}>
-          <div className={styles.hero}>
-            <span className={styles.label}>Cheapest now</span>
-            <div className={styles.priceLine}>
-              <strong className={styles.price}>0.00</strong>
-              <div className={styles.meta}>
-                <span className={`${styles.chip} ${styles.neutral}`}>??.?% vs usual</span>
-                <span className={styles.airline}>on ???</span>
-              </div>
-            </div>
-          </div>
-          <div className={styles.range} aria-hidden="true">
-            <div className={styles.track}>
-              <div className={styles.bar} data-range-bar />
-            </div>
-          </div>
-          <div className={styles.tile} data-detail-tile>
-            <span className={styles.label}>Usually</span>
-            <strong className={styles.tileValue}>00.00</strong>
-          </div>
-          <footer className={styles.footer}>Last look ??/??/???? ??:??</footer>
-        </div>
-      </div>
-    );
-  }
-
   const pricedOffers = (latest?.offers ?? []).filter(
     (offer): offer is FareOffer & { price: number } =>
       offer.price !== null && Number.isFinite(offer.price),
@@ -88,143 +48,93 @@ export function RouteDetail({
   const low = insights?.usualLow ?? null;
   const high = insights?.usualHigh ?? null;
   const hasRange = low !== null && high !== null && high > low;
-  const isSkeleton = loading && !latest;
+  const isSkeleton = route !== null && loading && !latest;
+  const usualPosition = typical !== null && hasRange ? rangePosition(typical, low, high) : '50%';
+  const currentPosition = cheapest && hasRange ? rangePosition(cheapest.price, low, high) : null;
+
+  if (isSkeleton) {
+    return (
+      <div className={styles.detail} role="status">
+        <span className={styles.visuallyHidden}>Loading fares</span>
+        <div className={styles.hero}>
+          <span className={styles.label}>Cheapest now</span>
+          <Skeleton width="82%" height={23} />
+        </div>
+        <div className={styles.meta}>
+          <Skeleton width="85%" height={14} radius={99} />
+          <Skeleton width="65%" height={12} />
+        </div>
+        <div className={styles.range}>
+          <Skeleton width="100%" height={38} />
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={styles.detail}>
-      <header className={styles.head}>
-        <h3 className={styles.pair}>
-          {route.origin} <span className={styles.to}>→</span> {route.destination}{' '}
-          {/* A text space matters to screen readers; CSS margin alone does not. */}
-          <span className={styles.when}>{month ? formatFlightMonth(month) : ''}</span>
-        </h3>
-        <p className={styles.cities}>
-          {cities.from ?? route.origin} to {cities.to ?? route.destination}
-        </p>
-      </header>
-
-      {isSkeleton ? (
-        <div className={styles.body} role="status">
-          <span className={styles.visuallyHidden}>Loading fares</span>
-          <div className={styles.hero}>
-            <Skeleton width="40%" height={11} />
-            <div className={styles.priceLine}>
-              <Skeleton className={styles.priceSkeleton} height={34} />
-              <div className={styles.meta}>
-                <Skeleton width="100%" height={19} radius={99} />
-                <Skeleton width="80%" height={13} />
-              </div>
-            </div>
-          </div>
-          <div className={styles.range}>
-            <Skeleton width="100%" height={56} />
-            <Skeleton width="100%" height={18} />
-          </div>
-          <Skeleton className={styles.tileSkeleton} width="100%" radius={9} />
-          <footer className={styles.footer}>
-            <Skeleton width="70%" height={12} />
-          </footer>
-        </div>
-      ) : (
-        <div className={styles.body}>
-          <div className={styles.hero}>
-            <span className={styles.label}>Cheapest now</span>
-            <div className={styles.priceLine}>
-              <strong className={styles.price}>
-                {cheapest ? formatMoney(cheapest.price, route.currency) : NO_VALUE}
-              </strong>
-              <div className={styles.meta}>
-                <span className={`${styles.chip} ${styles[tone]}`}>
-                  {vsUsual === null
-                    ? NO_VALUE
-                    : `${vsUsual > 0 ? '+' : ''}${vsUsual.toFixed(1)}% vs usual`}
-                </span>
-                <span
-                  className={
-                    airlineName && airlineName.length > 14
-                      ? `${styles.airline} ${styles.airlineLong}`
-                      : styles.airline
-                  }
-                  title={airlineName ?? undefined}
-                >
-                  {cheapest ? (
-                    <>
-                      on <b>{airlineName}</b>
-                    </>
-                  ) : (
-                    '\u00a0'
-                  )}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <div className={styles.range}>
-            <div className={styles.track}>
-              {!cheapest && !loading ? (
-                <p className={styles.emptyNote}>
-                  {detailExpired
-                    ? 'Flight details have expired. Price history is still available.'
-                    : availabilityKnown
-                      ? 'No confirmed current offer.'
-                      : availabilityKnown === false
-                        ? 'Current availability has not been verified yet.'
-                        : 'Nothing observed yet. Run a collection pass.'}
-                </p>
-              ) : null}
-              {hasRange ? (
-                <>
-                  <div className={styles.bar} data-range-bar />
-                  {typical !== null && (
-                    <>
-                      <span
-                        className={styles.usualLabel}
-                        style={{ left: rangePosition(typical, low, high) }}
-                      >
-                        usual
-                      </span>
-                      <span
-                        className={styles.tick}
-                        data-range-marker
-                        style={{ left: rangePosition(typical, low, high) }}
-                      />
-                    </>
-                  )}
-                  {cheapest && (
-                    <>
-                      <span
-                        className={styles.dot}
-                        data-range-marker
-                        style={{ left: rangePosition(cheapest.price, low, high) }}
-                      />
-                      <span
-                        className={styles.nowLabel}
-                        style={{ left: rangePosition(cheapest.price, low, high) }}
-                      >
-                        now
-                      </span>
-                    </>
-                  )}
-                </>
-              ) : null}
-            </div>
-            <div className={styles.ends}>
-              <span>{hasRange ? formatMoney(low, route.currency) : NO_VALUE}</span>
-              <span>{hasRange ? formatMoney(high, route.currency) : NO_VALUE}</span>
-            </div>
-          </div>
-
-          <div className={styles.tile} data-detail-tile>
-            <span className={styles.label}>Usually</span>
-            <strong className={styles.tileValue}>
-              {typical !== null ? formatMoney(typical, route.currency) : NO_VALUE}
+      <div className={styles.hero}>
+        <span className={styles.label}>Cheapest now</span>
+        <strong className={styles.price}>
+          {route && cheapest ? formatMoney(cheapest.price, route.currency) : NO_VALUE}
+        </strong>
+      </div>
+      <div className={styles.meta}>
+        {vsUsual !== null && route && (
+          <span className={`${styles.chip} ${styles[tone]}`}>
+            {vsUsual > 0 ? '+' : ''}
+            {vsUsual.toFixed(1)}%
+          </span>
+        )}
+        {airlineName && route && (
+          <span className={styles.airline} title={airlineName}>
+            on <b>{airlineName}</b>
+          </span>
+        )}
+        {route && health?.lastCheckedAt && (
+          <span className={styles.checked}>Last look {formatInstant(health.lastCheckedAt)}</span>
+        )}
+      </div>
+      <div className={styles.range}>
+        <div className={styles.track}>
+          <span
+            className={styles.usualLabel}
+            style={{ left: usualPosition, transform: `translateX(-${usualPosition})` }}
+          >
+            Usual{' '}
+            <strong>
+              {route && typical !== null ? formatMoney(typical, route.currency) : NO_VALUE}
             </strong>
-          </div>
-
-          <footer className={styles.footer}>
-            {health?.lastCheckedAt ? `Last look ${formatInstant(health.lastCheckedAt)}` : null}
-          </footer>
+          </span>
+          {(!route || hasRange) && <div className={styles.bar} data-range-bar />}
+          {route && hasRange && typical !== null && (
+            <span className={styles.tick} data-range-marker style={{ left: usualPosition }} />
+          )}
+          {route && currentPosition && (
+            <span
+              className={styles.dot}
+              data-range-marker="current"
+              style={{ left: currentPosition }}
+            />
+          )}
         </div>
+        {route && hasRange && (
+          <div className={styles.ends}>
+            <span>{formatMoney(low, route.currency)}</span>
+            <span>{formatMoney(high, route.currency)}</span>
+          </div>
+        )}
+      </div>
+      {route && !cheapest && !loading && (
+        <p className={styles.emptyNote}>
+          {detailExpired
+            ? 'Flight details have expired. Price history is still available.'
+            : availabilityKnown
+              ? 'No confirmed current offer.'
+              : availabilityKnown === false
+                ? 'Current availability has not been verified yet.'
+                : 'Nothing observed yet. Run a collection pass.'}
+        </p>
       )}
     </div>
   );

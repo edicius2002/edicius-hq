@@ -85,6 +85,76 @@ function chart(props: Partial<Parameters<typeof PriceBandChart>[0]> = {}) {
   return screen.getByRole('img');
 }
 
+describe('wheel zoom on the price history', () => {
+  it('anchors the date under the pointer and restores the full history on zoom-out', () => {
+    const svg = chart();
+    const datePositions = () =>
+      [...svg.querySelectorAll('g:has(> desc) > circle')].map((dot) =>
+        Number(dot.getAttribute('cx')),
+      );
+    const full = datePositions();
+    const wheel = { clientX: full[2], clientY: 100, cancelable: true };
+    fireEvent.pointerMove(svg, wheel);
+    expect(fireEvent.wheel(svg, { ...wheel, deltaY: -500 })).toBe(false);
+    // One day at the right edge: the last observation is fixed and the middle one moves left.
+    expect(datePositions()).toEqual([full[0], full[2]]);
+    expect(screen.getByTestId('time-tag-text')).toHaveTextContent('08-19');
+    fireEvent.wheel(svg, { ...wheel, deltaY: 500 });
+    expect(datePositions()).toEqual(full);
+  });
+
+  it('pans a zoomed window between the first and last observations while held', () => {
+    const svg = chart();
+    const capture = vi.fn();
+    svg.setPointerCapture = capture;
+    const line = () => screen.getByTestId('ours-line').getAttribute('d');
+    const press = { button: 0, pointerId: 1, pointerType: 'mouse', clientX: 400, clientY: 100 };
+    fireEvent.pointerDown(svg, press);
+    expect(capture).not.toHaveBeenCalled();
+    fireEvent.wheel(svg, { clientX: 744, clientY: 100, deltaY: -500 });
+    const last = line();
+    fireEvent.pointerDown(svg, press);
+    fireEvent.pointerMove(svg, { ...press, clientX: 1400 });
+    const first = line();
+    expect(first).not.toBe(last);
+    fireEvent.pointerMove(svg, { ...press, clientX: 2400 });
+    expect(line()).toBe(first);
+    fireEvent.pointerUp(svg, press);
+    fireEvent.pointerMove(svg, press);
+    expect(line()).toBe(first);
+  });
+
+  it('accumulates smaller wheel steps in line units', () => {
+    const svg = chart();
+    const middle = () => Number(svg.querySelectorAll('circle')[1].getAttribute('cx'));
+    const initial = middle();
+    const wheel = { clientX: 84, clientY: 100, deltaMode: 1, deltaY: -2 };
+    fireEvent.wheel(svg, wheel);
+    const first = middle();
+    fireEvent.wheel(svg, wheel);
+    expect(first).toBeGreaterThan(initial);
+    expect(middle()).toBeGreaterThan(first);
+  });
+
+  it('labels an unobserved date inside a gap without selecting a fare', () => {
+    const svg = chart({
+      ours: [OURS[0], bucket('2026-08-27', '08-27', 100, 120, 110)],
+      baseline: [],
+    });
+    fireEvent.wheel(svg, { clientX: 414, clientY: 100, deltaY: -3000 });
+    expect(screen.getByText('22/08/2026')).toBeInTheDocument();
+    fireEvent.pointerMove(svg, { clientX: 414, clientY: 100 });
+    expect(screen.queryByTestId('crosshair')).not.toBeInTheDocument();
+  });
+
+  it('leaves the page wheel alone for a single observation date', () => {
+    const svg = chart({ ours: OURS.slice(0, 1), baseline: [] });
+    expect(
+      fireEvent.wheel(svg, { deltaY: -100, clientX: 300, clientY: 100, cancelable: true }),
+    ).toBe(true);
+  });
+});
+
 it('fills the departure plot height in a wide column', () => {
   const svg = chart();
   expect(svg).toHaveAttribute('viewBox', '0 0 760 308');

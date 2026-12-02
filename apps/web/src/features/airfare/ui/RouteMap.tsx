@@ -1,4 +1,12 @@
-import { geoCircle, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo';
+import {
+  geoCircle,
+  geoDistance,
+  geoInterpolate,
+  geoMercator,
+  geoOrthographic,
+  geoPath,
+  type GeoProjection,
+} from 'd3-geo';
 import {
   Fragment,
   useCallback,
@@ -256,6 +264,10 @@ export type Projection = 'globe' | 'mercator';
 /** The three projections `fit` keeps up to date, shared by the canvas and the SVG. */
 type Places = { globe: GeoProjection; glass: GeoProjection; mercator: GeoProjection };
 
+function mercatorBaseScale(width: number, height: number): number {
+  return Math.min(width / (2 * Math.PI), Math.min(width, height) * 0.42 * 0.6);
+}
+
 /**
  * The three projections a frame is drawn through, made fresh per map.
  *
@@ -345,9 +357,26 @@ export function RouteMap({
    * only writes a number and the frame loop picks it up — the same path a drag
    * takes, and the reason the two now feel alike.
    */
-  const zoom = useRef(1);
+  const globeZoom = useRef(1);
+  const mercatorZoom = useRef(1);
+  const zoom = projection === 'globe' ? globeZoom : mercatorZoom;
   /** Where a gesture has asked the scale to go; `zoom` eases towards it. */
-  const zoomTarget = useRef(1);
+  const globeZoomTarget = useRef(1);
+  const mercatorZoomTarget = useRef(1);
+  const zoomTarget = projection === 'globe' ? globeZoomTarget : mercatorZoomTarget;
+  const manuallyMoved = useRef({ globe: false, mercator: false });
+  const previousView = useRef<{
+    projection: Projection;
+    selection: string;
+    width: number;
+    height: number;
+  } | null>(null);
+  const camera = useRef<{
+    move: (progress: number, zoom: number) => void;
+    startZoom: number;
+    elapsed: number;
+  } | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   /**
    * The screen point a zoom is pinned to, and the place that must stay under
    * it.
@@ -645,7 +674,7 @@ export function RouteMap({
     }
 
     const fitted = Math.min(rect.width, rect.height) * 0.42;
-    const radius = fitted * zoom.current;
+    const radius = fitted * globeZoom.current;
 
     // The globe is turned, not dragged, so panning never applies to it.
     const middle: [number, number] = [rect.width / 2, rect.height / 2];
@@ -661,7 +690,7 @@ export function RouteMap({
     const mercator = places.mercator;
     mercator
       .translate([middle[0] + pan.current.x, middle[1] + pan.current.y])
-      .scale(Math.min(rect.width / (2 * Math.PI), fitted * 0.6) * zoom.current);
+      .scale(mercatorBaseScale(rect.width, rect.height) * mercatorZoom.current);
     // Clamped after the fact rather than predicted: `geoMercator` runs to
     // infinity at the poles and d3 cuts it off at a latitude of its own
     // choosing, so the only honest source for how big the map is right now is
@@ -723,7 +752,7 @@ export function RouteMap({
       places,
       fades: new Map(drawn.current.map((country) => [country, arrivalFade(country, at)])),
     });
-  }, [places, arrivalFade]);
+  }, [places, arrivalFade, zoom, zoomTarget]);
 
   /*
    * What a gesture is doing, and how long its aftermath lasts.
@@ -1338,7 +1367,7 @@ export function RouteMap({
       context.fillStyle = readToken(stage, '--map-night');
       context.fill(shadow);
     }
-  }, [fit, places, projection, subdivisions, coarse, boundaries, arrivalFade]);
+  }, [fit, places, projection, subdivisions, coarse, boundaries, arrivalFade, zoom, zoomTarget]);
 
   // A phone may finish settling after another country's geometry arrives.
   // The final paint must use those current borders, not the gesture's snapshot.
@@ -1444,7 +1473,7 @@ export function RouteMap({
     indexed.current = catalogue !== undefined;
     const handle = setTimeout(apply, first ? 0 : SETTLE_MS);
     return () => clearTimeout(handle);
-  }, [moving, painted, places, projection, catalogue]);
+  }, [moving, painted, places, projection, catalogue, zoom]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -1562,7 +1591,7 @@ export function RouteMap({
    * Called from `endGesture` for a rotate or pan drag and from `stepZoom`/`endGlide`
    * for a zoom glide — the two places that ever notice one just ended.
    */
-  function scheduleSettle() {
+  const scheduleSettle = useCallback(() => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
     coarseUntil.current = performance.now() + SETTLE_MS;
     settleTimer.current = setTimeout(() => {
@@ -1577,7 +1606,7 @@ export function RouteMap({
       }
       commit();
     }, SETTLE_MS);
-  }
+  }, [commit, draw, narrow]);
 
   useEffect(() => {
     return () => {
@@ -1652,6 +1681,7 @@ export function RouteMap({
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    cancelCamera();
     const { offsetX, offsetY } = event.nativeEvent;
     touches.current.set(event.pointerId, { x: offsetX, y: offsetY });
     // A new drag starting inside a previous gesture's settle window replaces
@@ -1676,7 +1706,10 @@ export function RouteMap({
 
     const target = event.target as Element | null;
     pressed.current = {
-      route: target?.getAttribute?.('data-route') ?? null,
+      route:
+        target?.closest('[data-airport-route]')?.getAttribute('data-airport-route') ??
+        target?.getAttribute?.('data-route') ??
+        null,
       x: offsetX,
       y: offsetY,
     };
@@ -1692,6 +1725,9 @@ export function RouteMap({
 
     const finger = touches.current.get(event.pointerId);
     if (finger) {
+      if (held.kind !== 'pinch' && (finger.x !== offsetX || finger.y !== offsetY)) {
+        manuallyMoved.current[projection] = true;
+      }
       finger.x = offsetX;
       finger.y = offsetY;
     }
@@ -1745,7 +1781,10 @@ export function RouteMap({
     pressed.current = null;
     if (press && event.type === 'pointerup') {
       const { offsetX, offsetY } = event.nativeEvent;
-      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) onSelect(press.route);
+      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) {
+        onSelect(press.route);
+        if (press.route && press.route === selectedId) setFocusRequest((count) => count + 1);
+      }
     }
     const held = gesture.current;
     if (!held) return;
@@ -1846,6 +1885,22 @@ export function RouteMap({
    * gesture started.
    */
   function stepZoom(elapsed: number) {
+    const focus = camera.current;
+    if (focus) {
+      focus.elapsed += elapsed;
+      const t = Math.min(1, focus.elapsed / 550);
+      const progress = t * t * (3 - 2 * t);
+      zoom.current = focus.startZoom * (zoomTarget.current / focus.startZoom) ** progress;
+      focus.move(progress, zoom.current);
+      if (t === 1) {
+        zoom.current = zoomTarget.current;
+        manuallyMoved.current[projection] = false;
+        camera.current = null;
+        scheduleSettle();
+        setMoving(false);
+      }
+      return true;
+    }
     if (zoom.current === zoomTarget.current) return false;
     applyZoom(approach(zoom.current, zoomTarget.current, elapsed));
     if (zoom.current === zoomTarget.current) {
@@ -1901,8 +1956,10 @@ export function RouteMap({
 
   /** Ask for a new scale, pinned to a point, and let the easing take it there. */
   function aimZoom(factor: number, at: [number, number]) {
+    cancelCamera();
     const next = Math.min(ZOOM.max, Math.max(ZOOM.min, zoomTarget.current * factor));
     if (next === zoomTarget.current) return false;
+    manuallyMoved.current[projection] = true;
 
     const shown = projection === 'globe' ? places.globe : places.mercator;
     const geo = shown.invert?.(at);
@@ -1922,6 +1979,133 @@ export function RouteMap({
    * one synchronous commit per frame — instead of one render per event.
    */
   const wheelStop = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useLayoutEffect(() => {
+    const pointers = touches.current;
+    return () => {
+      if (wheelStop.current) clearTimeout(wheelStop.current);
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      pointers.clear();
+      pressed.current = null;
+      gesture.current = null;
+      anchor.current = null;
+      zoomTarget.current = zoom.current;
+      setMoving(false);
+    };
+  }, [zoom, zoomTarget]);
+
+  const cancelCamera = useCallback(() => {
+    if (!camera.current) return;
+    camera.current = null;
+    zoomTarget.current = zoom.current;
+    setMoving(false);
+  }, [zoom, zoomTarget]);
+
+  const route = selectedArcs[0]?.route;
+  const [fromLon, fromLat] = route?.from ?? [];
+  const [toLon, toLat] = route?.to ?? [];
+  const flatWidth = projection === 'mercator' ? painted.size.width : 0;
+  const flatHeight = projection === 'mercator' ? painted.size.height : 0;
+  useLayoutEffect(() => {
+    const selection = JSON.stringify([selectedId, fromLon, fromLat, toLon, toLat, focusRequest]);
+    const previous = previousView.current;
+    const view = { projection, selection, width: flatWidth, height: flatHeight };
+    if (previous?.selection !== selection) manuallyMoved.current[projection] = false;
+    const switching = previous?.projection !== projection && previous?.selection === selection;
+    const resizing =
+      previous?.projection === projection &&
+      previous.selection === selection &&
+      (previous.width !== flatWidth || previous.height !== flatHeight);
+    if (fromLon == null || fromLat == null || toLon == null || toLat == null) {
+      previousView.current = view;
+      return;
+    }
+    if (resizing && manuallyMoved.current[projection]) {
+      previousView.current = view;
+      return;
+    }
+    const from: LngLat = [fromLon, fromLat];
+    const to: LngLat = [toLon, toLat];
+    const [lon, lat] = geoInterpolate(from, to)(0.5);
+    let move: (progress: number, zoom: number) => void;
+    let scale: number;
+    if (projection === 'globe') {
+      // In an orthographic view, each endpoint is sin(half the arc) radii from the centre.
+      scale = Math.min(
+        16,
+        Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(geoDistance(from, to) / 2))),
+      );
+      const rotate = versor.interpolate(rotation.current, [-lon, -lat, 0]);
+      move = (progress) => {
+        rotation.current = rotate(progress);
+      };
+    } else {
+      if (!flatWidth || !flatHeight) return;
+      // Put the map seam opposite the route before measuring its projected arc.
+      const target = geoMercator().rotate([-lon, 0]).scale(1).translate([0, 0]);
+      const [[left, top], [right, bottom]] = geoPath(target).bounds(greatCircle(from, to));
+      const base = mercatorBaseScale(flatWidth, flatHeight);
+      const fitScale = Math.min(flatWidth / (right - left), flatHeight / (bottom - top));
+      scale = Math.max(ZOOM.min, Math.min(ZOOM.max, (0.8 * fitScale) / base));
+      const targetX = -(left + right) / 2;
+      const targetY = -(top + bottom) / 2;
+      const startYaw = places.mercator.rotate()[0];
+      const yawDelta = ((-lon - startYaw + 540) % 360) - 180;
+      const startX = pan.current.x / (base * zoom.current);
+      const startY = pan.current.y / (base * zoom.current);
+      move = (progress, zoom) => {
+        places.mercator.rotate([startYaw + yawDelta * progress, 0]);
+        pan.current = {
+          x: (startX + (targetX - startX) * progress) * base * zoom,
+          y: (startY + (targetY - startY) * progress) * base * zoom,
+        };
+      };
+    }
+    previousView.current = view;
+    if (wheelStop.current) clearTimeout(wheelStop.current);
+    anchor.current = null;
+    zoomTarget.current = scale;
+    // An untouched projection is already framed on its first visible paint.
+    if (resizing || (switching && !manuallyMoved.current[projection])) {
+      zoom.current = scale;
+      move(1, scale);
+      latestDraw.current();
+      commit();
+      return;
+    }
+    if (switching) {
+      // Paint the saved manual view before starting its return on the next frame.
+      latestDraw.current();
+      commit();
+    }
+    camera.current = {
+      move,
+      startZoom: zoom.current,
+      elapsed: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 550 : 0,
+    };
+    const frame = requestAnimationFrame(() => {
+      if (camera.current) setMoving(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelCamera();
+    };
+  }, [
+    selectedId,
+    projection,
+    fromLon,
+    fromLat,
+    toLon,
+    toLat,
+    focusRequest,
+    flatWidth,
+    flatHeight,
+    places,
+    zoom,
+    zoomTarget,
+    commit,
+    cancelCamera,
+  ]);
 
   /*
    * The handler goes through a ref so the listener itself can be attached
@@ -2546,7 +2730,22 @@ export function RouteMap({
                */
               const departure = isOrigin || route.bothWays;
               return (
-                <g key={`${route.id}-${code}`} style={{ opacity: surfaceOpacity(point) }}>
+                <g
+                  key={`${route.id}-${code}`}
+                  style={{ opacity: surfaceOpacity(point) }}
+                  data-airport-route={
+                    !isGlobe || geoDistance(point, [-centre[0], -centre[1]]) < Math.PI / 2
+                      ? nextWatch(route, selectedId)
+                      : undefined
+                  }
+                >
+                  <rect
+                    className={styles.airportTarget}
+                    x={xy[0] - 8}
+                    y={xy[1] - 9}
+                    width={20 + code.length * 7}
+                    height={18}
+                  />
                   <circle
                     cx={xy[0]}
                     cy={xy[1]}

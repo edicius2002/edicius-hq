@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 
-import { useIsNarrow } from '@/app/layout/useIsNarrow';
 import {
   formatFlightMonth,
   routeId,
@@ -33,6 +32,7 @@ import type { CalendarCurve, FarePricePoint, FareSnapshot } from '@/shared/api/f
 import { Skeleton } from '@/shared/ui/Skeleton';
 
 import styles from './AnalysisPanel.module.css';
+import { EmptyPlot } from './EmptyPlot';
 import { FareHistoryStatus } from './FareHistoryStatus';
 
 /**
@@ -53,9 +53,6 @@ import { FareHistoryStatus } from './FareHistoryStatus';
  * outside it the booking horizon does, one price a date. A period straddling
  * the boundary is answered by both in one frame.
  *
- * The two charts answer different questions on different units. A wide panel
- * puts their separately labelled axes beside each other; a phone keeps the
- * switch so each plot has the width it needs to be read and touched.
  */
 type ChartView = 'moves' | 'days';
 
@@ -79,11 +76,7 @@ function PendingFrameControls() {
 /** The plot slot keeps its footprint while either archive is in flight. */
 function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
   return (
-    <div
-      className={`${styles.plotSkeleton} ${kind === 'moves' ? styles.skeletonMoves : ''}`}
-      role="status"
-      data-testid="analysis-plot-skeleton"
-    >
+    <div className={styles.plotSkeleton} role="status" data-testid="analysis-plot-skeleton">
       <span className={styles.srOnly}>Loading {label}</span>
       <div className={styles.skeletonPriceAxis}>
         {[0, 1, 2, 3].map((tick) => (
@@ -114,28 +107,6 @@ function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
         ))}
       </div>
     </div>
-  );
-}
-
-/** Chart axes stay visible before a route is chosen, without suggesting fare data. */
-function EmptyPlot({ label }: { label: string }) {
-  return (
-    <svg
-      className={styles.emptyPlot}
-      viewBox="0 0 760 308"
-      role="img"
-      aria-label={`${label}: no route selected`}
-      data-testid="analysis-empty-plot"
-    >
-      {[48, 106, 164, 222].map((y) => (
-        <line key={y} x1="66" x2="742" y1={y} y2={y} className={styles.emptyGrid} />
-      ))}
-      <line x1="66" x2="742" y1="260" y2="260" className={styles.emptyAxis} />
-      <line x1="66" x2="66" y1="20" y2="260" className={styles.emptyAxis} />
-      {[66, 201, 336, 471, 606, 742].map((x) => (
-        <line key={x} x1={x} x2={x} y1="260" y2="266" className={styles.emptyAxis} />
-      ))}
-    </svg>
   );
 }
 
@@ -196,8 +167,7 @@ type AnalysisPanelProps = {
   fetchedMonths: readonly string[];
   onMonthChange: (month: string) => void;
   /**
-   * The archive for the reading month — chart A's, the flight table's and the
-   * detail strip's.
+   * The price history for the selected reading month.
    *
    * Named for its scope rather than left as `snapshots`, because the pair below
    * it differs by one word and confusing them is a silent wrong-scope bug: the
@@ -303,21 +273,7 @@ export function AnalysisPanel({
   leg = null,
   reference = null,
 }: AnalysisPanelProps) {
-  /*
-   * The phone switch opens on chart B — `the-panel-opens-on-flights-seen`.
-   *
-   * It used to open on chart A because chart A was the older reading and the
-   * one that needed no choosing. What changed is what a reader arrives to
-   * answer: chart B draws the flights themselves against the departure dates
-   * of the month they are watching, which is the question the watchlist row
-   * beside it was pressed to ask. Chart A answers what the route has cost over
-   * time, which is a second question and is one press away.
-   *
-   * On desktop both charts are visible and the switch state is only held for a
-   * later phone layout, so resizing does not reset a choice made there.
-   */
-  const [view, setView] = useState<ChartView>('days');
-  const narrow = useIsNarrow();
+  const [view, setView] = useState<ChartView>('moves');
   /*
    * Where the departure chart draws its own head — the frame arrows and pin.
    *
@@ -443,9 +399,7 @@ export function AnalysisPanel({
   const currency = route?.currency ?? 'USD';
   const departureTitleMonth =
     route === null ? null : departurePending ? month : (frameMonth ?? month);
-  // A wide heading names the selected reading; chart B has its own title and
-  // frame controls. On a phone the heading still follows the visible chart.
-  const titleMonth = narrow && view === 'days' ? departureTitleMonth : month;
+  const titleMonth = view === 'days' ? departureTitleMonth : month;
   const priceMonths = watchedMonths.filter((watchedMonth) => fetchedMonths.includes(watchedMonth));
   const previousPriceMonth = month ? [...priceMonths].reverse().find((item) => item < month) : null;
   const nextPriceMonth = month ? priceMonths.find((item) => item > month) : null;
@@ -475,11 +429,12 @@ export function AnalysisPanel({
 
   const priceChart =
     route === null ? (
-      <EmptyPlot label={MOVES_NAME} />
+      <EmptyPlot label={`${MOVES_NAME}: no route selected`} />
     ) : archivePending ? (
       <PlotSkeleton label="saved fare history" kind="moves" />
     ) : historyError && !historyAvailable ? null : (
       <PriceBandChart
+        key={`${routeKey}:${month}`}
         ours={ours}
         baseline={theirs}
         unsold={oursUnsold}
@@ -490,10 +445,12 @@ export function AnalysisPanel({
     );
   const departureChart =
     route === null ? (
-      <EmptyPlot label={FLIGHTS_NAME} />
+      <EmptyPlot label={`${FLIGHTS_NAME}: no route selected`} />
     ) : departurePending ? (
       <PlotSkeleton label="departure prices" kind="days" />
-    ) : historyError && !historyAvailable && curve === null ? null : (
+    ) : historyError && !historyAvailable && curve === null ? (
+      <EmptyPlot label={`${FLIGHTS_NAME}: departure data unavailable`} />
+    ) : (
       <DepartureChart
         unavailableMonths={unavailableMonths}
         key={routeKey ?? 'none'}
@@ -542,79 +499,38 @@ export function AnalysisPanel({
           ? `${routeLabel(route)} · ${formatFlightMonth(titleMonth)}`
           : 'Price analysis'}
       </h2>
-      {narrow ? (
-        <>
-          <div className={styles.head}>
-            <div className={styles.switch} role="group" aria-label="Chart">
-              <button
-                type="button"
-                aria-pressed={view === 'moves'}
-                onClick={() => setView('moves')}
-              >
-                {MOVES_NAME}
-              </button>
-              <button
-                type="button"
-                aria-pressed={view === 'days'}
-                aria-expanded={view === 'days'}
-                onClick={() => setView('days')}
-                data-testid="days-chart-button"
-              >
-                {FLIGHTS_NAME}
-              </button>
+      <div className={styles.head}>
+        <h3 className={styles.chartTitle}>
+          <button
+            type="button"
+            className={styles.chartToggle}
+            aria-controls="airfare-chart-plot"
+            aria-description={`Switch to ${view === 'moves' ? FLIGHTS_NAME : MOVES_NAME}`}
+            onClick={() => setView(view === 'moves' ? 'days' : 'moves')}
+          >
+            {view === 'moves' ? MOVES_NAME : FLIGHTS_NAME}
+          </button>
+        </h3>
+        {view === 'days' ? (
+          <>
+            <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
+            <div ref={setChartMeta} className={styles.chartReading}>
+              {departurePending ? <PendingFrameControls /> : null}
             </div>
-            {view === 'days' && (
-              <div className={`${styles.chartMeta} ${styles.chartMetaEnter}`}>
-                <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-                <div ref={setChartMeta} className={styles.chartReading}>
-                  {departurePending ? <PendingFrameControls /> : null}
-                </div>
-              </div>
-            )}
-            {view === 'moves' && priceMonthSteps && (
-              <div className={styles.movesNavigation}>{priceMonthSteps}</div>
-            )}
-          </div>
-          <div className={`${styles.body} ${view === 'moves' ? styles.movesBody : ''}`}>
-            {view === 'moves' ? priceChart : departureChart}
-            {view === 'days' ? expiredNotice : null}
-            {historyNotice}
-          </div>
-        </>
-      ) : (
-        <div className={styles.columns}>
-          <section className={styles.column} aria-labelledby="price-chart-title">
-            <div className={styles.columnHead}>
-              <h3 id="price-chart-title" className={styles.chartTitle}>
-                {MOVES_NAME}
-              </h3>
-              {priceMonthSteps}
-            </div>
-            <div className={`${styles.body} ${styles.movesBody}`}>
-              {priceChart}
-              {historyNotice}
-            </div>
-          </section>
-          <section className={styles.column} aria-labelledby="departure-chart-title">
-            <div className={styles.departureHead}>
-              <h3 id="departure-chart-title" className={styles.chartTitle}>
-                {FLIGHTS_NAME}
-              </h3>
-              {departureTitleMonth && (
-                <time dateTime={departureTitleMonth}>{formatFlightMonth(departureTitleMonth)}</time>
-              )}
-              <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-              <div ref={setChartMeta} className={styles.chartReading}>
-                {departurePending ? <PendingFrameControls /> : null}
-              </div>
-            </div>
-            <div className={styles.body}>
-              {departureChart}
-              {expiredNotice}
-            </div>
-          </section>
-        </div>
-      )}
+          </>
+        ) : (
+          priceMonthSteps
+        )}
+      </div>
+      <div
+        id="airfare-chart-plot"
+        className={styles.body}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {view === 'moves' ? priceChart : departureChart}
+        {view === 'days' ? expiredNotice : null}
+        {historyNotice}
+      </div>
     </>
   );
 }

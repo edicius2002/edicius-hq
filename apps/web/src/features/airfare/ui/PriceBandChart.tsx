@@ -1,5 +1,7 @@
-import { useId, useMemo, useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useId, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
+import { useChartWheelZoom } from '../hooks/useChartWheelZoom';
+import { clampViewport, fullViewport, zoomAt, type Viewport } from '../lib/viewport';
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
 import type { Bucket, BucketAxis, UnsoldPeriod } from '@/features/airfare/lib/buckets';
 import { contiguousRuns, spanOf } from '@/features/airfare/lib/buckets';
@@ -17,6 +19,7 @@ import {
   readingAt,
   readingSentence,
   timeAxisTag,
+  viewUnitsPerPixel,
 } from '@/features/airfare/lib/crosshair';
 import { formatMoney } from '@/shared/lib/money';
 import { useElementSize } from '@/shared/lib/useElementSize';
@@ -93,6 +96,12 @@ const LABEL_MIN_SPACING = 90;
 /** Keep room for the wider labels used by the compact view. */
 const COMPACT_LABEL_MIN_SPACING = 162;
 
+/** Resolve an absolute date window against the history currently available. */
+function historyViewport(window: Viewport | null, firstDay: number, frameDays: number): Viewport {
+  if (!window) return fullViewport(frameDays);
+  return clampViewport({ start: window.start - firstDay, span: window.span }, frameDays, 1);
+}
+
 type PriceBandChartProps = {
   ours: Bucket[];
   baseline: Bucket[];
@@ -111,23 +120,6 @@ type PriceBandChartProps = {
   axis: BucketAxis;
   label: string;
 };
-
-/**
- * Where the crosshair is: which period, and nothing else — 12.245.
- *
- * **The pointer's height used to be part of this and is not any more.** The
- * price plate followed the hand up and down the plot, so it printed, in the
- * app's money format, on the one visual element on this chart that looks like a
- * quoted fare, a number nobody was ever quoted — an audit flagged it and it was
- * the reading a mouse gave by default. The plate is a readout of the series
- * now: it snaps to what the route actually cost on the date under the vertical
- * hairline, so walking across the chart reads out each day's own price.
- *
- * An index and not a key, because the geometry is rebuilt whenever the data
- * changes and an index that no longer points at a period resolves to nothing —
- * which is the honest outcome, the period it was on is gone.
- */
-type Cursor = number;
 
 /** A shared empty list, so a chart handed no unsold periods does not rebuild its geometry every render. */
 const EMPTY_UNSOLD: UnsoldPeriod[] = [];
@@ -172,7 +164,7 @@ export function PriceBandChart({
   label,
 }: PriceBandChartProps) {
   const span = useMemo(() => spanOf(ours, baseline), [ours, baseline]);
-  const [cursor, setCursor] = useState<Cursor | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
   const help = useId();
   const status = useId();
 
@@ -206,6 +198,33 @@ export function PriceBandChart({
   const timeTop = axisBaseline - (fontSize + 1);
   const labelMinSpacing = compact ? COMPACT_LABEL_MIN_SPACING : LABEL_MIN_SPACING;
 
+  const keys = useMemo(
+    () =>
+      [...new Set([...baseline, ...ours, ...unsold].map((entry) => entry.key))].sort(axis.order),
+    [ours, baseline, unsold, axis],
+  );
+  const firstDay = keys.length ? axis.position(keys[0]) : 0;
+  const frameDays = keys.length ? axis.position(keys[keys.length - 1]) - firstDay : 0;
+  // Store the absolute start day so a background backfill cannot shift a zoomed reading.
+  const [windowDays, setWindowDays] = useState<Viewport | null>(null);
+  const drag = useRef<{ pointer: number; x: number; start: number; span: number } | null>(null);
+  const visible = historyViewport(windowDays, firstDay, frameDays);
+  const from = firstDay + visible.start;
+  const to = from + visible.span;
+  const clipId = useId();
+  const svg = useChartWheelZoom(
+    span !== null && frameDays > 1,
+    { width: viewWidth, height: viewHeight, pad: VIEW.pad },
+    (factor, anchor) => {
+      drag.current = null;
+      setWindowDays((previous) => {
+        const held = historyViewport(previous, firstDay, frameDays);
+        const next = zoomAt(held, frameDays, factor, anchor, 1);
+        return next.span === frameDays ? null : { start: firstDay + next.start, span: next.span };
+      });
+    },
+  );
+
   const geometry = useMemo(() => {
     if (!span || ours.length + baseline.length === 0) return null;
     // Never anchored at zero: a fare that moved from 620 to 640 is a real
@@ -214,15 +233,6 @@ export function PriceBandChart({
     const low = Math.max(0, span.low - padding);
     const high = span.high + padding;
 
-    /*
-     * Every period either series reached, and every one we reached and found
-     * empty — 12.232. The last of those three is why an unsold period is on the
-     * axis at all: it is a period we have a reading for, and the reading is
-     * "there was nothing to sell".
-     */
-    const keys = [...new Set([...baseline, ...ours, ...unsold].map((entry) => entry.key))].sort(
-      axis.order,
-    );
     const inner = {
       width: viewWidth - VIEW.pad.left - VIEW.pad.right,
       height: plotBottom - VIEW.pad.top,
@@ -244,9 +254,10 @@ export function PriceBandChart({
      * period on the axis has no figure in that series, and a stretch with no
      * period on the axis at all is now plainly as wide as it was long.
      */
-    const positions = keys.map(axis.position);
-    const from = Math.min(...positions);
-    const to = Math.max(...positions);
+    const visibleKeys = keys.filter((key) => {
+      const day = axis.position(key);
+      return day >= from && day <= to;
+    });
     const x = (key: string) =>
       VIEW.pad.left +
       (to === from ? inner.width / 2 : ((axis.position(key) - from) / (to - from)) * inner.width);
@@ -309,9 +320,16 @@ export function PriceBandChart({
      * is where the reader sees that a stretch is a fortnight rather than a day,
      * and two end labels are not enough to read a distance from.
      */
+    // A zoom into a gap still has calendar bounds, even when it has no selectable readings.
+    const tickKeys =
+      visibleKeys.length === 0 && axis.unit.one === 'day'
+        ? [...new Set([Math.ceil(from), Math.floor(to)])].map((day) =>
+            new Date(Date.UTC(1970, 0, day + 1)).toISOString().slice(0, 10),
+          )
+        : visibleKeys;
     const labelled: string[] = [];
     let lastLabelX = Number.NEGATIVE_INFINITY;
-    for (const key of keys) {
+    for (const key of tickKeys) {
       if (x(key) - lastLabelX < labelMinSpacing) continue;
       labelled.push(key);
       lastLabelX = x(key);
@@ -319,25 +337,29 @@ export function PriceBandChart({
     // The last period is the one a reader looks for first — it is where the
     // series ends — so it is labelled even if that means dropping the label
     // before it.
-    const last = keys.at(-1);
+    const last = tickKeys.at(-1);
     if (last !== undefined && labelled.at(-1) !== last) {
       if (labelled.length > 0 && x(last) - x(labelled.at(-1)!) < labelMinSpacing) labelled.pop();
       labelled.push(last);
     }
 
+    const visibleKeySet = new Set(visibleKeys);
     return {
+      points: ours.filter((bucket) => visibleKeySet.has(bucket.key)),
+      holes: unsold.filter((period) => visibleKeySet.has(period.key)),
       x,
       y,
       low,
       high,
-      keys,
-      positions: keys.map((key) => x(key)),
+      keys: visibleKeys,
+      positions: visibleKeys.map((key) => x(key)),
       band,
       ours: line(ours, (b) => b.middle),
       baseline: line(baseline, (b) => b.middle),
       dateTicks: labelled.map((key) => {
         const label =
-          [...ours, ...baseline, ...unsold].find((entry) => entry.key === key)?.label ?? key;
+          [...ours, ...baseline, ...unsold].find((entry) => entry.key === key)?.label ??
+          axis.compact(key);
         const bounds = timeAxisTag(
           x(key),
           label,
@@ -351,19 +373,24 @@ export function PriceBandChart({
       /** What was actually observed, as opposed to the frame it is drawn in. */
       observed: span,
     };
-  }, [span, ours, baseline, unsold, axis, viewWidth, plotBottom, labelMinSpacing, fontScale]);
+  }, [
+    span,
+    ours,
+    baseline,
+    unsold,
+    axis,
+    keys,
+    from,
+    to,
+    viewWidth,
+    plotBottom,
+    labelMinSpacing,
+    fontScale,
+  ]);
 
-  /*
-   * The crosshair, resolved against the geometry that exists right now.
-   *
-   * Held as a derived value rather than as more state because the data under
-   * it changes: flipping the switch from week to month rebuilds the keys, and
-   * an index kept from before would point past the end of the new array. A
-   * stale index resolves to nothing here and the crosshair simply goes away,
-   * which is the honest outcome — the period it was on no longer exists.
-   */
-  const active =
-    geometry && cursor !== null && cursor >= 0 && cursor < geometry.keys.length ? cursor : null;
+  // A zoom or refresh can remove the selected date or change its index.
+  const cursorIndex = cursor === null ? -1 : (geometry?.keys.indexOf(cursor) ?? -1);
+  const active = cursorIndex >= 0 ? cursorIndex : null;
   const reading =
     geometry && active !== null
       ? readingAt(geometry.keys[active], ours, baseline, axis, unsold)
@@ -477,8 +504,7 @@ export function PriceBandChart({
     // that margin before picking the nearest bucket, including on phones where
     // the view uses its compact dimensions.
     const index = nearestBucket(geometry.positions, at.x);
-    if (index === null) return;
-    setCursor(index);
+    setCursor(index === null ? null : geometry.keys[index]);
   };
 
   const step = (event: KeyboardEvent<SVGSVGElement>) => {
@@ -490,23 +516,60 @@ export function PriceBandChart({
     // Arriving from nothing, the first press lands on the end the reader is
     // moving away from: right starts at the oldest period, left at the newest.
     const from = active ?? (forward ? -1 : geometry.keys.length);
-    setCursor(Math.min(Math.max(from + (forward ? 1 : -1), 0), geometry.keys.length - 1));
+    const next = Math.min(Math.max(from + (forward ? 1 : -1), 0), geometry.keys.length - 1);
+    setCursor(geometry.keys[next] ?? null);
   };
 
   return (
     <figure className={styles.figure} ref={frame}>
       <div className={styles.plotArea}>
         <svg
+          ref={svg}
           className={styles.chart}
+          data-zoomed={visible.span < frameDays || undefined}
           style={{ fontSize }}
           viewBox={`0 0 ${viewWidth} ${viewHeight}`}
           role="img"
           tabIndex={0}
           aria-label={accessibleName}
           aria-describedby={`${help} ${status}`}
-          onPointerMove={trackPointer}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || event.pointerType === 'touch' || visible.span >= frameDays)
+              return;
+            drag.current = {
+              pointer: event.pointerId,
+              x: event.clientX,
+              start: from,
+              span: visible.span,
+            };
+            event.currentTarget.setPointerCapture(event.pointerId);
+            setCursor(null);
+          }}
+          onPointerMove={(event) => {
+            const held = drag.current;
+            if (!held || held.pointer !== event.pointerId) return trackPointer(event);
+            const box = event.currentTarget.getBoundingClientRect();
+            if (!box.width || !box.height) return;
+            const dx =
+              (event.clientX - held.x) *
+              viewUnitsPerPixel(box, { width: viewWidth, height: viewHeight });
+            const days = (dx * held.span) / (viewWidth - VIEW.pad.left - VIEW.pad.right);
+            const next = historyViewport(
+              { start: held.start - days, span: held.span },
+              firstDay,
+              frameDays,
+            );
+            setWindowDays({ start: firstDay + next.start, span: next.span });
+          }}
           onPointerUp={(event) => {
+            if (drag.current?.pointer === event.pointerId) drag.current = null;
             if (narrow && event.pointerType === 'touch') trackPointer(event);
+          }}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+          onPointerCancel={() => {
+            drag.current = null;
           }}
           onPointerLeave={(event) => {
             if (!narrow || event.pointerType !== 'touch') setCursor(null);
@@ -545,27 +608,39 @@ export function PriceBandChart({
             className={styles.floor}
           />
 
-          {geometry.baseline ? (
-            <path d={geometry.baseline} className={styles.baseline} aria-hidden="true" />
-          ) : null}
-          {geometry.band ? (
-            <path
-              d={geometry.band}
-              className={styles.band}
-              aria-hidden="true"
-              data-testid="ours-band"
-            />
-          ) : null}
-          {geometry.ours ? (
-            <path
-              d={geometry.ours}
-              className={styles.middle}
-              aria-hidden="true"
-              data-testid="ours-line"
-            />
-          ) : null}
+          <defs>
+            <clipPath id={clipId}>
+              <rect
+                x={VIEW.pad.left}
+                y={0}
+                width={viewWidth - VIEW.pad.left - VIEW.pad.right}
+                height={viewHeight}
+              />
+            </clipPath>
+          </defs>
+          <g clipPath={`url(#${clipId})`}>
+            {geometry.baseline ? (
+              <path d={geometry.baseline} className={styles.baseline} aria-hidden="true" />
+            ) : null}
+            {geometry.band ? (
+              <path
+                d={geometry.band}
+                className={styles.band}
+                aria-hidden="true"
+                data-testid="ours-band"
+              />
+            ) : null}
+            {geometry.ours ? (
+              <path
+                d={geometry.ours}
+                className={styles.middle}
+                aria-hidden="true"
+                data-testid="ours-line"
+              />
+            ) : null}
+          </g>
 
-          {ours.map((bucket) => (
+          {geometry.points.map((bucket) => (
             <g key={bucket.key} className={styles.point}>
               <desc>
                 {bucket.label}: {formatMoney(bucket.low, currency)}–
@@ -585,23 +660,21 @@ export function PriceBandChart({
           something different and now says so by being as wide as it is long:
           nobody looked.
         */}
-          {unsold.map((period) =>
-            geometry.keys.includes(period.key) ? (
-              <g key={period.key} className={styles.hole} data-testid="unsold-mark">
-                <desc>
-                  {period.label}: nothing on sale — {period.count} board
-                  {period.count === 1 ? '' : 's'} came back empty
-                </desc>
-                <rect
-                  x={geometry.x(period.key) - 1.6}
-                  y={railY - 1.6}
-                  width={3.2}
-                  height={3.2}
-                  className={styles.unsold}
-                />
-              </g>
-            ) : null,
-          )}
+          {geometry.holes.map((period) => (
+            <g key={period.key} className={styles.hole} data-testid="unsold-mark">
+              <desc>
+                {period.label}: nothing on sale — {period.count} board
+                {period.count === 1 ? '' : 's'} came back empty
+              </desc>
+              <rect
+                x={geometry.x(period.key) - 1.6}
+                y={railY - 1.6}
+                width={3.2}
+                height={3.2}
+                className={styles.unsold}
+              />
+            </g>
+          ))}
 
           {geometry.dateTicks.map(({ key, label, bounds }) => {
             if (
@@ -714,7 +787,8 @@ export function PriceBandChart({
 
       <p id={help} className={styles.srOnly}>
         Left and right arrow keys move the crosshair one {unit} at a time and read out that
-        period&rsquo;s figures.
+        period&rsquo;s figures. Scroll over the plot to zoom around the pointer. When zoomed in,
+        drag left or right to move through the dates.
       </p>
       <p id={status} className={styles.srOnly} role="status">
         {reading === null

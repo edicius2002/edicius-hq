@@ -3,7 +3,6 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest';
 import { AirfarePage } from './AirfarePage';
 import type { FareMonthProjection } from './data/fareProjections';
-import { tableRows } from './lib/flightTable';
 import { AuthenticatedOwnerContext } from '@/shared/auth/AuthenticatedOwnerContext';
 
 const state = vi.hoisted(() => ({
@@ -75,7 +74,7 @@ function projection(month: string): FareMonthProjection {
 }
 afterEach(() => vi.resetAllMocks());
 
-it('prepares charts and flights before selection and renders them without another fresh read', async () => {
+it('prepares both charts before selection and renders them without another fresh read', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   let finish!: () => void;
   state.month.mockImplementation((_origin, _destination, month) =>
@@ -93,51 +92,6 @@ it('prepares charts and flights before selection and renders them without anothe
       fromDate: '2027-01-01',
       toDate: '2027-02-28',
       prices: [{ departureDate: '2027-01-01', price: 100, observedAt: '2026-11-23T12:00:00Z' }],
-    },
-  });
-  state.page.mockResolvedValue({
-    revision: 'r1',
-    latestCapture: '2026-11-23T12:00:00Z',
-    tracked: 1,
-    inPeriod: 1,
-    shown: 1,
-    page: 1,
-    pageCount: 1,
-    rows: tableRows(
-      [
-        {
-          origin: 'AQP',
-          destination: 'LIM',
-          flightDate: '2027-01-01',
-          returnDate: null,
-          capturedAt: '2026-11-23T12:00:00Z',
-          currency: 'USD',
-          source: 'google-flights',
-          insights: null,
-          offers: [
-            {
-              airline: 'LA',
-              airlineName: 'LATAM',
-              flightNumber: '2100',
-              departureAt: '2027-01-01T07:00',
-              arrivalAt: null,
-              transfers: 0,
-              durationMinutes: 80,
-              price: 100,
-              currency: 'USD',
-            },
-          ],
-        },
-      ],
-      'month',
-    ).rows,
-    facets: {
-      airlines: [],
-      price: { low: 100, high: 100 },
-      bands: [],
-      stops: [],
-      durations: [],
-      categories: [],
     },
   });
   const { unmount } = render(
@@ -162,13 +116,14 @@ it('prepares charts and flights before selection and renders them without anothe
   expect(
     screen.getByRole('img', { name: /Cheapest fare for.*1 day observed/ }),
   ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'How the price moved' }));
   expect(
     screen.getByRole('img', { name: /What each departure date costs for/ }),
   ).toBeInTheDocument();
   expect(state.month).toHaveBeenCalledTimes(2);
   expect(state.calendar).toHaveBeenCalledTimes(1);
-  expect(screen.getByText('LA 2100')).toBeInTheDocument();
-  expect(state.page).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(state.page).not.toHaveBeenCalled();
   unmount();
   client.clear();
 });

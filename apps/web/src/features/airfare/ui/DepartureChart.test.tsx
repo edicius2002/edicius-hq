@@ -250,8 +250,9 @@ describe('one dot per itinerary', () => {
     expect(frameLabel(container)).toContain('5 flights');
   });
 
-  it('says so rather than drawing an empty plane when nothing is collected', () => {
+  it('shows the empty plot and explains when nothing has been collected', () => {
     chart({ snapshots: [] });
+    expect(screen.getByRole('img', { name: /no departures collected/ })).toBeInTheDocument();
     expect(screen.getByText(/Nothing collected for this route yet/)).toBeTruthy();
   });
 
@@ -1020,8 +1021,7 @@ describe('pinning the reading', () => {
     // Every mark under it is a different mark. A pin that survived would be
     // pointing at a flight that is not on screen.
     // A day frame, because that is the granularity this archive has more than
-    // one period of — a week frame of these three departures is one week, and a
-    // chart with one period draws no arrows to step with.
+    // one period of — these three departures fit within a single week.
     const { container } = chart({ granularity: 'day' });
     pinTheDearest(container);
 
@@ -1111,9 +1111,11 @@ describe('moving between periods', () => {
     expect(screen.getByLabelText('Next week').hasAttribute('disabled')).toBe(true);
   });
 
-  it('offers no arrows on a month, where a watched route has exactly one', () => {
+  it('keeps the counter and both disabled arrows for a single month', () => {
     chart({ snapshots: TWO_WEEKS, granularity: 'month' });
-    expect(screen.queryByLabelText('Next month')).toBeNull();
+    expect(screen.getByText('1 / 1')).toBeVisible();
+    expect(screen.getByLabelText('Previous month')).toBeDisabled();
+    expect(screen.getByLabelText('Next month')).toBeDisabled();
   });
 
   it('draws each granularity over the period it names', () => {
@@ -1386,7 +1388,7 @@ describe('a route whose horizon has never been collected', () => {
     // The owner's LIM-SCL: boards for one month and no curve anywhere. A run of
     // empty frames would be worse than a shorter walk.
     chart({ granularity: 'month', curve: null });
-    expect(screen.queryByLabelText('Next month')).toBeNull();
+    expect(screen.getByLabelText('Next month')).toBeDisabled();
   });
 
   it('marks unanswered dates without a note when no horizon has been collected', () => {

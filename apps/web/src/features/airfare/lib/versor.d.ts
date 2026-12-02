@@ -15,6 +15,7 @@ declare module 'versor' {
 
   interface Versor {
     (angles: Angles | [number, number]): Quaternion;
+    interpolate(from: Angles, to: Angles): (progress: number) => Angles;
     /** A `[longitude, latitude]` point as a unit vector. */
     cartesian(point: [number, number]): Cartesian;
     /** The rotation carrying `from` onto `to`. */

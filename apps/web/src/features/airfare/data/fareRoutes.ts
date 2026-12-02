@@ -548,7 +548,7 @@ function sameMonths(left: readonly string[], right: readonly string[]): boolean 
 }
 
 /**
- * Watch a route, or add months to one already watched.
+ * Create both directions of a new watch. Each direction owns its months after creation.
  *
  * An existing pair **merges** rather than being refused. Under the old
  * identity, adding LIM→SCL for December while October was watched built a
@@ -567,7 +567,18 @@ export function addRoute(document: FareRoutes, route: FareRoute): FareRoutes {
 
   const id = routeId(normalized);
   const index = document.routes.findIndex((existing) => routeId(existing) === id);
-  if (index < 0) return { ...document, routes: [...document.routes, normalized] };
+  if (index < 0) {
+    const routes = [...document.routes, normalized];
+    const reverse = {
+      ...normalized,
+      origin: normalized.destination,
+      destination: normalized.origin,
+      months: [...normalized.months],
+    };
+    const reverseId = routeId(reverse);
+    if (!document.routes.some((existing) => routeId(existing) === reverseId)) routes.push(reverse);
+    return { ...document, routes };
+  }
 
   const held = document.routes[index];
   const months = sortedMonths([...held.months, ...normalized.months]);

@@ -1051,16 +1051,14 @@ describe('RouteMap', () => {
       ],
     };
 
-    function servingPeru() {
+    function servingPeru(arrival = Promise.resolve()) {
       vi.stubGlobal(
         'fetch',
         vi.fn((input: RequestInfo | URL) => {
           subdivisionRequests.push(String(input));
-          return Promise.resolve(
-            String(input).includes('/604')
-              ? Response.json(PERU_SUBDIVISIONS)
-              : new Response('null', { status: 404 }),
-          );
+          return String(input).includes('/604')
+            ? arrival.then(() => Response.json(PERU_SUBDIVISIONS))
+            : Promise.resolve(new Response('null', { status: 404 }));
         }),
       );
     }
@@ -1632,9 +1630,16 @@ describe('RouteMap', () => {
          * fade is a genuine cross-fade: for as long as Peru's own name is still
          * lit, its departments are dimmer than they end up.
          */
-        servingPeru();
+        let deliver!: () => void;
+        servingPeru(
+          new Promise<void>((resolve) => {
+            deliver = resolve;
+          }),
+        );
         const { container } = renderMap();
         await closeInOnPeru(container.querySelector('[class*="stage"]') as HTMLElement);
+        expect(screen.getByText('Peru')).toBeInTheDocument();
+        await act(async () => deliver());
 
         // A moment when both rungs are on the map at once, which is what a
         // cross-fade *is* and which a layer that switches on has none of.

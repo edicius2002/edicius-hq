@@ -270,6 +270,12 @@ export function subdivisionFade(zoom: number): number {
   return clamp01((zoom - 4) / 1.2);
 }
 
+/** Regional strokes have a longer transition than place names. */
+export function regionalBorderOpacity(zoom: number): number {
+  const t = clamp01((zoom - 4) / 8);
+  return t * t * (3 - 2 * t);
+}
+
 /* ------------------------------------------------------------------- zoom -- */
 
 /**

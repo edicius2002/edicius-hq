@@ -262,7 +262,7 @@ export function standInFor(hasCoarseOutline: boolean): StandIn {
 }
 
 /**
- * Whether a country's internal borders may be stroked over that stand-in.
+ * Whether a country's cached internal borders may be stroked over that stand-in.
  *
  * Never over a coarse outline. The admin borders are 1:10m lines built under
  * an older rotation and the outline beneath them has just moved, so stroking
@@ -312,8 +312,7 @@ export function anyStale(decisions: readonly ReuseDecision[]): boolean {
 }
 
 /**
- * Whether every redrawn country must fall back to its coarse stand-in —
- * internal borders hidden — because the reader is moving the map by hand
+ * Whether every redrawn country must use its coarse outline while the reader moves the map
  * (turning the globe or panning the flat map), rather than because
  * `decideReuse` ran the throttle and answered `stale`.
  *

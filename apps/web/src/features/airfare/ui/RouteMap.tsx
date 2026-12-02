@@ -22,6 +22,8 @@ import { feature, mesh } from 'topojson-client';
 import versor from 'versor';
 import worldAtlas from 'world-atlas/countries-110m.json';
 
+import { useNationalZones } from '@/features/airfare/hooks/useNationalZones';
+import { zoneWindow } from '@/features/airfare/lib/nationalZones';
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
 
 import { flowDelay, polylineLength } from '@/features/airfare/lib/arcFlow';
@@ -53,6 +55,7 @@ import {
   limbFade,
   nameBox,
   nudgeIntoFrame,
+  regionalBorderOpacity,
   roomFade,
   roomForName,
   screenArea,
@@ -64,6 +67,7 @@ import {
   IDENTITY_MATRIX,
   anyStale,
   forcesDegrade,
+  sameRotation,
   standInFor,
   strokesInnerBorders,
   decideReuse,
@@ -74,6 +78,7 @@ import {
   type ProjectionSnapshot,
   type ReuseDecision,
 } from '@/features/airfare/lib/reprojectionCache';
+import { nationalOverview, projectCountries } from '@/features/airfare/lib/nationalBorders';
 import type { Subdivisions } from '@/features/airfare/lib/subdivisions';
 import { type Cap, capped, cappedRuns, capsMeet, viewCap } from '@/features/airfare/lib/visible';
 import {
@@ -421,9 +426,15 @@ export function RouteMap({
   const [reached, setReached] = useState(false);
   /** Whether the index has ever been in hand, so its arrival is told from a redraw. */
   const indexed = useRef(false);
+  const primedGesture = useRef(false);
   const { data: catalogue } = useSubdivisionCatalogue(reached);
   const subdivisions = useSubdivisions(wanted);
   const settled = useSettledSubdivisionCountries(wanted);
+  const nationalPath = useRef<{
+    atlas: typeof nationalOverview;
+    snapshot: ProjectionSnapshot;
+    path: Path2D;
+  } | null>(null);
 
   /**
    * Which countries are actually being redrawn, which is not the same as which
@@ -437,7 +448,7 @@ export function RouteMap({
    * named nor detailed.
    */
   const fine = subdivisions.filter((each) => each.land);
-  const swapped = fine.map((each) => each.country).join(',');
+  const swapped = projection === 'globe' ? '' : fine.map((each) => each.country).join(',');
 
   /**
    * Which countries are drawn in detail right now, for the next plan to keep.
@@ -755,6 +766,20 @@ export function RouteMap({
     fades: new Map(),
   }));
 
+  const globeRadius = Math.min(painted.size.width, painted.size.height) * 0.42 * painted.zoom;
+  // A large zoom passes dozens of countries on its way to the requested view.
+  // Plan near the target; regular dragging continues to prefetch at any detail zoom.
+  const nearZoomTarget = Math.abs(Math.log(painted.zoomTarget / painted.zoom)) < 0.1;
+  const nationalWindow =
+    projection === 'globe' && nearZoomTarget && globeRadius > 0 && painted.zoom >= SUBDIVISION_REACH
+      ? zoneWindow(
+          viewCap(places.globe, painted.size, true, painted.rotation),
+          globeRadius,
+          painted.zoom,
+        )
+      : null;
+  const nationalDetail = useNationalZones(nationalWindow);
+
   /**
    * Publish what `draw` just painted. Always called with it, never instead of
    * it — the pair is one frame.
@@ -905,6 +930,59 @@ export function RouteMap({
       context.fill();
     }
     paintWater();
+    if (projection === 'globe') {
+      const atlas = zoom.current >= SUBDIVISION_REACH ? nationalDetail : nationalOverview;
+      const snapshot = {
+        rotation: shown.rotate(),
+        scale: shown.scale(),
+        translate: shown.translate(),
+      };
+      let cached = nationalPath.current;
+      if (
+        !cached ||
+        cached.atlas !== atlas ||
+        cached.snapshot.scale !== snapshot.scale ||
+        !sameRotation(cached.snapshot.rotation, snapshot.rotation) ||
+        cached.snapshot.translate[0] !== snapshot.translate[0] ||
+        cached.snapshot.translate[1] !== snapshot.translate[1]
+      ) {
+        cached = { atlas, snapshot, path: projectCountries(atlas, shown, seen) };
+        nationalPath.current = cached;
+      }
+      const countryPath = cached.path;
+      context.fillStyle = readToken(stage, '--map-land');
+      context.fill(countryPath);
+
+      const opacity = regionalBorderOpacity(zoom.current);
+      if (opacity > 0 && subdivisions.length) {
+        context.save();
+        context.clip(countryPath);
+        context.strokeStyle = readToken(stage, '--map-border-inner');
+        context.lineWidth = 1.15;
+        context.lineJoin = 'round';
+        const now = performance.now();
+        for (const each of subdivisions) {
+          context.globalAlpha = opacity * arrivalFade(each.country, now);
+          if (context.globalAlpha === 0) continue;
+          context.beginPath();
+          for (const run of each.borderRuns) if (onScreen(run.cap)) path(run.shape);
+          context.stroke();
+        }
+        context.restore();
+      }
+
+      context.strokeStyle = readToken(stage, '--map-border');
+      context.lineWidth = Math.min(1.85, 1.15 + zoom.current * 0.12);
+      context.lineJoin = 'round';
+      context.stroke(countryPath);
+      const night = geoCircle().center(antisolarPoint(new Date())).radius(90)();
+      const shadow = new Path2D();
+      const intoShadow = geoPath(shown, shadow as unknown as CanvasRenderingContext2D);
+      intoShadow(night);
+      context.fillStyle = readToken(stage, '--map-night');
+      context.fill(shadow);
+      return;
+    }
 
     /*
      * Land as one flat mass, then every boundary once on top — mapcn's own
@@ -1009,10 +1087,8 @@ export function RouteMap({
      * projected fresh, this frame, from the live rotation, so it carries none
      * of the lag the fine geometry would have. The lie is now about
      * *resolution* instead of position: coarser for as long as the throttle
-     * says, but never anywhere but where the country actually is. Its internal
-     * admin borders are skipped for the same frames, rather than stroked from
-     * a shape whose outline has just moved out from under them — see `inside`
-     * further down.
+     * says, but never anywhere but where the country actually is. On the
+     * globe its visible regional boundaries follow the live projection too.
      *
      * **Per country, not per view's worth of countries**, and that is the half
      * that makes the fade a fade. A fan-out lands one country at a time, a few
@@ -1086,8 +1162,7 @@ export function RouteMap({
      * problem: each of those rebuilds is a moment where `anyStale` reads
      * `false` again, so the fine/coarse swap this file already accepts once
      * per throttle window instead flips several times over one continuous
-     * drag, and a reader watching one gesture sees the admin borders blink
-     * rather than a border that held still. `decideReuse` is not wrong on
+     * drag, making the outline jump between resolutions. `decideReuse` is not wrong on
      * any of those frames — it is answering a question about one country's
      * own geometry, and no single country's answer was ever the thing that
      * needed to hold still. This is a coarser question, asked once for the
@@ -1102,8 +1177,6 @@ export function RouteMap({
      * somewhere to ease towards — rather than anything read off `gesture`,
      * because a zoom never captures the pointer the way a drag does.
      */
-    // Both projections: a flat-map zoom redraws every internal border per
-    // frame too, and hiding them while it glides is what keeps it smooth.
     const zoomGliding = zoom.current !== zoomTarget.current;
     const forcedCoarse = forcesDegrade(
       gesture.current?.kind,
@@ -1267,32 +1340,19 @@ export function RouteMap({
      * does — 12.27 — so the borders arrive as the countries' names leave
      * rather than switching on at a threshold.
      *
-     * A country drawn from its `degradedLand` outline this frame keeps its own
-     * name's worth of admin borders out of this stroke: they are 1:10m lines
-     * held back from an older rotation, and stroking them against an outline
-     * that just moved out from under them would show state borders crossing
-     * the coast rather than following it.
      */
     const inner = subdivisionFade(zoom.current);
-    const inside =
-      inner > 0
-        ? subdivisions.filter(
-            (each): each is Subdivisions & { borders: NonNullable<Subdivisions['borders']> } =>
-              each.borders !== null &&
-              strokesInnerBorders(standInFor(degradedLand.has(each.country))),
-          )
-        : [];
+    const inside = inner > 0 ? subdivisions.filter((each) => each.borders !== null) : [];
     if (inside.length > 0) {
       const at = now;
-      const settled = inside.filter((each) => arrivalFade(each.country, at) >= 1);
-      const landing = inside.filter((each) => arrivalFade(each.country, at) < 1);
+      const cached = inside.filter((each) =>
+        strokesInnerBorders(standInFor(degradedLand.has(each.country))),
+      );
+      const settled = cached.filter((each) => arrivalFade(each.country, at) >= 1);
+      const landing = cached.filter((each) => arrivalFade(each.country, at) < 1);
       context.save();
       context.strokeStyle = readToken(stage, '--map-border-inner');
-      // Just over half the national border's width, on top of a colour with
-      // just over half its separation from the land. A subdivision line has to
-      // read as *inside* something, and matching either one of those alone was
-      // not enough to stop the two reading as the same line.
-      context.lineWidth = Math.min(1.7, 0.85 + zoom.current * 0.18) * 0.55;
+      context.lineWidth = Math.min(1.7, 0.85 + zoom.current * 0.18) * 0.72;
       context.lineJoin = 'round';
       if (settled.length > 0) {
         context.globalAlpha = inner;
@@ -1365,27 +1425,18 @@ export function RouteMap({
     for (const run of boundaries) if (onScreen(run.cap)) into(run.shape);
     if (fineLand) ink.addPath(fineLand);
     context.stroke(ink);
-
-    /*
-     * Night, over everything the frame just painted. Only the globe has a
-     * night side to show — a flat map has no "away from the sun", it has
-     * every longitude in the same picture at once.
-     *
-     * The circle itself is cheap: `geoCircle` samples a great-circle boundary
-     * into a few dozen points, nothing next to the thousands a coastline
-     * carries, so recomputing and reprojecting it fresh every frame costs
-     * nothing worth caching — unlike the subdivisions above, there is no
-     * reprojectionCache entry for it.
-     */
-    if (projection === 'globe') {
-      const night = geoCircle().center(antisolarPoint(new Date())).radius(90)();
-      const shadow = new Path2D();
-      const intoShadow = geoPath(shown, shadow as unknown as CanvasRenderingContext2D);
-      intoShadow(night);
-      context.fillStyle = readToken(stage, '--map-night');
-      context.fill(shadow);
-    }
-  }, [fit, places, projection, subdivisions, coarse, boundaries, arrivalFade, zoom, zoomTarget]);
+  }, [
+    fit,
+    places,
+    projection,
+    subdivisions,
+    nationalDetail,
+    coarse,
+    boundaries,
+    arrivalFade,
+    zoom,
+    zoomTarget,
+  ]);
 
   // A phone may finish settling after another country's geometry arrives.
   // The final paint must use those current borders, not the gesture's snapshot.
@@ -1421,7 +1472,20 @@ export function RouteMap({
    * runs stops at the `moving` check without setting a timer.
    */
   useEffect(() => {
-    if (moving) return;
+    // Start the first regional request as the globe crosses the zoom gate.
+    // One plan per gesture keeps a continuous spin from fetching every country it crosses.
+    if (moving) {
+      if (
+        projection !== 'globe' ||
+        zoom.current < SUBDIVISION_REACH ||
+        primedGesture.current ||
+        wanted.length > 0
+      )
+        return;
+      primedGesture.current = true;
+    } else {
+      primedGesture.current = false;
+    }
     // Nothing at all until the view is close enough for the layer to be worth
     // having. This is the first and cheapest of the four: a reader who never
     // zooms in never sends a request, the catalogue included.
@@ -1471,7 +1535,7 @@ export function RouteMap({
      * as of one just fetched, and a reader panning back onto the United
      * States is not asking for the "pop" `arrivedAt`'s own comment removed.
      */
-    if (!needsSettleWait(plan.countries, resolvedEver.current)) {
+    if (moving || !needsSettleWait(plan.countries, resolvedEver.current)) {
       apply();
       return;
     }
@@ -1491,7 +1555,7 @@ export function RouteMap({
     indexed.current = catalogue !== undefined;
     const handle = setTimeout(apply, first ? 0 : SETTLE_MS);
     return () => clearTimeout(handle);
-  }, [moving, painted, places, projection, catalogue, zoom]);
+  }, [moving, painted, places, projection, catalogue, zoom, wanted.length]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -1829,8 +1893,7 @@ export function RouteMap({
     // rather than a hair short of it — the same debt `endGlide` settles for a
     // wheel gesture that has run out of notches.
     // Lifting the first finger changes a pinch into a rotate/pan. The last
-    // lift must still finish its zoom on phones, or `zoomGliding` can keep
-    // the globe's internal borders suppressed after all fingers are gone.
+    // lift must still finish its zoom on phones so the outline returns to full detail.
     if (held.kind === 'pinch' || (narrow && touches.current.size === 0)) endGlide();
     // A pinch turned the globe as well as scaling it: `applyZoom` re-anchors
     // the midpoint on every frame, and on a sphere that is a rotation. So it
@@ -2469,6 +2532,7 @@ export function RouteMap({
       <div
         ref={stageRef}
         data-airfare-map
+        data-projection={projection}
         className={`${styles.stage} ${styles.grabbable}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}

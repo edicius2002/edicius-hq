@@ -9,6 +9,10 @@
   },
   "headers": [
     {
+      "source": "/geography/national/:file([0-9a-f]{20}\\.json)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
       "source": "/precios-assets/:file(app\\.[0-9a-f]{20}\\.(?:css|js))",
       "headers": [
         { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" },

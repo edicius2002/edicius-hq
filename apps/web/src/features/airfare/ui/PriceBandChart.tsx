@@ -37,16 +37,7 @@ import styles from './PriceBandChart.module.css';
  */
 const PRICE_GAP = 8;
 
-/*
- * Twenty-four units taller in the bottom margin than this chart used to be, and
- * they are the horizon chart's twenty-four — 12.232. One is the rail the empty
- * boards are marked on, which cannot sit inside the plot because a mark at any
- * height in there reads as a fare. The other is that the two end labels keep
- * their own row below the crosshair's tag rather than being covered by it.
- * Matching that chart unit for unit is deliberate: the two draw the same kinds
- * of absence and a reader moving between them should not have to relearn where
- * a mark lives.
- */
+/** The bottom margin holds the empty-board rail and the date labels. */
 const VIEW = {
   width: 760,
   height: 284,
@@ -212,7 +203,7 @@ export function PriceBandChart({
   const fontScale = fontSize / 10;
   const tagHeight = fontSize + 5;
   const axisBaseline = viewHeight - (narrow ? 6 : 4);
-  const timeTop = Math.min(railY + 3, axisBaseline - fontSize - tagHeight - 2);
+  const timeTop = axisBaseline - (fontSize + 1);
   const labelMinSpacing = compact ? COMPACT_LABEL_MIN_SPACING : LABEL_MIN_SPACING;
 
   const geometry = useMemo(() => {
@@ -344,12 +335,23 @@ export function PriceBandChart({
       band,
       ours: line(ours, (b) => b.middle),
       baseline: line(baseline, (b) => b.middle),
-      labelled,
+      dateTicks: labelled.map((key) => {
+        const label =
+          [...ours, ...baseline, ...unsold].find((entry) => entry.key === key)?.label ?? key;
+        const bounds = timeAxisTag(
+          x(key),
+          label,
+          VIEW.pad.left,
+          viewWidth - VIEW.pad.right,
+          fontScale,
+        );
+        return { key, label, bounds };
+      }),
       ticks,
       /** What was actually observed, as opposed to the frame it is drawn in. */
       observed: span,
     };
-  }, [span, ours, baseline, unsold, axis, viewWidth, plotBottom, labelMinSpacing]);
+  }, [span, ours, baseline, unsold, axis, viewWidth, plotBottom, labelMinSpacing, fontScale]);
 
   /*
    * The crosshair, resolved against the geometry that exists right now.
@@ -601,22 +603,25 @@ export function PriceBandChart({
             ) : null,
           )}
 
-          {geometry.labelled.map((key, index) => (
-            <text
-              key={key}
-              x={geometry.x(key)}
-              y={axisBaseline}
-              className={`${styles.axis} ${
-                index === 0
-                  ? styles.tagStart
-                  : index === geometry.labelled.length - 1
-                    ? styles.tagEnd
-                    : styles.tagMiddle
-              }`}
-            >
-              {[...ours, ...baseline, ...unsold].find((entry) => entry.key === key)?.label ?? key}
-            </text>
-          ))}
+          {geometry.dateTicks.map(({ key, label, bounds }) => {
+            if (
+              reading &&
+              bounds.x < timeTag.x + timeTag.width &&
+              bounds.x + bounds.width > timeTag.x
+            ) {
+              return null;
+            }
+            return (
+              <text
+                key={key}
+                x={bounds.textX}
+                y={axisBaseline}
+                className={`${styles.axis} ${styles.tagMiddle}`}
+              >
+                {label}
+              </text>
+            );
+          })}
 
           {/*
           The crosshair itself, last so it sits over both series, and

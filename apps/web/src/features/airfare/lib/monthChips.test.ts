@@ -3,12 +3,9 @@ import { describe, expect, it } from 'vitest';
 import {
   allDeparted,
   beyondHorizon,
-  monthChips,
-  monthsElsewhere,
+  departureMonths,
   MONTHS_PER_ROW,
-  refusalText,
   shortMonth,
-  staleText,
 } from '@/features/airfare/lib/monthChips';
 
 /**
@@ -17,86 +14,30 @@ import {
  */
 const TODAY = '2026-08-18';
 
-describe('monthChips', () => {
-  it('draws twelve, in calendar order, whatever the horizon reaches', () => {
-    // A strip that grew and shrank as the year moved would be a control
-    // changing shape under the reader. A month it cannot take is drawn and
-    // refused instead.
-    const chips = monthChips('2026', [], TODAY);
-    expect(chips).toHaveLength(12);
-    expect(chips.map((chip) => chip.month)).toEqual([
-      '2026-01',
-      '2026-02',
-      '2026-03',
-      '2026-04',
-      '2026-05',
-      '2026-06',
-      '2026-07',
-      '2026-08',
-      '2026-09',
-      '2026-10',
-      '2026-11',
-      '2026-12',
-    ]);
+describe('departureMonths', () => {
+  it('offers the collection horizon while a new route has no calendar', () => {
+    const months = departureMonths(TODAY, null);
+    expect(months).toHaveLength(12);
+    expect(months[0]).toBe('2026-08');
+    expect(months.at(-1)).toBe('2027-07');
   });
 
-  it('names each cell with its year, and prints it without one', () => {
-    // The year lives in a control beside the strip, so a cell that only said
-    // `Jan` out loud would be a month nobody could place.
-    const [january] = monthChips('2027', [], TODAY);
-    expect(january.label).toBe('January 2027');
-    expect(january.short).toBe('Jan');
-  });
-
-  it('refuses a month that has gone, and a month past the horizon', () => {
-    const chips = monthChips('2026', [], TODAY);
-    const at = (month: string) => chips.find((chip) => chip.month === month);
-
-    expect(at('2026-01')?.refusal).toBe('gone');
-    // The month the reader is standing in still counts: its remaining days do.
-    expect(at('2026-08')?.refusal).toBeNull();
-    expect(at('2026-12')?.refusal).toBeNull();
-
-    const next = monthChips('2027', [], TODAY);
-    expect(next.find((chip) => chip.month === '2027-07')?.refusal).toBeNull();
-    expect(next.find((chip) => chip.month === '2027-08')?.refusal).toBe('beyond-horizon');
-  });
-
-  it('never refuses a month that is already picked', () => {
-    /*
-     * A watch made in August needs August to be removable in September. A
-     * pressed control that is also disabled is a trap with no way out of it,
-     * so a stale month stays live — and says on hover that nothing more will
-     * be collected for it.
-     */
-    const chips = monthChips('2026', ['2026-01'], TODAY);
-    const january = chips.find((chip) => chip.month === '2026-01');
-    expect(january?.selected).toBe(true);
-    expect(january?.refusal).toBeNull();
-    expect(staleText('2026-01')).toBe(
-      'January 2026 has gone; nothing more will be collected for it.',
-    );
-  });
-
-  it('keeps the sentences the add form has always refused with', () => {
-    // Not new wording: these are the strings the form has always refused with,
-    // moved to where the reader is standing when they cause one.
-    expect(refusalText('gone', TODAY)).toBe('That month has gone.');
-    expect(refusalText('beyond-horizon', TODAY)).toContain('14/07/2027');
-  });
-});
-
-describe('monthsElsewhere', () => {
-  it('counts the picked months the strip on screen is not showing', () => {
-    // Without it, a reader on 26 who has picked March 2027 sees twelve
-    // unpressed chips and a form that looks empty.
-    expect(monthsElsewhere(['2026-09', '2027-03'], '2026')).toBe('1 more in 27');
-    expect(monthsElsewhere(['2027-03', '2027-04'], '2026')).toBe('2 more in 27');
-  });
-
-  it('says nothing when the strip holds all of them', () => {
-    expect(monthsElsewhere(['2026-09', '2026-10'], '2026')).toBeNull();
-    expect(monthsElsewhere([], '2026')).toBeNull();
+  it('drops the last departure of a month and admits newly reachable flights as the day changes', () => {
+    const calendar = {
+      capturedAt: TODAY,
+      fromDate: TODAY,
+      toDate: '2027-07-15',
+      currency: 'USD',
+      source: 'test',
+      prices: [
+        { departureDate: TODAY, price: 120, observedAt: TODAY },
+        { departureDate: '2026-09-20', price: null, observedAt: TODAY },
+        { departureDate: '2027-07-15', price: 160, observedAt: TODAY },
+      ],
+    };
+    expect(departureMonths(TODAY, calendar)).toEqual(['2026-08']);
+    expect(departureMonths('2026-08-19', calendar)).toEqual(['2027-07']);
+    expect(departureMonths(TODAY, { ...calendar, prices: [] })).toEqual([]);
   });
 });
 

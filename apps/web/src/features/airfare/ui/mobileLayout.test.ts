@@ -94,10 +94,8 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('PriceBandChart', '.readout')).not.toMatch(/position:\s*static/);
     expect(rule('PriceBandChart', '.readout')).not.toMatch(/min-height/);
   });
-  it('keeps airport labels beside their fields and flight filters on compact inline tracks', () => {
-    expect(rule('RouteEditor', '.airports > div')).toMatch(
-      /grid-template-columns:\s*auto minmax\(0, 1fr\)/,
-    );
+  it('keeps airport fields tappable and flight filters on compact inline tracks', () => {
+    expect(rule('RouteEditor', '.form input')).toMatch(/min-height:\s*32px/);
     expect(rule('FlightTable', '.filter')).toMatch(
       /grid-template-columns:\s*auto minmax\(0, 1fr\)/,
     );

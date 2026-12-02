@@ -77,8 +77,8 @@ describe('the three-panel airfare row', () => {
     [1518, 492, 630, 256],
     [1300, 399, 511, 250],
     [1080, 303, 387, 250],
-    [800, 197, 236, 227],
-    [641, 150, 179, 172],
+    [800, 179, 276, 205],
+    [641, 105, 276, 120],
   ])('resolves three tracks at %ipx', (viewport, map, routes, details) => {
     const widths = tracks(viewport);
     expect(widths).toHaveLength(3);
@@ -106,23 +106,21 @@ describe('the three-panel airfare row', () => {
     expect(rule('routesPanel', phone)).toMatch(/height:\s*480px/);
   });
 
-  it('fits four months inside the narrowest desktop route and form tracks', () => {
+  it('fits six months per editor row and four per watched route', () => {
     const narrowList = media(LIST, '(min-width: 641px) and (max-width: 1350px)');
     const narrowestList = media(LIST, '(min-width: 641px) and (max-width: 820px)');
-    const narrowForm = media(EDITOR, '(min-width: 641px) and (max-width: 1400px)');
     expect(narrowestList).toMatch(/grid-template-columns:\s*repeat\(4, auto\)/);
-    expect(narrowForm).toMatch(/grid-template-columns:\s*repeat\(4, minmax\(0, 1fr\)\)/);
+    expect(rule('months', EDITOR)).toMatch(
+      /grid-template-columns:\s*repeat\(6, minmax\(0, 1fr\)\)/,
+    );
     // The 641px edge still leaves enough for four tabs after 15px gutters.
     const content = tracks(641)[1] - 32;
     const fourRowTabs = 4 * (3 * (0.66 * 20 * 0.6) + 6 + 2) + 3 * 3;
-    const fourFormChips = 4 * (3 * (0.66 * 20 * 0.6) + 4 + 2) + 3 * 5;
     expect(content).toBeGreaterThan(fourRowTabs);
-    expect(content).toBeGreaterThan(fourFormChips);
     expect(rule('row', LIST)).toMatch(
       /grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\) 86px/,
     );
     expect(narrowList).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
-    expect(narrowForm).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\)/);
   });
 
   it('fills the detail column with stable price and comparison tracks', () => {

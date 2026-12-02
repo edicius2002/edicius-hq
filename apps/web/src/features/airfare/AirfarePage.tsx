@@ -57,10 +57,23 @@ function todayIso(): string {
 }
 
 export function AirfarePage() {
-  // Read once per mount rather than per render: a value that changes mid-render
-  // would make the "already departed" test flip under a route the reader is
-  // looking at, and nothing here needs the clock to be live.
-  const [today] = useState(todayIso);
+  const [today, setToday] = useState(todayIso);
+  useEffect(() => {
+    let timer: number;
+    function refreshDay() {
+      window.clearTimeout(timer);
+      const nextMidnight = new Date();
+      nextMidnight.setHours(24, 0, 0, 0);
+      setToday(todayIso());
+      timer = window.setTimeout(refreshDay, nextMidnight.getTime() - Date.now());
+    }
+    refreshDay();
+    document.addEventListener('visibilitychange', refreshDay);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshDay);
+    };
+  }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /* The editor follows the selected watch; changing or clearing it discards the draft. */
   const [editingId, setEditingId] = useState<string | null>(null);

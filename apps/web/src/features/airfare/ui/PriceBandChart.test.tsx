@@ -340,6 +340,30 @@ describe('PriceBandChart crosshair', () => {
     }
   });
 
+  it('overlays the date row and restores covered labels as the cursor moves away', () => {
+    const svg = chart();
+    const dates = () =>
+      [...svg.querySelectorAll('text')].filter((tick) => tick.textContent?.startsWith('08-'));
+    const baseline = Number(dates()[0].getAttribute('y'));
+    for (const [clientX, date] of [
+      [84, '08-17'],
+      [410, '08-18'],
+      [744, '08-19'],
+    ] as const) {
+      fireEvent.pointerMove(svg, { clientX, clientY: 100 });
+      const plate = screen.getByTestId('time-tag-plate');
+      const top = Number(plate.getAttribute('y'));
+      expect(top).toBeLessThan(baseline);
+      expect(top + Number(plate.getAttribute('height'))).toBeGreaterThan(baseline);
+      expect(screen.getByTestId('time-tag-text')).toHaveTextContent(date);
+      expect(dates().map((tick) => tick.textContent)).toEqual(
+        OURS.map((bucket) => bucket.label).filter((label) => label !== date),
+      );
+    }
+    fireEvent.pointerLeave(svg);
+    expect(dates()).toHaveLength(3);
+  });
+
   it('keeps the time tag on the plot at the ends of the series', () => {
     const svg = chart();
     // Hard against the right-hand end, where a plate hung from the hairline

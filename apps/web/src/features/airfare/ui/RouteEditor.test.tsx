@@ -52,6 +52,38 @@ function result(code: string) {
   return { data: { matches: [{ code, city: '', country: '', name: code }] }, error: null };
 }
 
+it('shows months with upcoming fares for the edited pair and keeps unavailable picks removable', async () => {
+  rpc.mockImplementation((name, { p_destination }) => ({
+    abortSignal: async () => ({
+      data:
+        name === 'read_owner_airfare_calendar'
+          ? {
+              horizon: {
+                prices: [
+                  {
+                    departureDate: p_destination === 'MAD' ? '2027-01-03' : '2026-12-10',
+                    price: 120,
+                  },
+                ],
+              },
+            }
+          : { matches: [] },
+      error: null,
+    }),
+  }));
+  const save = renderEditor();
+  await waitFor(() => expect(screen.getByLabelText('Departure year')).toHaveTextContent(/^2027$/));
+  expect(screen.queryByRole('button', { name: 'December 2026' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: /Remove December 2026/ })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Destination'), { target: { value: 'CUZ' } });
+  await waitFor(() => expect(screen.getByLabelText('Departure year')).toHaveTextContent(/^2026$/));
+  expect(screen.getByRole('button', { name: 'December 2026' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('rejects a typed destination even if the search finds a different airport', async () => {
   mockLookup((code) => result(code === 'LIM' ? 'LIM' : 'MAD'));
   const save = editDestination('ZZZ');

@@ -294,8 +294,6 @@ describe('RouteList', () => {
     const save = () => within(form).getByRole('button', { name: 'Save changes' });
 
     expect(cancel()).toBeInTheDocument();
-    fireEvent.click(within(form).getByRole('button', { name: 'Next departure year' }));
-    expect(cancel()).toBeInTheDocument();
 
     fireEvent.change(within(form).getByRole('combobox', { name: 'Origin' }), {
       target: { value: 'AQP' },
@@ -315,7 +313,6 @@ describe('RouteList', () => {
     });
     expect(cancel()).toBeInTheDocument();
 
-    fireEvent.click(within(form).getByRole('button', { name: 'Previous departure year' }));
     fireEvent.click(within(form).getByRole('button', { name: 'October 2026' }));
     expect(save()).toBeInTheDocument();
     fireEvent.click(within(form).getByRole('button', { name: 'October 2026' }));
@@ -502,60 +499,45 @@ describe('RouteList', () => {
     expect(screen.getByRole('form', { name: /add a route/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Origin')).toHaveValue('');
     expect(screen.getByLabelText('Destination')).toHaveValue('');
-    expect(screen.getByLabelText('Origin')).not.toHaveAttribute('placeholder');
-    expect(screen.getByLabelText('Destination')).not.toHaveAttribute('placeholder');
+    expect(screen.getByRole('combobox', { name: 'Origin' })).toHaveAttribute('placeholder', 'ORI');
+    expect(screen.getByRole('combobox', { name: 'Destination' })).toHaveAttribute(
+      'placeholder',
+      'DES',
+    );
+    expect(screen.queryByText('Origin')).not.toBeInTheDocument();
+    expect(screen.queryByText('Destination')).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Departing' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Departure year' })).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole('form', { name: /add a route/i })).getByText('2026'),
+      within(screen.getByRole('form', { name: /add a route/i })).getByText('2026/2027'),
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('form', { name: /add a route/i })).getByRole('button', {
-        name: 'Add route',
+        name: 'Add',
       }),
     ).toBeInTheDocument();
   });
 
-  it('moves through only the departure years offered by the collection horizon', async () => {
-    const user = userEvent.setup();
-    renderList();
-    const form = screen.getByRole('form', { name: /add a route/i });
-    const previous = within(form).getByRole('button', { name: 'Previous departure year' });
-    const next = within(form).getByRole('button', { name: 'Next departure year' });
-
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
-    await user.click(next);
-    expect(within(form).getByText('2027')).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'January 2027' })).toBeInTheDocument();
-    expect(previous).toBeEnabled();
-    expect(next).toBeDisabled();
-    await user.click(previous);
-    expect(within(form).getByText('2026')).toBeInTheDocument();
+  it('shows a single year when all available departures fall in that year', () => {
+    renderList({ today: '2027-01-01' });
+    expect(screen.getByLabelText('Departure year')).toHaveTextContent('2027');
+    expect(screen.queryByRole('button', { name: /departure year/i })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Departing' })).getAllByRole('button'),
+    ).toHaveLength(11);
   });
 
-  it('disables both year arrows when the horizon stays in one calendar year', () => {
-    renderList({ today: '2026-01-10' });
-    const form = screen.getByRole('form', { name: /add a route/i });
-    expect(within(form).getByText('2026')).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'Previous departure year' })).toBeDisabled();
-    expect(within(form).getByRole('button', { name: 'Next departure year' })).toBeDisabled();
-  });
-
-  it('keeps selected months while moving between years', async () => {
+  it('selects months in both years directly', async () => {
     const user = userEvent.setup();
     renderList();
     const form = screen.getByRole('form', { name: /add a route/i });
     await user.click(within(form).getByRole('button', { name: 'December 2026' }));
-    await user.click(within(form).getByRole('button', { name: 'Next departure year' }));
     expect(within(form).queryByText(/more in \d{2}/i)).not.toBeInTheDocument();
     await user.click(within(form).getByRole('button', { name: 'January 2027' }));
-    await user.click(within(form).getByRole('button', { name: 'Previous departure year' }));
     expect(within(form).getByRole('button', { name: 'December 2026' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await user.click(within(form).getByRole('button', { name: 'Next departure year' }));
     expect(within(form).getByRole('button', { name: 'January 2027' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -572,7 +554,7 @@ describe('RouteList', () => {
     await user.type(screen.getByLabelText('Origin'), 'LIM');
     await user.type(screen.getByLabelText('Destination'), 'MAD');
     await user.click(within(strip).getByRole('button', { name: 'December 2026' }));
-    await user.click(screen.getByRole('button', { name: /add route/i }));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(within(strip).queryAllByRole('button', { pressed: true })).toHaveLength(0);
 

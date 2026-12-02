@@ -27,7 +27,7 @@ import { fareCalendarOptions } from '../data/fareQueryOptions';
  * Shares the archive refresh policy so scheduled collections and transient
  * request failures do not leave this tab waiting for a manual reload.
  */
-export function useFareCalendar(route: FareRoute | null) {
+export function useFareCalendar(route: Pick<FareRoute, 'origin' | 'destination'> | null) {
   return useQuery({
     ...fareCalendarOptions(route?.origin ?? '', route?.destination ?? ''),
     ...useArchivePolling(),

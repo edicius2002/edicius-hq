@@ -1,47 +1,34 @@
-/* Share the first line across the panel while keeping the airport codes compact. */
 .form {
   display: grid;
-  grid-template-columns: auto minmax(0, 5rem) auto minmax(0, 5rem) minmax(0, 1fr);
-  justify-content: space-between;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: var(--space-1);
-  /* The list that hangs off a field must not widen the panel. */
   min-width: 0;
 }
 
-/*
- * The airports row, which is two things at once.
- *
- * `subgrid` makes its four tracks the form's first four, keeping both airport
- * inputs aligned while the year and submit action use the final track.
- *
- * `position: relative` is the other job, and it is a contract `AirportField`
- * states: an inline field makes `.control` static and hands the horizontal
- * placement of its suggestion list to the caller's row — 12.268. Both lists
- * then reach this row's edges, which are the form's, and neither can be wider
- * than it is.
- */
+/* Anchor both suggestion lists to the row containing the airport fields. */
 .airports {
-  grid-column: 1 / 5;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: center;
   position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
 }
 
-/*
- * The labels, whichever component renders them.
- *
- * `AirportField` brings its own `<label>` and sets the wrapper to
- * `display: contents`, so its label lands in this grid as a direct child; the
- * only visible labels are the two airport fields.
- */
+.airports > div {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: min(5rem, 100%);
+  min-width: 0;
+}
+
 .form label {
   color: var(--color-muted);
   font-size: 0.68rem;
-  /* Nothing here is long enough to wrap, and a wrapped label would push its
-     own row taller than the input beside it. */
-  white-space: nowrap;
+  text-align: center;
 }
 
 /* Compact inputs leave room for the year and submit action on the same row. */
@@ -57,22 +44,13 @@
 }
 
 .form input {
+  text-align: center;
   max-width: 5rem;
 }
 
 .form input:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 1px;
-}
-
-/* The year is display text; the nearby submit control matches the field height. */
-.yearAction {
-  grid-column: 5;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 112px;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
 }
 
 .year {
@@ -93,66 +71,8 @@
   white-space: nowrap;
 }
 
-/* Year navigation stays outside the twelve independent month toggles. */
-.monthNavigation {
-  grid-column: 1 / -1;
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) 24px;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-
-.yearArrow {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  background: var(--color-bg-2);
-  color: var(--color-text);
-  cursor: pointer;
-}
-
-.yearArrow svg {
-  width: 14px;
-  height: 14px;
-  fill: none;
-  stroke: currentcolor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.yearArrow:hover:not(:disabled) {
-  border-color: var(--color-muted);
-}
-
-.yearArrow:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.yearArrow:focus-visible {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-
-/*
- * Twelve cells, six across and two down at the wider desktop widths.
- *
- * At 1400px and below the watchlist track narrows, so four across take three
- * rows. The extra row costs 23.82px plus a 5px gap, inside the scroller's
- * 420px-stage height budget; forcing six across would clip chip labels.
- *
- * The middle navigation track holds all twelve chips. Six columns make two
- * rows by construction: there is no wrapper to lose count of, and no explicit
- * row template to fall out of step with the number of months in a year.
- */
 .months {
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: var(--space-1);
@@ -180,11 +100,6 @@
   border-color: var(--color-muted);
 }
 
-.monthChip:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .monthChip:focus-visible {
   outline: 2px solid var(--color-accent);
   outline-offset: 2px;
@@ -195,14 +110,15 @@
   color: var(--color-accent);
 }
 
-/*
- * A month the watch holds that the calendar has passed. It keeps the accent
- * border, because it is still selected and still removable — a pressed control
- * that was also disabled would be a trap — and loses the accent colour, because
- * nothing more will be collected for it.
- */
-.monthChipStale {
+.removeMonth {
+  justify-self: start;
+  font: inherit;
+  font-size: 0.7rem;
   color: var(--color-muted);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
 }
 
 /*
@@ -248,41 +164,16 @@
   .form {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
-  .airports {
+  .airports,
+  .submit {
     grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .airports > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    min-width: 0;
-  }
-  .yearAction {
-    grid-column: 1 / -1;
-  }
-  .monthNavigation {
-    grid-template-columns: 20px minmax(0, 1fr) 20px;
-    gap: 3px;
-  }
-  .yearArrow {
-    width: 20px;
+    justify-self: center;
   }
   .months {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .monthChip {
     padding-inline: 2px;
-  }
-}
-
-/* At the 641px edge a half-width field cannot hold "Destination". */
-@media (min-width: 641px) and (max-width: 760px) {
-  .form,
-  .airports {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .yearAction {
-    grid-column: 1;
   }
 }
 
@@ -296,20 +187,19 @@
 /* Airfare phone layout; desktop declarations above remain unchanged. */
 @media (max-width: 640px) {
   .form {
-    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
   }
-  .airports {
-    grid-column: 1 / -1;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    align-items: center;
+  .airports,
+  .submit {
+    justify-self: center;
   }
   .airports > div {
-    display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
+    width: auto;
+    max-width: 7.5rem;
     gap: 4px;
-    min-width: 0;
   }
   .form label {
     font-size: 0.6rem;
@@ -318,16 +208,6 @@
     min-height: 32px;
     font-size: 0.6rem;
     padding: 3px 6px;
-  }
-  .yearAction {
-    grid-column: 1 / -1;
-  }
-  .monthNavigation {
-    grid-template-columns: 32px minmax(0, 1fr) 32px;
-    gap: 4px;
-  }
-  .yearArrow {
-    width: 32px;
   }
   .months {
     grid-template-columns: repeat(6, minmax(0, 1fr));

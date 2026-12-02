@@ -7,8 +7,12 @@
  */
 .page {
   display: grid;
-  gap: var(--space-5);
+  gap: var(--space-2);
   margin-block-start: calc(var(--space-4) * -1);
+}
+
+.page > .analysisPanel {
+  padding-block: var(--space-2);
 }
 
 /*
@@ -18,7 +22,7 @@
  */
 .top {
   display: grid;
-  height: 520px;
+  height: 420px;
   grid-template-rows: minmax(0, 1fr);
   /*
    * The earlier request to widen the map at the watchlist's expense is
@@ -36,11 +40,6 @@
    */
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.6fr) minmax(12.5rem, 0.65fr);
   gap: var(--space-2);
-  /*
-   * The map's 488px stage established this row's 520px height. Keep that
-   * measured size explicit so loading content and later fetches cannot grow
-   * the row. The watchlist keeps its size-contained scroller within it.
-   */
   align-items: stretch;
   min-width: 0;
 
@@ -112,11 +111,11 @@
   }
 
   .mapPanel {
-    height: calc(100vw + 16px);
+    height: min(85vw, 360px);
   }
 
   .routesPanel {
-    height: 640px;
+    height: 480px;
   }
 
   .top > .routesPanel {
@@ -271,7 +270,6 @@
   .page {
     min-width: 0;
     grid-template-columns: minmax(0, 1fr);
-    gap: 12px;
     /* Reclaim this route's shell gutter without changing the shared shell. */
     margin-left: calc(max(4px, env(safe-area-inset-left, 0px)) - var(--space-3));
     margin-right: calc(max(4px, env(safe-area-inset-right, 0px)) - var(--space-3));

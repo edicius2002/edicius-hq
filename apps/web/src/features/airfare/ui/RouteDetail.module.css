@@ -69,14 +69,10 @@
   min-height: 76px;
 }
 
-.priceLine,
-.tiles {
+.priceLine {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
   gap: 8px;
-}
-
-.priceLine {
   align-items: center;
   min-width: 0;
 }
@@ -325,7 +321,7 @@
 @media (max-width: 640px) {
   .detail {
     flex: none;
-    height: 405px;
+    height: 330px;
   }
   .pair {
     font-size: 0.82rem;

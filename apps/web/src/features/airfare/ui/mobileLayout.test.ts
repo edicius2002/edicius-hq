@@ -111,7 +111,7 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('RouteMap', '.switch')).toMatch(/right:\s*8px/);
   });
   it('reserves one phone detail height and steps its type down', () => {
-    expect(rule('RouteDetail', '.detail')).toMatch(/height:\s*405px/);
+    expect(rule('RouteDetail', '.detail')).toMatch(/height:\s*330px/);
     expect(rule('RouteDetail', '.price')).toMatch(/font-size:\s*1\.35rem/);
     expect(rule('RouteDetail', '.tile')).toMatch(/min-height:\s*58px/);
   });

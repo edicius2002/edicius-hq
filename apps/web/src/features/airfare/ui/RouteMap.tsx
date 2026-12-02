@@ -264,6 +264,10 @@ export type Projection = 'globe' | 'mercator';
 /** The three projections `fit` keeps up to date, shared by the canvas and the SVG. */
 type Places = { globe: GeoProjection; glass: GeoProjection; mercator: GeoProjection };
 
+function mercatorBaseScale(width: number, height: number): number {
+  return Math.min(width / (2 * Math.PI), Math.min(width, height) * 0.42 * 0.6);
+}
+
 /**
  * The three projections a frame is drawn through, made fresh per map.
  *
@@ -357,7 +361,7 @@ export function RouteMap({
   /** Where a gesture has asked the scale to go; `zoom` eases towards it. */
   const zoomTarget = useRef(1);
   const camera = useRef<{
-    rotate: (progress: number) => [number, number, number];
+    move: (progress: number, zoom: number) => void;
     startZoom: number;
     elapsed: number;
   } | null>(null);
@@ -675,7 +679,7 @@ export function RouteMap({
     const mercator = places.mercator;
     mercator
       .translate([middle[0] + pan.current.x, middle[1] + pan.current.y])
-      .scale(Math.min(rect.width / (2 * Math.PI), fitted * 0.6) * zoom.current);
+      .scale(mercatorBaseScale(rect.width, rect.height) * zoom.current);
     // Clamped after the fact rather than predicted: `geoMercator` runs to
     // infinity at the poles and d3 cuts it off at a latitude of its own
     // choosing, so the only honest source for how big the map is right now is
@@ -1872,8 +1876,8 @@ export function RouteMap({
       focus.elapsed += elapsed;
       const t = Math.min(1, focus.elapsed / 550);
       const progress = t * t * (3 - 2 * t);
-      rotation.current = focus.rotate(progress);
       zoom.current = focus.startZoom * (zoomTarget.current / focus.startZoom) ** progress;
+      focus.move(progress, zoom.current);
       if (t === 1) {
         zoom.current = zoomTarget.current;
         camera.current = null;
@@ -1970,28 +1974,52 @@ export function RouteMap({
   const route = selectedArcs[0]?.route;
   const [fromLon, fromLat] = route?.from ?? [];
   const [toLon, toLat] = route?.to ?? [];
+  const flatWidth = projection === 'mercator' ? painted.size.width : 0;
+  const flatHeight = projection === 'mercator' ? painted.size.height : 0;
   useEffect(() => {
-    if (
-      projection !== 'globe' ||
-      fromLon == null ||
-      fromLat == null ||
-      toLon == null ||
-      toLat == null
-    )
-      return;
+    if (fromLon == null || fromLat == null || toLon == null || toLat == null) return;
     const from: LngLat = [fromLon, fromLat];
     const to: LngLat = [toLon, toLat];
     const [lon, lat] = geoInterpolate(from, to)(0.5);
-    // In an orthographic view, each endpoint is sin(half the arc) radii from the centre.
-    const scale = Math.min(
-      16,
-      Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(geoDistance(from, to) / 2))),
-    );
+    let move: (progress: number, zoom: number) => void;
+    let scale: number;
+    if (projection === 'globe') {
+      // In an orthographic view, each endpoint is sin(half the arc) radii from the centre.
+      scale = Math.min(
+        16,
+        Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(geoDistance(from, to) / 2))),
+      );
+      const rotate = versor.interpolate(rotation.current, [-lon, -lat, 0]);
+      move = (progress) => {
+        rotation.current = rotate(progress);
+      };
+    } else {
+      if (!flatWidth || !flatHeight) return;
+      // Put the map seam opposite the route before measuring its projected arc.
+      const target = geoMercator().rotate([-lon, 0]).scale(1).translate([0, 0]);
+      const [[left, top], [right, bottom]] = geoPath(target).bounds(greatCircle(from, to));
+      const base = mercatorBaseScale(flatWidth, flatHeight);
+      const fitScale = Math.min(flatWidth / (right - left), flatHeight / (bottom - top));
+      scale = Math.max(ZOOM.min, Math.min(ZOOM.max, (0.8 * fitScale) / base));
+      const targetX = -(left + right) / 2;
+      const targetY = -(top + bottom) / 2;
+      const startYaw = places.mercator.rotate()[0];
+      const yawDelta = ((-lon - startYaw + 540) % 360) - 180;
+      const startX = pan.current.x / (base * zoom.current);
+      const startY = pan.current.y / (base * zoom.current);
+      move = (progress, zoom) => {
+        places.mercator.rotate([startYaw + yawDelta * progress, 0]);
+        pan.current = {
+          x: (startX + (targetX - startX) * progress) * base * zoom,
+          y: (startY + (targetY - startY) * progress) * base * zoom,
+        };
+      };
+    }
     if (wheelStop.current) clearTimeout(wheelStop.current);
     anchor.current = null;
     zoomTarget.current = scale;
     camera.current = {
-      rotate: versor.interpolate(rotation.current, [-lon, -lat, 0]),
+      move,
       startZoom: zoom.current,
       elapsed: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 550 : 0,
     };
@@ -2002,7 +2030,18 @@ export function RouteMap({
       cancelAnimationFrame(frame);
       cancelCamera();
     };
-  }, [selectedId, projection, fromLon, fromLat, toLon, toLat, focusRequest]);
+  }, [
+    selectedId,
+    projection,
+    fromLon,
+    fromLat,
+    toLon,
+    toLat,
+    focusRequest,
+    flatWidth,
+    flatHeight,
+    places,
+  ]);
 
   /*
    * The handler goes through a ref so the listener itself can be attached
@@ -2631,7 +2670,7 @@ export function RouteMap({
                   key={`${route.id}-${code}`}
                   style={{ opacity: surfaceOpacity(point) }}
                   data-airport-route={
-                    isGlobe && geoDistance(point, [-centre[0], -centre[1]]) < Math.PI / 2
+                    !isGlobe || geoDistance(point, [-centre[0], -centre[1]]) < Math.PI / 2
                       ? nextWatch(route, selectedId)
                       : undefined
                   }

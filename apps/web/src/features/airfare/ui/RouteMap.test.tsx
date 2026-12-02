@@ -1735,26 +1735,55 @@ describe('RouteMap', () => {
       expect(strokes()).not.toContain(asStored('stroke', '#d6a65d'));
     });
 
-    it('opens a route from its airport and frames both endpoints on selection', async () => {
-      const { props, container, rerender } = renderMap({ selectedId: null, routes: [LIM_CUZ] });
-      const stage = container.querySelector('[class*="stage"]')!;
-      const airport = screen.getByText('CUZ');
-      pointer(airport, 'pointerDown', [500, 300]);
-      pointer(stage, 'pointerUp', [500, 300]);
-      expect(props.onSelect).toHaveBeenCalledWith(LIM_CUZ.leading);
-      const initialWidth = spread(container);
-      rerender(<RouteMap {...props} selectedId={LIM_CUZ.leading} />);
+    it.each(['globe', 'mercator'] as const)(
+      'opens a route from its airport and frames both endpoints in %s',
+      async (projection) => {
+        const { props, container, rerender } = renderMap({
+          projection,
+          selectedId: null,
+          routes: [LIM_CUZ],
+        });
+        const stage = container.querySelector('[class*="stage"]')!;
+        const airport = screen.getByText('CUZ');
+        pointer(airport, 'pointerDown', [500, 300]);
+        pointer(stage, 'pointerUp', [500, 300]);
+        expect(props.onSelect).toHaveBeenCalledWith(LIM_CUZ.leading);
+        const initialWidth = spread(container);
+        rerender(<RouteMap {...props} selectedId={LIM_CUZ.leading} />);
+        await waitFor(
+          () => {
+            const xs = [...container.querySelectorAll('circle')].map((dot) =>
+              Number(dot.getAttribute('cx')),
+            );
+            const ys = [...container.querySelectorAll('circle')].map((dot) =>
+              Number(dot.getAttribute('cy')),
+            );
+            expect((xs[0] + xs[1]) / 2).toBeCloseTo(480, 1);
+            expect((ys[0] + ys[1]) / 2).toBeCloseTo(270, 1);
+            expect(spread(container)).toBeGreaterThan(initialWidth * 2);
+          },
+          { timeout: 3500 },
+        );
+      },
+    );
+
+    it('fits a Mercator route across the original map seam as one visible arc', async () => {
+      const route = arcFor('SIN-NRT', ['SIN', 'NRT'], [103.99, 1.36], TOKYO, [
+        'Singapore',
+        'Tokyo',
+      ]);
+      const { container } = renderMap({ projection: 'mercator', routes: [route] });
       await waitFor(
         () => {
-          const xs = [...container.querySelectorAll('circle')].map((dot) =>
-            Number(dot.getAttribute('cx')),
-          );
-          const ys = [...container.querySelectorAll('circle')].map((dot) =>
-            Number(dot.getAttribute('cy')),
-          );
-          expect((xs[0] + xs[1]) / 2).toBeCloseTo(480, 1);
-          expect((ys[0] + ys[1]) / 2).toBeCloseTo(270, 1);
-          expect(spread(container)).toBeGreaterThan(initialWidth * 2);
+          const arc = container.querySelector('path[aria-label]') as SVGPathElement;
+          expect(arc.getAttribute('d')?.match(/M/g)).toHaveLength(1);
+          const dots = [...container.querySelectorAll('circle')];
+          const heights = dots.map((dot) => Number(dot.getAttribute('cy')));
+          expect(Math.abs(heights[0] - heights[1])).toBeCloseTo(540 * 0.8, 1);
+          for (const dot of dots) {
+            expect(Number(dot.getAttribute('cx'))).toBeGreaterThan(0);
+            expect(Number(dot.getAttribute('cx'))).toBeLessThan(960);
+          }
         },
         { timeout: 3500 },
       );

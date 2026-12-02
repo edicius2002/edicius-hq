@@ -32,6 +32,31 @@
   padding: 0;
 }
 
+.financeShell > .main {
+  padding: var(--space-3);
+}
+
+@media (max-width: 640px) {
+  .financeShell > .main {
+    /* Leave the navigation drawer's 20px edge gesture outside the canvas. */
+    padding-inline: max(21px, var(--space-3));
+  }
+}
+
+@media (width > 1000px) {
+  .financeShell {
+    height: 100dvh;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .financeShell > .main {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /*
  * The side gutters go to a minimum on a phone.
  *

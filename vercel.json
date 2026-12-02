@@ -7,7 +7,17 @@
     "api/market/live.ts": { "maxDuration": 240, "supportsCancellation": true },
     "api/precios.ts": { "maxDuration": 60 }
   },
+  "headers": [
+    {
+      "source": "/precios-assets/:file(app\\.[0-9a-f]{20}\\.(?:css|js))",
+      "headers": [
+        { "key": "Cache-Control", "value": "public, max-age=31536000, immutable" },
+        { "key": "X-Content-Type-Options", "value": "nosniff" }
+      ]
+    }
+  ],
   "rewrites": [
+    { "source": "/precios-assets/:file", "destination": "/precios-assets/:file" },
     { "source": "/api/auth/:path*", "destination": "/api/auth?__auth_path=:path*" },
     { "source": "/api/market/live", "destination": "/api/market/live" },
     { "source": "/api/precios", "destination": "/api/precios" },

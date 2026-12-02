@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
 import { requestPrecios } from './preciosRelay.ts';
-import { GET, readPrecios } from './precios.ts';
+import { GET, readPrecios, versionPreciosShell } from './precios.ts';
+
+const assets = JSON.parse(
+  await readFile(new URL('../apps/web/precios-assets.json', import.meta.url), 'utf8'),
+);
 
 function request(path) {
   return new Request('https://hq.test/api/precios?' + new URLSearchParams({ path }));
@@ -44,6 +49,31 @@ test('authenticated interface assets are fetched from the Pi with fixed MIME and
     assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
     assert.match(response.headers.get('Content-Security-Policy'), /frame-ancestors 'self'/);
     assert.equal(response.headers.get('X-Content-Type-Options'), 'nosniff');
+  }
+});
+
+test('the compatible shell keeps private bootstrap values and loads the two pinned CDN assets', () => {
+  const template =
+    '<link href="/api/precios?path=/api/hq-ui/app.css"><div hidden id="inicio-publicado" data-json=""></div><script data-relay="/api/precios" src="/api/precios?path=/api/hq-ui/app.js"></script>';
+  const manifest = { ...assets, shellSha256: createHash('sha256').update(template).digest('hex') };
+  for (const seed of ['', '{&quot;price&quot;:123,&quot;title&quot;:&quot;$&amp;&lt;&quot;}']) {
+    const html = template.replace('data-json=""', () => `data-json="${seed}"`);
+    const result = versionPreciosShell(html, manifest);
+    assert.ok(result.includes(`data-json="${seed}"`));
+    assert.ok(result.includes(`href="${assets.css}"`));
+    assert.ok(result.includes(`data-relay="/api/precios" src="${assets.js}"`));
+    assert.doesNotMatch(result, /path=\/api\/hq-ui/);
+    const changed = '<main></main>' + html;
+    assert.equal(versionPreciosShell(changed, manifest), changed);
+  }
+});
+
+test('each public asset URL identifies its actual deployed bytes', async () => {
+  for (const ext of ['css', 'js']) {
+    const bytes = await readFile(new URL('../apps/web/public' + assets[ext], import.meta.url));
+    const digest = createHash('sha256').update(bytes).digest('hex').slice(0, 20);
+    assert.equal(assets[ext], `/precios-assets/app.${digest}.${ext}`);
+    assert.doesNotMatch(bytes.toString(), /sourceMappingURL/);
   }
 });
 

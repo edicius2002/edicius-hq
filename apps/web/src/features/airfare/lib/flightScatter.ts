@@ -220,6 +220,7 @@ export type ScatterPoint = {
   airlineName: string | null;
   flightNumber: string | null;
   transfers: number;
+  viaPoints?: string[] | null;
   durationMinutes: number | null;
   /** Whether this is the cheapest flight of its own departure day. */
   cheapestOfDay: boolean;
@@ -271,6 +272,7 @@ export function flightPoints(snapshots: FareSnapshot[], window: ScatterWindow): 
         airlineName: offer.airlineName,
         flightNumber: offer.flightNumber,
         transfers: offer.transfers,
+        viaPoints: offer.viaPoints,
         durationMinutes: offer.durationMinutes,
         cheapestOfDay: false,
       });

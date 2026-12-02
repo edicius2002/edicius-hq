@@ -1,7 +1,7 @@
 import type { FareRoute } from '@/features/airfare/data/fareRoutes';
 import { variation } from '@/features/airfare/lib/flights';
-import { formatInstant } from '@/features/airfare/lib/series';
-import type { FareInsights, FareOffer, FareSnapshot, WatchHealth } from '@/shared/api/fares';
+import { cheapestOffer, formatInstant } from '@/features/airfare/lib/series';
+import type { FareInsights, FareSnapshot, WatchHealth } from '@/shared/api/fares';
 import { formatMoney, NO_VALUE } from '@/shared/lib/money';
 import { Skeleton } from '@/shared/ui/Skeleton';
 
@@ -14,14 +14,7 @@ type RouteDetailProps = {
   health: WatchHealth | null;
   /** A new route's archive can be pending even though its data is absent. */
   loading?: boolean;
-  availabilityKnown?: boolean;
-  detailExpired?: boolean;
 };
-
-/** Keep both markers inside the painted track, including outlying offers. */
-function rangePosition(value: number, low: number, high: number): string {
-  return `${Math.max(0, Math.min(100, ((value - low) / (high - low)) * 100))}%`;
-}
 
 /** A monthly price board and the provider's usual range. */
 export function RouteDetail({
@@ -30,27 +23,24 @@ export function RouteDetail({
   insights,
   health,
   loading = false,
-  availabilityKnown,
-  detailExpired = false,
 }: RouteDetailProps) {
-  const pricedOffers = (latest?.offers ?? []).filter(
-    (offer): offer is FareOffer & { price: number } =>
-      offer.price !== null && Number.isFinite(offer.price),
-  );
-  const cheapest = pricedOffers.length
-    ? pricedOffers.reduce((a, b) => (a.price <= b.price ? a : b))
-    : null;
+  const cheapest = latest && cheapestOffer(latest);
+  const price = cheapest?.price ?? null;
   const airlineName = cheapest ? (cheapest.airlineName ?? cheapest.airline) : null;
   const typical = insights?.typical ?? null;
-  const vsUsual = cheapest && typical ? variation(typical, cheapest.price) : null;
+  const vsUsual = price !== null ? variation(typical, price) : null;
   const tone =
     vsUsual === null ? 'neutral' : vsUsual <= -8 ? 'cheap' : vsUsual >= 8 ? 'dear' : 'neutral';
   const low = insights?.usualLow ?? null;
   const high = insights?.usualHigh ?? null;
   const hasRange = low !== null && high !== null && high > low;
+  const usualPosition =
+    typical !== null && hasRange
+      ? `${Math.max(0, Math.min(100, ((typical - low) / (high - low)) * 100))}%`
+      : '50%';
+  const money = (v: number | null) =>
+    route && v !== null ? formatMoney(v, route.currency) : NO_VALUE;
   const isSkeleton = route !== null && loading && !latest;
-  const usualPosition = typical !== null && hasRange ? rangePosition(typical, low, high) : '50%';
-  const currentPosition = cheapest && hasRange ? rangePosition(cheapest.price, low, high) : null;
 
   if (isSkeleton) {
     return (
@@ -75,15 +65,15 @@ export function RouteDetail({
     <div className={styles.detail}>
       <div className={styles.hero}>
         <span className={styles.label}>Cheapest now</span>
-        <strong className={styles.price}>
-          {route && cheapest ? formatMoney(cheapest.price, route.currency) : NO_VALUE}
-        </strong>
+        <strong className={styles.price}>{money(price)}</strong>
       </div>
       <div className={styles.meta}>
-        {vsUsual !== null && route && (
-          <span className={`${styles.chip} ${styles[tone]}`}>
-            {vsUsual > 0 ? '+' : ''}
-            {vsUsual.toFixed(1)}%
+        {route && (
+          <span
+            className={`${styles.chip} ${styles[tone]}`}
+            aria-label={vsUsual === null ? 'Variation unavailable' : undefined}
+          >
+            {vsUsual === null ? NO_VALUE : `${vsUsual > 0 ? '+' : ''}${vsUsual.toFixed(1)}%`}
           </span>
         )}
         {airlineName && route && (
@@ -95,47 +85,30 @@ export function RouteDetail({
           <span className={styles.checked}>Last look {formatInstant(health.lastCheckedAt)}</span>
         )}
       </div>
-      <div className={styles.range}>
+      <div className={styles.range} role="group" aria-label="Usual fare range for all flights">
         <div className={styles.track}>
           <span
             className={styles.usualLabel}
             style={{ left: usualPosition, transform: `translateX(-${usualPosition})` }}
           >
-            Usual{' '}
-            <strong>
-              {route && typical !== null ? formatMoney(typical, route.currency) : NO_VALUE}
-            </strong>
+            Usual <strong>{money(typical)}</strong>
           </span>
           {(!route || hasRange) && <div className={styles.bar} data-range-bar />}
           {route && hasRange && typical !== null && (
-            <span className={styles.tick} data-range-marker style={{ left: usualPosition }} />
-          )}
-          {route && currentPosition && (
             <span
-              className={styles.dot}
-              data-range-marker="current"
-              style={{ left: currentPosition }}
+              className={styles.tick}
+              data-range-marker="usual"
+              style={{ left: usualPosition }}
             />
           )}
         </div>
-        {route && hasRange && (
+        {route && (
           <div className={styles.ends}>
-            <span>{formatMoney(low, route.currency)}</span>
-            <span>{formatMoney(high, route.currency)}</span>
+            <span aria-label="Usual minimum">{money(low)}</span>
+            <span aria-label="Usual maximum">{money(high)}</span>
           </div>
         )}
       </div>
-      {route && !cheapest && !loading && (
-        <p className={styles.emptyNote}>
-          {detailExpired
-            ? 'Flight details have expired. Price history is still available.'
-            : availabilityKnown
-              ? 'No confirmed current offer.'
-              : availabilityKnown === false
-                ? 'Current availability has not been verified yet.'
-                : 'Nothing observed yet. Run a collection pass.'}
-        </p>
-      )}
     </div>
   );
 }

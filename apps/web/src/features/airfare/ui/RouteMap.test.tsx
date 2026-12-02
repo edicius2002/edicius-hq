@@ -410,6 +410,25 @@ describe('RouteMap', () => {
 
   describe('the two projections', () => {
     it.each(['globe', 'mercator'] as const)(
+      'isolates the pinned connection in %s',
+      (projection) => {
+        const { container } = renderMap({
+          projection,
+          routes: [LIM_CUZ, LIM_MAD],
+          selectedId: LIM_CUZ.leading,
+          flightFocus: 'connection',
+          stopRoutes: [
+            { id: 'via-SCL', colour: 'orange', viaPoints: ['SCL'], points: [LIMA, SCL, CUSCO] },
+          ],
+        });
+        expect(screen.queryByLabelText('Lima to Cusco')).not.toBeInTheDocument();
+        expect(screen.queryByText('MAD')).not.toBeInTheDocument();
+        expect(screen.getByText('SCL')).toBeInTheDocument();
+        expect(container.querySelectorAll('path[class*="stop"]').length).toBeGreaterThanOrEqual(2);
+      },
+    );
+
+    it.each(['globe', 'mercator'] as const)(
       'keeps city markers small on the %s projection',
       (projection) => {
         const { container } = renderMap({

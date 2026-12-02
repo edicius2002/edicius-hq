@@ -1,3 +1,19 @@
+/* Let long lists and the mobile stack scroll without drawing scrollbar tracks. */
+:root:has(.page),
+.page * {
+  scrollbar-width: none;
+}
+
+:root:has(.page)::-webkit-scrollbar,
+.page *::-webkit-scrollbar {
+  display: none;
+}
+
+main:has(> .page),
+.page {
+  display: grid;
+}
+
 .page {
   min-width: 0;
   margin-block-start: calc(var(--space-4) * -1);
@@ -8,7 +24,6 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
   grid-template-rows: 1fr auto;
   gap: var(--space-2);
-  min-height: calc(100svh - 5rem);
 }
 
 .top > .mapPanel {

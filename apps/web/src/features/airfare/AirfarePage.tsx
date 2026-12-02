@@ -17,8 +17,13 @@ import { useRouteCollection } from '@/features/airfare/hooks/useRouteCollection'
 import { useRouteView } from '@/features/airfare/hooks/useRouteView';
 import { bucketKey, periodBounds, type Granularity } from '@/features/airfare/lib/buckets';
 import { airportPoint, legKey, pairKey, routeGeometries } from '@/features/airfare/lib/geo';
+import {
+  flightPoints,
+  scatterWindow,
+  type ScatterPoint,
+} from '@/features/airfare/lib/flightScatter';
+import { filterBoards, matchesStops, type StopFilter } from '@/features/airfare/lib/stopFilter';
 import { routeColour } from '@/features/airfare/lib/palette';
-import { pairReference } from '@/features/airfare/lib/pairReference';
 import {
   cheapestDeparture,
   monthInsights,
@@ -75,6 +80,9 @@ export function AirfarePage() {
   /* The editor follows the selected watch; changing or clearing it discards the draft. */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [projection, setProjection] = useState<Projection>('globe');
+  const [pinnedFlight, setPinnedFlight] = useState<ScatterPoint | null>(null);
+  const [stopFilter, setStopFilter] = useState<StopFilter>('All');
+  const byStops = stopFilter !== 'All';
 
   const watchlist = useFareRoutes();
   useFarePreload(watchlist.routes, today, selectedId);
@@ -254,10 +262,37 @@ export function AirfarePage() {
       selected && reading && history.data ? snapshotsFor(history.data.latestBoards, reading) : [],
     [history.data, selected, reading],
   );
-  const viaSequences = history.data?.viaSequences ?? EMPTY_VIA_SEQUENCES;
-  // A selected month is the only time its intermediate airports matter. The
-  // default map remains a city-pair map and requests no extra coordinates.
-  const viaCodes = useMemo(() => [...new Set(viaSequences.flat())].sort(), [viaSequences]);
+  const allBoards = history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS;
+  const currentSnapshots = useMemo(
+    () => filterBoards(allBoards, stopFilter),
+    [allBoards, stopFilter],
+  );
+  const monthFlights = useMemo(
+    () => (reading ? flightPoints(currentSnapshots, scatterWindow(reading, 'month')) : []),
+    [currentSnapshots, reading],
+  );
+  const focusedFlight =
+    pinnedFlight && matchesStops(pinnedFlight.transfers, stopFilter) ? pinnedFlight : null;
+  const mapFlights = useMemo(
+    () => (focusedFlight ? [focusedFlight] : monthFlights),
+    [focusedFlight, monthFlights],
+  );
+  const viaSequences = useMemo(() => {
+    const sequences = new Map<string, string[]>();
+    for (const { transfers, viaPoints } of mapFlights) {
+      if (transfers > 0 && Array.isArray(viaPoints) && viaPoints.length === transfers) {
+        sequences.set(viaPoints.join('>'), viaPoints);
+      }
+    }
+    return [...sequences.values()];
+  }, [mapFlights]);
+  // Keep the month's airport lookup warm as the filter changes. A pinned flight
+  // from a neighbouring month can contribute additional airports.
+  const monthSequences = history.data?.viaSequences ?? EMPTY_VIA_SEQUENCES;
+  const viaCodes = useMemo(
+    () => [...new Set([...monthSequences.flat(), ...viaSequences.flat()])].sort(),
+    [monthSequences, viaSequences],
+  );
   const airports = useAirports(viaCodes);
 
   /*
@@ -273,11 +308,14 @@ export function AirfarePage() {
    */
   const watchedSnapshots = useMemo(
     () =>
-      snapshotsForMonths(
-        [...(history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS), ...secondaryBoards],
-        watchedMonths,
+      filterBoards(
+        snapshotsForMonths(
+          [...(history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS), ...secondaryBoards],
+          watchedMonths,
+        ),
+        stopFilter,
       ),
-    [history.data, secondaryBoards, watchedMonths],
+    [history.data, secondaryBoards, watchedMonths, stopFilter],
   );
   const confirmedEmptyDates = useMemo(
     () =>
@@ -317,32 +355,18 @@ export function AirfarePage() {
       followMonth(frameMonth);
     }
   };
-  /*
-   * What this city pair usually costs — a whole-pair server summary, rather
-   * than a calculation over the bounded snapshots used by the charts.
-   *
-   * The summary stays independent of the watched snapshot months and active
-   * `departure`, so its median still describes the pair instead of the frame.
-   *
-   * Dated with `todayIso`, which is the same clock the add form's earliest
-   * departure uses: this figure is worked out afresh every time the page is
-   * read, and the date is how it admits that.
-   */
-  const reference = useMemo(
-    () => pairReference(history.data?.pairReference ?? null, today),
-    [history.data, today],
-  );
+  const allLatest = useMemo(() => cheapestDeparture(allBoards), [allBoards]);
+  const allInsights = useMemo(() => monthInsights(allBoards, allLatest), [allBoards, allLatest]);
+  const allUsual = allInsights?.typical ?? null;
+  const reference = useMemo(() => {
+    return allUsual !== null && reading ? { value: allUsual, month: reading } : null;
+  }, [allUsual, reading]);
 
   // The detail panel says "Cheapest now", so its candidate boards must be
   // confirmed current. The price-history chart still reads `snapshots`.
-  const currentSnapshots = useMemo(
-    () => history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS,
-    [history.data],
-  );
-  const latest = useMemo(() => cheapestDeparture(currentSnapshots), [currentSnapshots]);
-  const insights = useMemo(
-    () => monthInsights(currentSnapshots, latest),
-    [currentSnapshots, latest],
+  const latest = useMemo(
+    () => (byStops ? cheapestDeparture(currentSnapshots) : allLatest),
+    [byStops, currentSnapshots, allLatest],
   );
   const health = history.data?.health ?? null;
   const stopRoutes = useMemo(() => {
@@ -459,12 +483,21 @@ export function AirfarePage() {
   );
 
   // Chart navigation must not redraw the globe when its inputs are unchanged.
+  const flightFocus = focusedFlight
+    ? focusedFlight.transfers === 0
+      ? 'direct'
+      : 'connection'
+    : null;
+  const showDirect = mapFlights.some((flight) => flight.transfers === 0);
   const map = useMemo(
     () => (
       <RouteMap
         error={airports.isError}
         routes={geometries}
         stopRoutes={stopRoutes}
+        flightFocus={flightFocus}
+        showDirect={showDirect}
+        stopFilter={stopFilter}
         selectedId={selectedKey}
         onSelect={(id) => {
           if (id === null) return;
@@ -476,7 +509,17 @@ export function AirfarePage() {
         onProjectionChange={setProjection}
       />
     ),
-    [geometries, stopRoutes, selectedKey, colours, projection, airports.isError],
+    [
+      geometries,
+      stopRoutes,
+      flightFocus,
+      showDirect,
+      stopFilter,
+      selectedKey,
+      colours,
+      projection,
+      airports.isError,
+    ],
   );
 
   return (
@@ -484,6 +527,11 @@ export function AirfarePage() {
       <div className={styles.top}>
         <Panel className={styles.mapPanel}>
           {map}
+          {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.isFetching && (
+            <p className={styles.note} role="status">
+              Stop locations unavailable for this flight.
+            </p>
+          )}
           {undrawn > 0 ? (
             <p className={styles.note}>
               {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
@@ -602,10 +650,8 @@ export function AirfarePage() {
             <RouteDetail
               route={selected}
               latest={latest}
-              insights={insights}
+              insights={allInsights}
               health={health}
-              availabilityKnown={history.data?.availabilityKnown ?? false}
-              detailExpired={history.data?.retention?.detailExpired ?? false}
               /* A pending archive is not an empty one; keep the detail's loading copy honest. */
               loading={history.isPending}
             />
@@ -618,6 +664,9 @@ export function AirfarePage() {
           aria-busy={history.isPreviousData && history.isFetching}
         >
           <AnalysisPanel
+            stopFilter={stopFilter}
+            onStopFilterChange={setStopFilter}
+            onPinnedFlightChange={setPinnedFlight}
             detailExpired={history.data?.retention?.detailExpired ?? false}
             updatingMonth={history.isPreviousData && history.isFetching ? activeMonth : null}
             unavailableMonths={unavailableMonths}
@@ -636,7 +685,7 @@ export function AirfarePage() {
             priceDays={history.data?.priceDays}
             providerDays={history.data?.providerDays}
             unsoldDays={history.data?.unsoldDays}
-            curve={calendar.data?.horizon ?? null}
+            curve={byStops ? null : (calendar.data?.horizon ?? null)}
             /*
             `isPending` is false on a failed query, so passing it alone left a
             500 from `/api/fares/calendar` rendering as "no booking horizon
@@ -644,8 +693,8 @@ export function AirfarePage() {
             fact about the route's fares. Both halves of the query's state now
             travel, and the chart has three branches rather than two — 12.237.
           */
-            curveLoading={calendar.isPending}
-            curveError={calendar.error}
+            curveLoading={!byStops && calendar.isPending}
+            curveError={byStops ? null : calendar.error}
             reference={reference}
             granularity={granularity}
             onGranularityChange={(next) => {

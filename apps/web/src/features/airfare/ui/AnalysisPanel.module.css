@@ -7,9 +7,12 @@
   column-gap: 8px;
 }
 
-.head > [role='group']:not(.monthSteps) {
+.filters {
   grid-area: period;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .chartTitle {
@@ -87,7 +90,6 @@
   min-width: 0;
   height: calc(var(--plot-height) + var(--readout-height));
   overflow: auto;
-  scrollbar-width: thin;
 }
 
 .body svg[role='img'],

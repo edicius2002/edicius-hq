@@ -80,11 +80,6 @@
  * The scroller. The fields above it stay put: they are what the panel is for,
  * and a watchlist long enough to scroll is exactly when you least want the way
  * to add to it scrolled away.
- *
- * The scrollbar is drawn thin rather than hidden, and is the second half of
- * the answer to "is there more below" — the platform's own, which cannot be
- * out of step with the box it belongs to. The shadow above is the half that
- * survives an overlay scrollbar that has faded out.
  */
 .list {
   list-style: none;
@@ -96,8 +91,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border) transparent;
 }
 
 /* The placeholders use the same row tracks as a watched route at each width. */
@@ -572,7 +565,6 @@
     flex-wrap: nowrap;
     gap: 4px;
     overflow-x: auto;
-    scrollbar-width: thin;
   }
   .monthTab {
     flex: none;

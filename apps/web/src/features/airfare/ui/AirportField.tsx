@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { useQuery } from '@tanstack/react-query';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { airportLookup } from '../data/airportLookup';
 import type { AirportMatch } from '@/shared/api/fares';
 
@@ -162,12 +163,13 @@ export function AirportField({
               align === 'right' ? `${styles.lookupStatus} ${styles.leftwards}` : styles.lookupStatus
             }
             role="status"
+            aria-label={lookup.data === undefined ? 'Searching airports' : undefined}
           >
-            {lookup.isError
-              ? 'Airport search unavailable.'
-              : lookup.isFetching
-                ? 'Searching airports...'
-                : 'No matching airports.'}
+            {lookup.data === undefined ? (
+              <Skeleton width={110} height={12} />
+            ) : (
+              'No matching airports.'
+            )}
           </span>
         ) : null}
         {open ? (

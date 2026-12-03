@@ -354,12 +354,6 @@ describe('RouteMap', () => {
     expect(screen.getByRole('group', { name: 'Map projection' })).toBeInTheDocument();
   });
 
-  it('keeps the globe visible without a retry button when airport data fails', () => {
-    renderMap({ routes: [], error: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load map data');
-    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
-  });
-
   it('keeps projection inside the map and leaves zoom to gestures on phones', () => {
     vi.stubGlobal('matchMedia', () => ({
       matches: true,

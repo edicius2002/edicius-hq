@@ -1,6 +1,6 @@
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { airportLookup } from '../data/airportLookup';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 
 import {
   DEFAULT_CURRENCY,
@@ -20,11 +20,13 @@ import {
 } from '@/features/airfare/lib/monthChips';
 import { useFareCalendar } from '@/features/airfare/hooks/useFareCalendar';
 import { AirportField } from '@/features/airfare/ui/AirportField';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { Button } from '@/shared/ui/Button';
 
 import styles from './RouteEditor.module.css';
 
 type RouteEditorProps = {
+  loadingRoutes?: boolean;
   /** Today, `YYYY-MM-DD`. Passed in rather than read, so tests do not drift. */
   today: string;
   /** The watch loaded into the form, or null while it is adding. */
@@ -36,7 +38,36 @@ type RouteEditorProps = {
   onCancel: () => void;
 };
 
+type AirportCheck = { field: 'origin' | 'destination'; code: string };
+
+function AirportVerification({
+  checks,
+  onComplete,
+}: {
+  checks: AirportCheck[];
+  onComplete: (missing?: AirportCheck) => void;
+}) {
+  const results = useQueries({ queries: checks.map(({ code }) => airportLookup(code)) });
+  // A submitted code needs a fresh catalogue answer even if suggestions are cached.
+  const answers = results.map((result) => (result.isStale ? undefined : result.data));
+  const missing = checks.find(({ code }, index) => {
+    const data = answers[index];
+    return data !== undefined && !data.matches.some((match) => match.code === code);
+  });
+  const ready = missing !== undefined || answers.every((answer) => answer !== undefined);
+  const complete = useEffectEvent(onComplete);
+  const delivered = useRef(false);
+  useEffect(() => {
+    if (ready && !delivered.current) {
+      delivered.current = true;
+      complete(missing);
+    }
+  }, [ready, missing]);
+  return <Skeleton width={64} height={12} />;
+}
+
 export function RouteEditor({
+  loadingRoutes = false,
   today,
   editing,
   watched,
@@ -51,20 +82,11 @@ export function RouteEditor({
   const [months, setMonths] = useState<string[]>(() => (editing ? [...editing.months] : []));
   const [error, setError] = useState<string | null>(null);
 
-  const client = useQueryClient();
   const selected = useRef({ origin: '', destination: '' });
-  const generation = useRef(0);
-  const [checking, setChecking] = useState(false);
-  useEffect(
-    () => () => {
-      generation.current++;
-    },
-    [],
-  );
+  const [checks, setChecks] = useState<AirportCheck[] | null>(null);
 
   function draftChanged() {
-    generation.current++;
-    setChecking(false);
+    setChecks(null);
     setError(null);
   }
 
@@ -77,13 +99,14 @@ export function RouteEditor({
 
   const thisMonth = monthOf(today);
   const pair = { origin: normalizeCode(origin), destination: normalizeCode(destination) };
-  const calendar = useFareCalendar(
+  const calendarPair =
     isAirportCode(pair.origin) &&
-      isAirportCode(pair.destination) &&
-      pair.origin !== pair.destination
+    isAirportCode(pair.destination) &&
+    pair.origin !== pair.destination
       ? pair
-      : null,
-  );
+      : null;
+  const calendar = useFareCalendar(calendarPair);
+  const calendarLoading = calendarPair !== null && calendar.data === undefined;
   const available = departureMonths(today, calendar.data?.horizon);
   const years = [...new Set(available.map((month) => month.slice(0, 4)))].join('/');
   const unavailableSelection = months.filter((month) => !available.includes(month));
@@ -105,9 +128,9 @@ export function RouteEditor({
     draftChanged();
   }
 
-  async function submit(event: FormEvent) {
+  function submit(event: FormEvent) {
     event.preventDefault();
-    if (checking || (editing && !changed)) return;
+    if (loadingRoutes || checks !== null || (editing && !changed)) return;
 
     if (!isAirportCode(origin) || !isAirportCode(destination)) {
       setError('Origin and destination must be three-letter IATA codes.');
@@ -178,33 +201,23 @@ export function RouteEditor({
       return;
     }
 
-    const attempt = ++generation.current;
-    setChecking(true);
     setError(null);
-    try {
-      const fields = ['origin', 'destination'] as const;
-      const valid = await Promise.all(
-        fields.map(async (field) => {
-          const code = pair[field];
-          if (selected.current[field] === code) return true;
-          const { matches } = await client.fetchQuery(airportLookup(code));
-          return matches.some((match) => match.code === code);
-        }),
-      );
-      if (generation.current !== attempt) return;
-      const missing = fields.find((_, i) => !valid[i]);
-      if (missing) {
-        setError(`The ${missing} is not in the airport catalog. Choose an airport from the list.`);
-        return;
-      }
-    } catch {
-      if (generation.current === attempt)
-        setError('Could not verify the airports. Please try again.');
-      return;
-    } finally {
-      if (generation.current === attempt) setChecking(false);
-    }
+    const fields = ['origin', 'destination'] as const;
+    setChecks(
+      fields
+        .filter((field) => selected.current[field] !== pair[field])
+        .map((field) => ({ field, code: pair[field] })),
+    );
+  }
 
+  function finishVerification(missing?: AirportCheck) {
+    setChecks(null);
+    if (missing) {
+      setError(
+        `The ${missing.field} is not in the airport catalog. Choose an airport from the list.`,
+      );
+      return;
+    }
     const next: FareRoute = {
       ...pair,
       months: [...months].sort(),
@@ -230,7 +243,7 @@ export function RouteEditor({
   return (
     <form
       className={styles.form}
-      onSubmit={(event) => void submit(event)}
+      onSubmit={submit}
       aria-label={editing ? `Edit the watch on ${routeLabel(editing)}` : 'Add a route to watch'}
     >
       <div className={styles.airports}>
@@ -260,37 +273,48 @@ export function RouteEditor({
         </output>
       </div>
       <div className={styles.months} role="group" aria-label="Departing">
-        {available.map((month) => (
-          <button
-            key={month}
-            type="button"
-            className={`${styles.monthChip}${months.includes(month) ? ` ${styles.monthChipOn}` : ''}`}
-            aria-label={formatFlightMonth(month)}
-            aria-pressed={months.includes(month)}
-            onClick={() => toggle(month)}
-          >
-            {shortMonth(month)}
-          </button>
-        ))}
-        {available.length === 0 && (
+        {calendarLoading ? (
+          <span role="status" aria-label="Loading departure months">
+            <Skeleton width={120} height={24} />
+          </span>
+        ) : (
+          available.map((month) => (
+            <button
+              key={month}
+              type="button"
+              className={`${styles.monthChip}${months.includes(month) ? ` ${styles.monthChipOn}` : ''}`}
+              aria-label={formatFlightMonth(month)}
+              aria-pressed={months.includes(month)}
+              onClick={() => toggle(month)}
+            >
+              {shortMonth(month)}
+            </button>
+          ))
+        )}
+        {!calendarLoading && available.length === 0 && (
           <p className={styles.note}>No upcoming months with recorded fares.</p>
         )}
       </div>
       <Button
         type={editing && !changed ? 'button' : 'submit'}
         variant={editing && !changed ? 'secondary' : 'primary'}
-        disabled={checking}
+        disabled={checks !== null || loadingRoutes}
+        aria-label={checks !== null ? 'Checking airports' : undefined}
         size="small"
         className={styles.submit}
         onClick={editing && !changed ? onCancel : undefined}
       >
-        {checking
-          ? 'Checking airports...'
-          : editing
-            ? changed
-              ? 'Save changes'
-              : 'Cancel'
-            : 'Add'}
+        {checks !== null ? (
+          <AirportVerification checks={checks} onComplete={finishVerification} />
+        ) : editing ? (
+          changed ? (
+            'Save changes'
+          ) : (
+            'Cancel'
+          )
+        ) : (
+          'Add'
+        )}
       </Button>
       {/*
         Warnings use a `status` region, so
@@ -298,9 +322,6 @@ export function RouteEditor({
         leisure — the `alert` node below stays reserved for what stops a save.
       */}
       <div className={styles.notes} role="status">
-        {calendar.isError && !calendar.data && (
-          <p className={styles.note}>Calendar unavailable. Showing the collection window.</p>
-        )}
         {unavailableSelection.map((month) => (
           <button
             type="button"

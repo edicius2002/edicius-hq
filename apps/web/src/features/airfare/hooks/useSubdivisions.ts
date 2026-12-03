@@ -1,3 +1,4 @@
+import { readRecoveryOptions } from '@/shared/api/readRecovery';
 import { useQueries, useQuery } from '@tanstack/react-query';
 
 import { type Subdivisions, readSubdivisions } from '@/features/airfare/lib/subdivisions';
@@ -12,9 +13,7 @@ import { fetchSubdivisionCatalogue, fetchSubdivisions } from '@/shared/api/geogr
  * enough for any of this to matter, so a reader who never closes in still
  * sends no request at all.
  *
- * `retry: false` and no error surface, because there is a working map either
- * way. Without the index the map falls back to detailing the one country under
- * the middle of the frame, which is how it behaved before the index existed.
+ * The basic map stays usable while the index recovers.
  */
 export function useSubdivisionCatalogue(enabled: boolean) {
   return useQuery<Record<string, number>>({
@@ -24,7 +23,7 @@ export function useSubdivisionCatalogue(enabled: boolean) {
     enabled,
     staleTime: Infinity,
     gcTime: Infinity,
-    retry: false,
+    ...readRecoveryOptions,
   });
 }
 
@@ -56,10 +55,7 @@ export function useSubdivisionCatalogue(enabled: boolean) {
  *    which are remembered as `null` rather than re-asked every time the reader
  *    passes over them.
  *
- * `retry: false` for the same reason `fetchSubdivisions` swallows a 404: this
- * is decoration on a working map, and three retries over eleven seconds for a
- * layer nobody has asked for out loud is spending a reader's connection on
- * scenery.
+ * A missing file is cached as an empty result. Transient failures retry while observed.
  */
 export function useSubdivisions(countries: readonly string[]): Subdivisions[] {
   return useQueries({
@@ -69,7 +65,7 @@ export function useSubdivisions(countries: readonly string[]): Subdivisions[] {
         fetchSubdivisions(country, { signal }).then(readSubdivisions),
       staleTime: Infinity,
       gcTime: Infinity,
-      retry: false,
+      ...readRecoveryOptions,
     })),
     combine: arrived,
   });
@@ -99,7 +95,7 @@ export function useSettledSubdivisionCountries(countries: readonly string[]): Re
         fetchSubdivisions(country, { signal }).then(readSubdivisions),
       staleTime: Infinity,
       gcTime: Infinity,
-      retry: false,
+      ...readRecoveryOptions,
     })),
     combine: (results) => settledOf(countries, results),
   });

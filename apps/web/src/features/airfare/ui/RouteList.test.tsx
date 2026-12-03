@@ -6,6 +6,7 @@ import { sharedQueryWrapper } from '@/test/queryWrapper';
 
 vi.mock('@/shared/api/fares', async (original) => ({
   ...(await original<typeof import('@/shared/api/fares')>()),
+  fetchFareCalendar: async () => ({ horizon: null }),
   searchAirports: async (query: string) => ({
     query,
     matches: ['LIM', 'CUZ', 'MAD'].filter((code) => code === query).map((code) => ({ code })),
@@ -71,12 +72,6 @@ describe('RouteList', () => {
     expect(screen.getAllByTestId('route-skeleton')).toHaveLength(10);
     expect(screen.queryByText('No routes watched yet.')).not.toBeInTheDocument();
     expect(screen.getByRole('form', { name: /add a route/i })).toBeInTheDocument();
-  });
-
-  it('keeps a failed route read distinct from a settled empty watchlist', () => {
-    renderList({ routes: [], error: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load watched routes');
-    expect(screen.queryByText('No routes watched yet.')).not.toBeInTheDocument();
   });
 
   it('lists the watched routes', () => {
@@ -287,7 +282,7 @@ describe('RouteList', () => {
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
-  it('shows Cancel for an unchanged route and Save changes only while its fields differ', () => {
+  it('shows Cancel for an unchanged route and Save changes only while its fields differ', async () => {
     const { props } = renderList({ editing: ROUTES[0] });
     const form = screen.getByRole('form', { name: 'Edit the watch on LIM → CUZ' });
     const cancel = () => within(form).getByRole('button', { name: 'Cancel' });
@@ -313,9 +308,9 @@ describe('RouteList', () => {
     });
     expect(cancel()).toBeInTheDocument();
 
-    fireEvent.click(within(form).getByRole('button', { name: 'October 2026' }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'October 2026' }));
     expect(save()).toBeInTheDocument();
-    fireEvent.click(within(form).getByRole('button', { name: 'October 2026' }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'October 2026' }));
     expect(cancel()).toBeInTheDocument();
 
     fireEvent.click(cancel());
@@ -326,7 +321,7 @@ describe('RouteList', () => {
   it('discards unsaved month edits on route change or deselection and saves only on submit', async () => {
     const { props, rerender } = renderList({ editing: ROUTES[0] });
     const form = screen.getByRole('form', { name: 'Edit the watch on LIM → CUZ' });
-    const october = within(form).getByRole('button', { name: 'October 2026' });
+    const october = await within(form).findByRole('button', { name: 'October 2026' });
     fireEvent.click(october);
     expect(october).toHaveAttribute('aria-pressed', 'false');
     expect(within(form).queryByText(/^Dropping\b/)).not.toBeInTheDocument();
@@ -553,7 +548,7 @@ describe('RouteList', () => {
 
     await user.type(screen.getByLabelText('Origin'), 'LIM');
     await user.type(screen.getByLabelText('Destination'), 'MAD');
-    await user.click(within(strip).getByRole('button', { name: 'December 2026' }));
+    await user.click(await within(strip).findByRole('button', { name: 'December 2026' }));
     await user.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(within(strip).queryAllByRole('button', { pressed: true })).toHaveLength(0);

@@ -1,4 +1,5 @@
 import { readRecoveryOptions } from '@/shared/api/readRecovery';
+import { useRetainedData } from '@/shared/lib/useRetainedData';
 import { useQuery } from '@tanstack/react-query';
 
 import { fetchAirports, type Airport } from '@/shared/api/fares';
@@ -11,7 +12,7 @@ import { fetchAirports, type Airport } from '@/shared/api/fares';
  */
 export function useAirports(codes: readonly string[] = []) {
   const requested = [...new Set(codes)].sort();
-  return useQuery<Map<string, Airport>>({
+  const query = useQuery<Map<string, Airport>>({
     queryKey: ['fares', 'airports', requested],
     queryFn: ({ signal }) =>
       fetchAirports(requested, { signal }).then(
@@ -19,10 +20,8 @@ export function useAirports(codes: readonly string[] = []) {
       ),
     ...readRecoveryOptions,
     staleTime: 5 * 60 * 1000,
-    // The codes are the month's stops, so they change once the month arrives —
-    // a new key. Every arc is drawn from this map, and a map that went empty
-    // while the new key loaded erased every arc for a beat on each page load.
-    // The previous answer is still true of every airport it names.
-    placeholderData: (previous) => previous,
   });
+  // Route endpoints remain valid while the new set of intermediate stops retries.
+  const data = useRetainedData('airports', query.data);
+  return { ...query, data, loading: query.data === undefined };
 }

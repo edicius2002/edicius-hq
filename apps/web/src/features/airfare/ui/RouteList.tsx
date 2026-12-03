@@ -71,8 +71,6 @@ type RouteListProps = {
   onMove: (from: string, to: string) => void;
   /** The stored document is being read, including a later refresh. */
   loading?: boolean;
-  /** A failed read is not an empty watchlist. */
-  error?: boolean;
 };
 
 /** Floor percentages so a partial phase never appears complete. */
@@ -185,7 +183,6 @@ export function RouteList({
   onClearEditing,
   onMove,
   loading = false,
-  error = false,
 }: RouteListProps) {
   /*
    * A press on the panel's own background puts the fields back to adding.
@@ -265,6 +262,7 @@ export function RouteList({
         does not have.
       */}
       <RouteEditor
+        loadingRoutes={loading}
         key={editing ? routeId(editing) : 'new'}
         today={today}
         editing={editing}
@@ -274,11 +272,7 @@ export function RouteList({
         onCancel={onClearEditing}
       />
 
-      {error && routes.length === 0 ? (
-        <p className={styles.empty} role="alert">
-          Could not load watched routes.
-        </p>
-      ) : !loading && routes.length === 0 ? (
+      {!loading && routes.length === 0 ? (
         <p className={styles.empty} onClick={clearOnBackdrop}>
           No routes watched yet.
         </p>

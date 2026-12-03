@@ -67,7 +67,16 @@ it('does not retain old-revision flights when the replacement revision fails', a
   const { rerender, unmount } = render(view('1'));
   expect(await screen.findByText('LA 2100')).toBeInTheDocument();
   rerender(view('2'));
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(
+      client
+        .getQueryCache()
+        .find({ exact: false, queryKey: ['fares', 'flightPage', 'AQP', 'LIM', '2026-11', '2'] })
+        ?.state.status,
+    ).toBe('error'),
+  );
+  expect(screen.getAllByTestId('flight-skeleton-row')).toHaveLength(10);
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.queryByText('LA 2100')).not.toBeInTheDocument();
   unmount();
   client.clear();

@@ -1,3 +1,4 @@
+import { readRecoveryOptions } from '@/shared/api/readRecovery';
 import { queryOptions } from '@tanstack/react-query';
 
 import { searchAirports } from '@/shared/api/fares';
@@ -9,6 +10,6 @@ export function airportLookup(text: string) {
     queryFn: ({ signal }) => searchAirports(query, { limit: 8, signal }),
     staleTime: 5 * 60 * 1000,
     networkMode: 'always',
-    retry: false,
+    ...readRecoveryOptions,
   });
 }

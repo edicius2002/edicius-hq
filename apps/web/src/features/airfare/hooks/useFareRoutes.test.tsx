@@ -40,6 +40,16 @@ describe('useFareRoutes storage sync', () => {
     await waitFor(() => expect(api.stored).toEqual({ version: 1, routes }));
   });
 
+  it('keeps an unread watchlist loading until the saved routes arrive', async () => {
+    stubKvStore({ key: 'airfare-routes', readFails: true });
+    const { result } = renderHook(() => useFareRoutes(), { wrapper });
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.loading).toBe(true);
+    stubRoutes({ version: 1, routes: [LIM_SCL] });
+    await waitFor(() => expect(result.current.routes).toEqual([LIM_SCL]));
+    expect(result.current.loading).toBe(false);
+  });
+
   it('persists a removal', async () => {
     const api = stubRoutes({ version: 1, routes: [LIM_SCL] });
     const { result } = renderHook(() => useFareRoutes(), { wrapper });
@@ -126,5 +136,6 @@ describe('useFareRoutes storage sync', () => {
     await waitFor(() => expect(result.current.isFetching).toBe(false));
     expect(result.current.routes).toEqual([]);
     expect(result.current.isError).toBe(false);
+    expect(result.current.loading).toBe(false);
   });
 });

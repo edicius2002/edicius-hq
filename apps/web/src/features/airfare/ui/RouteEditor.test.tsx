@@ -120,15 +120,18 @@ it('invalidates a selection as soon as the user edits the picked code', async ()
   expect(save).not.toHaveBeenCalled();
 });
 
-it('preserves a draft after a failed lookup and validates it again on retry', async () => {
+it('retains the draft and finishes the requested save when the lookup recovers', async () => {
   rpc.mockReturnValue({
     abortSignal: () => Promise.resolve({ data: null, error: { code: 'offline' } }),
   });
   const save = editDestination('cuz');
-  expect(await screen.findByRole('alert')).toHaveTextContent(/try again/i);
+  await waitFor(() =>
+    expect(rpc).toHaveBeenCalledWith('search_owner_airports', { p_query: 'CUZ', p_limit: 8 }),
+  );
+  expect(screen.getByRole('button', { name: 'Checking airports' })).toBeDisabled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
   mockLookup(result);
-  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledWith('LIM|MAD', { ...route, destination: 'CUZ' }),
   );

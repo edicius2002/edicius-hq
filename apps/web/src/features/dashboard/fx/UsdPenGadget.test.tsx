@@ -169,7 +169,7 @@ it('keeps source order despite saved favorites and names the selected chart', as
     favorites: ['sbs'],
   });
 });
-it('distinguishes missing data and load failures; excludes stale quotes from ranking', async () => {
+it('shows the history skeleton for an empty range and excludes stale quotes from ranking', async () => {
   data.fetchLatest.mockResolvedValue([{ ...row, observed_at: '2026-09-20T00:00:00Z' }]);
   data.fetchHistory.mockResolvedValue({ points: [], aggregation: 'daily' });
   mount();
@@ -183,9 +183,8 @@ it('distinguishes missing data and load failures; excludes stale quotes from ran
     for (const cell of within(sourceRow).getAllByRole('cell').slice(1))
       expect(cell).toBeEmptyDOMElement();
   }
-  expect(await screen.findByRole('region', { name: 'Kambista USD/PEN history' })).toHaveTextContent(
-    'No observations in this range.',
-  );
+  expect(screen.getByRole('status', { name: 'Loading history' })).toBeVisible();
+  expect(screen.queryByText(/No observations in this range/)).not.toBeInTheDocument();
 });
 
 it('shows published Lima hours for all providers and identifies the two daily references', async () => {
@@ -218,7 +217,9 @@ it('keeps dated prior references and failed histories distinguishable beside val
   const sbs = screen.getByRole('button', { name: 'Select SBS reference' }).closest('tr')!;
   expect(await within(sbs).findByText('Latest · Sep 25, 2026')).toBeVisible();
   expect(within(sbs).getByText('3.710')).toBeVisible();
-  expect(await screen.findByText('History unavailable')).toBeVisible();
+  const bcrp = screen.getByRole('button', { name: /Select BCRP/ }).closest('tr')!;
+  expect(within(bcrp).getByRole('status', { name: 'Loading history' })).toBeVisible();
+  expect(screen.queryByText(/History unavailable/i)).not.toBeInTheDocument();
   expect(chart.querySelectorAll('g[data-source]')).toHaveLength(7);
   await user.click(screen.getByRole('button', { name: 'Select Rextie' }));
   expect(await screen.findByRole('slider', { name: 'Rextie history point' })).toBeVisible();
@@ -228,9 +229,33 @@ it('retains same-source data on refresh failure without a retry button', async (
   await screen.findByRole('slider');
   data.fetchHistory.mockRejectedValue(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'history'] });
-  expect(screen.queryByText(/Could not refresh history/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Refresh failed|Could not refresh history/i)).not.toBeInTheDocument();
   expect(screen.getByRole('slider')).toBeVisible();
   expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+});
+it('keeps the history skeleton through failed reads until an automatic retry succeeds', async () => {
+  vi.useFakeTimers();
+  let client: QueryClient | undefined;
+  try {
+    data.fetchHistory
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'));
+    client = mount();
+    for (const delay of [10, 500]) {
+      await act(() => vi.advanceTimersByTimeAsync(delay));
+      const loading = screen.getByRole('status', { name: 'Loading history' });
+      expect(loading.querySelectorAll('[data-skeleton-line]')).toHaveLength(2);
+      expect(screen.queryByText(/History unavailable/i)).not.toBeInTheDocument();
+    }
+    await act(() => vi.advanceTimersByTimeAsync(1_010));
+    expect(data.fetchHistory).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('region', { name: 'Kambista USD/PEN history' })).toBeVisible();
+    expect(screen.queryByRole('status', { name: 'Loading history' })).not.toBeInTheDocument();
+  } finally {
+    cleanup();
+    client?.clear();
+    vi.useRealTimers();
+  }
 });
 it('keeps failed reads quiet and leaves missing prices empty', async () => {
   data.fetchLatest.mockRejectedValue(new Error('offline'));

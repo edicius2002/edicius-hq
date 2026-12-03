@@ -42,12 +42,7 @@ export function FxChart({
     () => chartTimeline(comparison ? comparison.map((s) => s.history) : [history]),
     [comparison, history],
   );
-  if (!points.length)
-    return (
-      <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`}>
-        <div className={styles.message}>No observations in this range.</div>
-      </div>
-    );
+  if (!points.length) return null;
   const index = Math.min(selected ?? points.length - 1, points.length - 1),
     point = points[index];
   const series = comparison ?? [{ history }];

@@ -36,7 +36,6 @@ export function UsdPenGadget({ now }: { now: Date }) {
   const focused = series.find((s) => s.source.id === selected.id) ?? series[0];
   const plotted = focused ? [...series.filter((s) => s !== focused), focused] : undefined;
   const chartHistory = compare ? focused?.history : history.data;
-  const pending = !chartHistory && histories.some((query) => query.isPending);
   const priceCell = (value: number, isBest: boolean) => (
     <>
       <span data-best={isBest || undefined}>{price(value)}</span>
@@ -100,17 +99,10 @@ export function UsdPenGadget({ now }: { now: Date }) {
                   : source.id === selected.id
                     ? history
                     : undefined;
-                const coverage = query?.isError
-                  ? query.data
-                    ? 'Refresh failed'
-                    : 'History unavailable'
-                  : compare && query?.isPending
-                    ? 'Loading history'
-                    : query?.data?.points.length === 0
-                      ? row
-                        ? `Latest · ${quoteTime(row)}`
-                        : 'No observations'
-                      : undefined;
+                const coverage =
+                  query?.data?.points.length === 0 && row
+                    ? `Latest · ${quoteTime(row)}`
+                    : undefined;
                 return (
                   <tr
                     key={source.id}
@@ -143,6 +135,15 @@ export function UsdPenGadget({ now }: { now: Date }) {
                         </button>
                       </div>
                       {coverage && <small className={styles.coverage}>{coverage}</small>}
+                      {compare && !coverage && !query?.data?.points.length && (
+                        <span
+                          className={styles.coverage}
+                          role="status"
+                          aria-label="Loading history"
+                        >
+                          <Skeleton width={48} height={6} />
+                        </span>
+                      )}
                       {status === 'Stale' ? <span className={styles.srOnly}>Stale</span> : null}
                     </td>
                     <td className={styles.buy}>
@@ -184,7 +185,14 @@ export function UsdPenGadget({ now }: { now: Date }) {
           {compare && focused && (
             <div className={styles.inspector}>{focused.source.name} · solid buy / dashed sell</div>
           )}
-          {pending ? (
+          {chartHistory?.points.length ? (
+            <FxChart
+              key={`${focused?.source.id ?? selected.id}:${preferences.range}:${compare}`}
+              history={chartHistory}
+              sourceName={focused?.source.name ?? selected.name}
+              comparison={plotted}
+            />
+          ) : (
             <div className={styles.placeholder} role="status" aria-label="Loading history">
               <div className={styles.historySkeleton} aria-hidden="true">
                 <span className={styles.historyLine} data-skeleton-line>
@@ -198,21 +206,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
                 </span>
               </div>
             </div>
-          ) : null}
-          {chartHistory ? (
-            <FxChart
-              key={`${focused?.source.id ?? selected.id}:${preferences.range}:${compare}`}
-              history={chartHistory}
-              sourceName={focused?.source.name ?? selected.name}
-              comparison={plotted}
-            />
-          ) : !pending ? (
-            <div className={styles.placeholder} role="status">
-              {histories.some((q) => q.isError)
-                ? 'History unavailable.'
-                : 'No observations in this range.'}
-            </div>
-          ) : null}
+          )}
         </div>
       </div>
     </section>

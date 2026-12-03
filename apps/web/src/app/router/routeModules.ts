@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react';
+import { PageModuleError } from './pageLoadError';
 
 // Navigation and speculative loading use the same promise. Rejected attempts
 // are evicted so a transient prefetch failure does not poison the route.
@@ -8,7 +9,7 @@ function moduleLoader(load: () => Promise<{ default: ComponentType }>) {
     if (!pending) {
       pending = load().catch((error: unknown) => {
         pending = undefined;
-        throw error;
+        throw new PageModuleError(error);
       });
     }
     return pending;

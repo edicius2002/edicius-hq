@@ -2,6 +2,8 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import styles from './ErrorView.module.css';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { canReloadPage } from '@/app/router/pageLoadError';
+import { PageRecovery } from './PageRecovery';
 
 type AppErrorBoundaryProps = {
   children: ReactNode;
@@ -26,6 +28,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     const { error } = this.state;
 
     if (error) {
+      if (canReloadPage(error)) return <PageRecovery />;
       return (
         <div className={styles.page} role="alert">
           <PageHeader

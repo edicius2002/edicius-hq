@@ -1,0 +1,66 @@
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.propertyFields {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.diagramSurface {
+  position: relative;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+  background-image: radial-gradient(var(--color-border) 1px, transparent 1px);
+  background-size: 17px 17px;
+}
+.diagramNode {
+  position: absolute;
+  z-index: 1;
+}
+.nodeOne {
+  left: 8%;
+  top: 28%;
+}
+.nodeTwo {
+  right: 13%;
+  top: 16%;
+}
+.nodeThree {
+  right: 27%;
+  bottom: 20%;
+}
+.connector {
+  position: absolute;
+  top: 40%;
+  left: 32%;
+  width: 39%;
+  height: 2px;
+  background: var(--color-border);
+  transform: rotate(-15deg);
+  transform-origin: left;
+}
+.connectorTwo {
+  top: 40%;
+  left: 67%;
+  width: 20%;
+  transform: rotate(72deg);
+}
+.balanceSkeleton {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+}
+
+.propertyFields[data-idle] > span,
+.balanceSkeleton[data-idle] > span {
+  animation: none;
+}

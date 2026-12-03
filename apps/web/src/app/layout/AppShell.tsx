@@ -2,8 +2,7 @@ import { Suspense } from 'react';
 import { Outlet, useLocation, useMatch } from 'react-router-dom';
 
 import { TopNav } from '@/app/layout/TopNav';
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
-import { pageSkeletonForPath } from '@/shared/ui/pageSkeletonForPath';
+import { PageLoader } from '@/shared/ui/PageLoader';
 
 import styles from './AppShell.module.css';
 
@@ -21,7 +20,7 @@ export function AppShell() {
       <main
         className={`${styles.main} ${isSeace ? styles.fullBleed : ''} ${prices ? styles.prices : ''}`}
       >
-        <Suspense fallback={<PageSkeleton page={pageSkeletonForPath(pathname)} />}>
+        <Suspense key={pathname.split('/')[1]} fallback={<PageLoader />}>
           <Outlet />
         </Suspense>
       </main>

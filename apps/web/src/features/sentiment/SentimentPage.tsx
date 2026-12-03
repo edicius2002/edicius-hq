@@ -4,7 +4,7 @@ import { hasSentimentHistory, useSentiment } from '@/features/sentiment/hooks/us
 import { chartLayout, historySpansMoreThanYear } from '@/features/sentiment/lib/chart';
 import { SentimentChart } from '@/features/sentiment/ui/SentimentChart';
 import { Panel } from '@/shared/ui/Panel';
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
+import { PageLoader } from '@/shared/ui/PageLoader';
 
 import styles from './SentimentPage.module.css';
 
@@ -76,7 +76,7 @@ export function SentimentPage() {
   return (
     <section className={styles.page} aria-label="Sentiment">
       {query.isPending ? (
-        <PageSkeleton page="sentiment" />
+        <PageLoader label="Loading sentiment" />
       ) : query.isError && !isEmpty && !hasCompleteHistory ? (
         <Panel className={styles.state} role="alert">
           <p>Sentiment is unavailable. Its data providers may be temporarily unreachable.</p>

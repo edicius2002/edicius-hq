@@ -1,5 +1,5 @@
 import { Skeleton } from './Skeleton';
-import styles from './PageSkeleton.module.css';
+import styles from './FinanceSkeletons.module.css';
 
 export function DiagramSurfaceSkeleton() {
   return (

@@ -19,7 +19,7 @@ import { WeeklyChart } from '@/features/greenlight/ui/WeeklyChart';
 import { formatMoney } from '@/shared/lib/money';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Panel } from '@/shared/ui/Panel';
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
+import { PageLoader } from '@/shared/ui/PageLoader';
 import { SaveStatus } from '@/shared/ui/SaveStatus';
 import { Stat } from '@/shared/ui/Stat';
 
@@ -94,7 +94,7 @@ export function GreenlightPage() {
 
   return (
     <>
-      {saveState === 'loading' || loading ? <PageSkeleton page="greenlight" /> : null}
+      {saveState === 'loading' || loading ? <PageLoader label="Loading greenlight" /> : null}
       <section
         className={styles.page}
         aria-labelledby="page-title"

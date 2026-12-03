@@ -2,9 +2,12 @@ import { isRouteErrorResponse, Link, useRouteError } from 'react-router-dom';
 
 import styles from '@/app/layout/ErrorView.module.css';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { PageRecovery } from '@/app/layout/PageRecovery';
+import { canReloadPage } from './pageLoadError';
 
 export function RouteErrorPage() {
   const error = useRouteError();
+  if (canReloadPage(error)) return <PageRecovery />;
 
   let message = 'An unexpected error occurred.';
   if (isRouteErrorResponse(error)) {

@@ -129,7 +129,7 @@ describe('the narrow shell', () => {
       'href',
       '/sentiment',
     );
-    expect(screen.getByRole('button', { name: 'Add passkey' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add passkey' })).toHaveTextContent(/^Add$/);
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(trigger()).toHaveAttribute('aria-expanded', 'true');
   });
@@ -233,6 +233,7 @@ it('keeps all sections visible in menu order on wide screens', () => {
     'Precios PE',
   ]);
   expect(within(nav).getByRole('link', { current: 'page' })).toHaveTextContent('SEACE');
+  expect(screen.getByRole('button', { name: 'Add passkey' })).toHaveTextContent(/^Add passkey$/);
   swipe([5, 400], [5 + SWIPE_THRESHOLD + 1, 400]);
   expect(screen.queryByTestId('drawer-scrim')).not.toBeInTheDocument();
 });

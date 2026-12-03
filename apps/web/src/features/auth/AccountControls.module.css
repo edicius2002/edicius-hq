@@ -6,6 +6,12 @@
   padding: var(--space-2) var(--space-3);
 }
 
+.controls .addPasskey {
+  justify-self: start;
+  min-width: 44px;
+  min-height: 44px;
+}
+
 .inlineControls {
   display: grid;
   grid-template-columns: auto auto;

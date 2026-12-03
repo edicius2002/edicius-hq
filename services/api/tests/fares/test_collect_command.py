@@ -67,34 +67,47 @@ def test_scheduled_pass_waits_for_a_manual_lock_then_collects_once(monkeypatch, 
     monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
     monkeypatch.setattr(script, "LOCK_WAIT_SECONDS", 2.0, raising=False)
     monkeypatch.setattr(script, "LOCK_RETRY_SECONDS", 0.01, raising=False)
-    waiting = threading.Event()
-
-    def sleep_before_retry(seconds):
-        waiting.set()
-        time.sleep(seconds)
-
-    monkeypatch.setattr(
-        script, "time", SimpleNamespace(monotonic=time.perf_counter, sleep=sleep_before_retry)
-    )
-    collections = []
+    lock_waits = []
     monkeypatch.setattr(
         script,
         "collect_main",
-        lambda: collections.append(True) or 0,
+        lambda: lock_waits.append(elapsed) or 0,
     )
     result = []
+    waiting = threading.Event()
+    released = threading.Event()
+    elapsed = 0.0
+
+    def retry(seconds):
+        nonlocal elapsed
+        elapsed += seconds
+        waiting.set()
+        assert released.wait(timeout=2)
+
+    monkeypatch.setattr(script, "time", SimpleNamespace(monotonic=lambda: elapsed, sleep=retry))
 
     with exclusive_process_lock("airfare"):
         runner = threading.Thread(target=lambda: result.append(script.main()))
         runner.start()
-        assert waiting.wait(timeout=1)
+        assert waiting.wait(timeout=2)
         assert runner.is_alive()
-        assert collections == []
+        assert lock_waits == []
 
+    released.set()
     runner.join(timeout=2)
     assert not runner.is_alive()
     assert result == [0]
-    assert len(collections) == 1
+    assert len(lock_waits) == 1
+    assert lock_waits[0] == 0.01
+
+
+def test_near_pilot_defers_immediately_to_manual_collection(monkeypatch, tmp_path):
+    script = load_collect_script()
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(script, "AIRFARE_NEAR_PILOT", True)
+    monkeypatch.setattr(script, "time", SimpleNamespace(monotonic=time.monotonic))
+    with exclusive_process_lock("airfare"):
+        assert script.main() == 75
 
 
 def test_scheduled_pass_defers_after_bounded_lock_wait(monkeypatch, tmp_path, caplog):

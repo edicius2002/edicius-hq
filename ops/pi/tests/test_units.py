@@ -69,12 +69,14 @@ def test_oneshot_timers_are_persistent_and_jittered(unit: Path) -> None:
     text = unit.read_text(encoding="utf-8")
     assert "OnCalendar=" in text
     assert "Persistent=true" in text
-    expected_jitter = 2 if unit.name == "edicius-fx.timer" else 30
+    expected_jitter = 30 if unit.name == "edicius-sentiment.timer" else 2
     assert f"RandomizedDelaySec={expected_jitter}" in text.splitlines()
 
 
-def test_airfare_timer_runs_every_fifteen_minutes() -> None:
-    assert "OnCalendar=*-*-* *:0/15:00" in (SYSTEMD / "edicius-airfare.timer").read_text(encoding="utf-8")
+def test_airfare_minute_timer_calls_the_durable_slot_gate() -> None:
+    timer = (SYSTEMD / "edicius-airfare.timer").read_text(encoding="utf-8")
+    assert "OnCalendar=minutely" in timer and "AccuracySec=1s" in timer
+    assert "ops/pi/airfare_pilot.py" in (SYSTEMD / "edicius-airfare.service").read_text()
 
 
 def test_sentiment_timer_runs_every_four_hours() -> None:
@@ -87,7 +89,7 @@ def test_timers_run_two_minutes_after_boot_without_losing_calendar_jitter_or_per
     assert "OnBootSec=2min" in text
     assert "OnCalendar=" in text
     assert "Persistent=true" in text
-    expected_jitter = 2 if unit.name == "edicius-fx.timer" else 30
+    expected_jitter = 30 if unit.name == "edicius-sentiment.timer" else 2
     assert f"RandomizedDelaySec={expected_jitter}" in text.splitlines()
 
 

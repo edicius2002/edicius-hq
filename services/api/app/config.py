@@ -358,7 +358,9 @@ HISTORY_HORIZON_DAYS = 200
 # appeared across 11.5 hours. Below half an hour the marginal information is
 # close to zero, and 15 minutes is the point past which we would only be
 # spending the one budget that matters.
-MIN_POLL_MINUTES = 15
+AIRFARE_NEAR_PILOT = os.getenv("AIRFARE_NEAR_PILOT") == "1"
+AIRFARE_CADENCE_STAGE = os.getenv("AIRFARE_CADENCE_STAGE") if AIRFARE_NEAR_PILOT else None
+MIN_POLL_MINUTES = 10 if AIRFARE_NEAR_PILOT else 15
 
 # Polling ceiling. Slower than daily puts us below the resolution of the
 # history Google gives away for free, which is already one point per day.
@@ -458,9 +460,9 @@ BUSIEST_DAY_ON_RECORD = 329
 # of days with a median jump of 14%, while at 150 days it moved on 22% of days
 # by 1.7% — the same frequency carrying a twentieth of the news.
 DEFAULT_CADENCE_MINUTES: tuple[tuple[int, int], ...] = (
-    (14, 30),
-    (45, 60),
-    (120, 240),
+    (14, 10 if AIRFARE_NEAR_PILOT else 30),
+    (45, 30 if AIRFARE_CADENCE_STAGE in {"2", "3"} else 60),
+    (120, 120 if AIRFARE_CADENCE_STAGE == "3" else 240),
     (MAX_DEPARTURE_HORIZON_DAYS, 24 * 60),
 )
 

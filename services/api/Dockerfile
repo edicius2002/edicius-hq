@@ -6,8 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     LOCAL_DATA_DIR=/app/.local-data
 
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+COPY requirements.in .
+RUN pip install --no-cache-dir -r requirements.in
 # Playwright's bundled Node needs libatomic before it can install Chromium.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends libatomic1 \

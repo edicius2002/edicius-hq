@@ -13,7 +13,7 @@ from app.routers import fares as fares_router
 from app.services import kv_store
 from app.services.airfare_data import AirfareData, ImportSnapshotsResult
 from app.services.fare_calendar import FareCalendar
-from app.services.fare_history import FareHistory
+from app.services.fare_history import FareHistory, snapshot_row
 
 
 def _snapshot() -> FareSnapshot:
@@ -296,7 +296,7 @@ def test_import_persists_before_a_failed_incremental_sync_and_remains_exportable
         "version": 1,
         "exportedAt": "2026-08-31T12:00:00Z",
         "routes": _watch()["routes"],
-        "history": {"LIM-CUZ": [fares_router._snapshot_row(_snapshot())]},
+        "history": {"LIM-CUZ": [snapshot_row(_snapshot())]},
     }
     monkeypatch.setattr(fares_router, "AIRFARE_DATA", facade, raising=False)
     monkeypatch.setattr(kv_store, "kv_dir", lambda: tmp_path / "kv")
@@ -312,7 +312,7 @@ def test_import_persists_before_a_failed_incremental_sync_and_remains_exportable
     assert imported.json()["observationsImported"] == 1
     assert facade.events == ["import", "sync"]
     assert json.loads(gzip.decompress(exported.content))["history"]["LIM-CUZ"] == [
-        fares_router._snapshot_row(_snapshot())
+        snapshot_row(_snapshot())
     ]
 
 
@@ -338,7 +338,7 @@ def test_import_without_new_observations_does_not_start_an_incremental_sync(monk
         "version": 1,
         "exportedAt": "2026-08-31T12:00:00Z",
         "routes": _watch()["routes"],
-        "history": {"LIM-CUZ": [fares_router._snapshot_row(_snapshot())]},
+        "history": {"LIM-CUZ": [snapshot_row(_snapshot())]},
     }
     monkeypatch.setattr(fares_router, "AIRFARE_DATA", facade)
     monkeypatch.setattr(kv_store, "kv_dir", lambda: tmp_path / "kv")

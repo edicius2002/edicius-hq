@@ -449,7 +449,7 @@ def test_reference_sources_share_one_http_request_per_reconcile(tmp_path, monkey
     from app.services.fx.collector import collect_once
     from app.services.fx.store import Store
 
-    payload = json.loads((Path(__file__).parent / "fixtures/fx/bcrp.txt").read_text())
+    payload = json.loads((Path(__file__).parent / "fixtures/fx/bcrp.json").read_text())
     payload["periods"][0]["name"] = "01.Oct.26"
     payload["periods"] = payload["periods"][:1]
     payload["periods"][0]["values"] = ["3.41", "3.42", "3.43", "3.46"]
@@ -503,7 +503,7 @@ def test_malformed_source_allows_next_source_and_pending_replay(tmp_path, monkey
     from app.services.fx.collector import collect_once
     from app.services.fx.store import Store
 
-    payload = json.loads((Path(__file__).parent / "fixtures/fx/bcrp.txt").read_text())
+    payload = json.loads((Path(__file__).parent / "fixtures/fx/bcrp.json").read_text())
     payload["config"]["series"][0]["name"] = None
 
     def respond(request):

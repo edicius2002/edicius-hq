@@ -106,9 +106,9 @@ def test_prune_unlinks_shared_venv_without_deleting_cache(tmp_path: Path) -> Non
     (cache / "keep.txt").write_text("keep", encoding="utf-8")
     api = old / "services" / "api"
     api.mkdir(parents=True)
-    (api / "requirements.txt").write_text("", encoding="utf-8")
+    (api / "requirements.in").write_text("", encoding="utf-8")
     subprocess.run(
-        ["git", "-C", str(old), "add", ".gitignore", "services/api/requirements.txt"],
+        ["git", "-C", str(old), "add", ".gitignore", "services/api/requirements.in"],
         check=True,
     )
     subprocess.run(

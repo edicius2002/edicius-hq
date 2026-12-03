@@ -1,0 +1,693 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pi collector deployment, cutover, and rollback</title>
+  </head>
+  <body>
+    <main>
+      <h1>Pi collector deployment, cutover, and rollback</h1>
+      <p>
+        The Supabase migration commands below document the original cutover and are historical.
+        Current collector storage is on the Pi and Neon; use
+        <a href="airfare-retention.html">Airfare retention</a> for the current Airfare retention
+        procedure and verify the deployed <code>DATABASE_URL</code> hostname before any schema or
+        data operation.
+      </p>
+      <p>
+        Use only angle-bracket placeholders in these commands. An exact pinned commit, not a branch
+        name or <code>latest</code>, is activated. No command accepts a secret or cookie as an
+        argument or prints either.
+      </p>
+      <p>
+        Every <code>sh</code> block in this runbook runs in Git Bash on the Windows operator PC;
+        PowerShell is used only for the explicitly fenced cutover/rollback commands.
+      </p>
+      <h2>The only manual actions</h2>
+      <p>All steps are agent/operator executable except the following two actions.</p>
+      <ol>
+        <li>
+          <p>
+            <strong
+              >HUMAN-ONLY — securely install <code>/etc/edicius-hq/collectors.env</code>.</strong
+            >
+            Create the file directly on the Pi through the approved secret channel, with only the
+            names required by <code>ops/pi/install.sh</code>, owner <code>root:root</code>, and mode
+            <code>0600</code>. Never paste, print, screenshot, or put its values in command history.
+          </p>
+        </li>
+        <li>
+          <p>
+            <strong>HUMAN-ONLY — satisfy X login/MFA.</strong> At the approved local Pi console,
+            grant the non-login service identity temporary access to the graphical session, run
+            Chromium directly as that identity, complete X login/MFA into the imported profile,
+            close Chromium, and revoke the display grant. Never export its cookies, tokens, or
+            screenshots:
+          </p>
+          <pre><code class="language-sh">xhost +SI:localuser:edicius-collector
+sudo -u edicius-collector env HOME=/var/lib/edicius-hq DISPLAY=&quot;$DISPLAY&quot; XAUTHORITY=&quot;${XAUTHORITY:-$HOME/.Xauthority}&quot; chromium --user-data-dir=/var/lib/edicius-hq/x-profile https://x.com/thsottiaux
+xhost -SI:localuser:edicius-collector
+</code></pre>
+        </li>
+      </ol>
+      <h2>Checkpoint A: pinned data plane</h2>
+      <p>
+        Keep PC source files, the Windows task, and API watcher unchanged. On the operator checkout,
+        record and verify the exact commit:
+      </p>
+      <pre><code class="language-sh">export COMMIT='&lt;40-hex-pinned-commit&gt;'
+test &quot;$COMMIT&quot; = &quot;$(git rev-parse &quot;$COMMIT&quot;)&quot;
+git status --porcelain
+</code></pre>
+      <p>
+        A credential-injecting operator environment supplies <code>SUPABASE_ACCESS_TOKEN</code> and
+        <code>SUPABASE_DB_URL</code>; neither belongs in a command argument, transcript, or
+        repository file. Docker supplies the available <code>psql</code> client. From that exact
+        checkout, apply and verify schema/RLS and perform idempotent owner bootstrap:
+      </p>
+      <pre><code class="language-sh">cd '&lt;pinned-checkout&gt;'
+npx supabase link --project-ref '&lt;supabase-project-ref&gt;'
+npx supabase db push --linked
+npx supabase migration list --linked
+test -n &quot;${SUPABASE_DB_URL:-}&quot;
+export EDICIUS_OWNER_BOOTSTRAP_ID='&lt;owner-uuid&gt;'
+docker run --rm --env SUPABASE_DB_URL --env EDICIUS_OWNER_BOOTSTRAP_ID postgres:16 sh -ceu &quot;psql \&quot;\$SUPABASE_DB_URL\&quot; -X -v ON_ERROR_STOP=1 -v owner_id=\&quot;\$EDICIUS_OWNER_BOOTSTRAP_ID\&quot; -c \&quot;insert into public.edicius_owners(owner_id) values (:'owner_id'::uuid) on conflict do nothing;\&quot; -c \&quot;select owner_id from public.edicius_owners where owner_id = :'owner_id'::uuid;\&quot;&quot;
+npx supabase test db supabase/tests/collector_data_plane.sql
+</code></pre>
+      <p>
+        The linked migration list must equal the pinned checkout and the bootstrap query must return
+        precisely the owner. RLS tests must pass before deployment.
+      </p>
+      <h2>Checkpoint B: exact Pi release and disabled units</h2>
+      <p>
+        On Debian 13 ARM64, bootstrap the tools, release-local environment, and Chromium. Debian 13
+        may provide Python 3.12 or native Python 3.13; the Pi installer explicitly accepts either,
+        but no other Python version. Node is not needed on the Pi.
+      </p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo apt-get update &amp;&amp; sudo apt-get install --yes git rsync chromium python3 python3-venv python3-pip'
+ssh '&lt;pi-host&gt;' 'sudo install -d -o root -g root -m 0755 /opt/edicius-hq/releases'
+ssh '&lt;pi-host&gt;' &quot;sudo git clone '&lt;repository-url&gt;' /opt/edicius-hq/releases/$COMMIT &amp;&amp; sudo git -C /opt/edicius-hq/releases/$COMMIT checkout --detach '$COMMIT'&quot;
+ssh '&lt;pi-host&gt;' &quot;test '$COMMIT' = \&quot;\$(sudo git -C /opt/edicius-hq/releases/$COMMIT rev-parse HEAD)\&quot;&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo python3 -m venv /opt/edicius-hq/releases/$COMMIT/services/api/.venv &amp;&amp; sudo /opt/edicius-hq/releases/$COMMIT/services/api/.venv/bin/python -m pip install --upgrade pip &amp;&amp; sudo /opt/edicius-hq/releases/$COMMIT/services/api/.venv/bin/python -m pip install --requirement /opt/edicius-hq/releases/$COMMIT/services/api/requirements.in&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/releases/$COMMIT/services/api/.venv/bin/python -c 'import sys; raise SystemExit(sys.version_info[:2] not in ((3, 12), (3, 13)))'&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo ln -sfn /opt/edicius-hq/releases/$COMMIT /opt/edicius-hq/current&quot;
+</code></pre>
+      <p>
+        Perform the first manual action now. Only after it is complete, install the units (the
+        installer intentionally fails without that protected file):
+      </p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/install.sh'
+ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare.timer edicius-sentiment.timer edicius-tweets.service edicius-market.service'
+ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.service'
+</code></pre>
+      <p>
+        The installer also downloads the Playwright-pinned Chromium build into the private shared
+        cache used by the X unit and disabled-unit smoke tests.
+      </p>
+      <p>
+        Each result must be <code>disabled</code>. There is no <code>git pull</code> at boot and no
+        command activates a moving branch.
+      </p>
+      <p>
+        Both one-shot timers also run <code>OnBootSec=2min</code>, retain their calendar schedule,
+        persistent catch-up, and 30-second jitter. An Airfare scan can run across timer ticks.
+        systemd waits for the active scan to finish before starting another.
+      </p>
+      <h2>Investing symbol directory</h2>
+      <p>
+        Apply the market symbol catalog migration to the active database before deploying the Pi and
+        web releases. Use
+        <a href="../neon/migrations/20261201_market_symbol_catalog.sql">the Neon migration</a> or
+        <a href="../supabase/migrations/20261201000000_market_symbol_catalog.sql"
+          >the Supabase migration</a
+        >
+        for the corresponding backend.
+      </p>
+      <p>
+        The market service publishes its first edition at startup and refreshes it every 24 hours. A
+        failed refresh keeps the previous edition and retries after 15 minutes. To verify
+        publication, read <code>version</code> and <code>length(gzip_base64)</code> from
+        <code>public.market_symbol_catalog</code> for the collector owner. In Investing, typing a
+        known ticker should show the local match. <strong>Search provider</strong> explicitly
+        requests a live lookup.
+      </p>
+      <h2>Routine Pi release updates</h2>
+      <p>
+        <code>refs/heads/pi-production</code> is the only source for unattended updates. The
+        <code>edicius-pi-update.timer</code> checks it daily at 08:11 UTC with up to ten minutes of
+        delay, including after a missed run during a power outage. It skips an unchanged commit and
+        accepts only a descendant of the active release. It loads the exact promoted deployment
+        script through Git and holds the deployment lock throughout selection and activation. A
+        failed check leaves the active release in place and is logged by
+        <code>edicius-pi-update.service</code>; the next timer run retries.
+      </p>
+      <p>
+        Promote a reviewed commit by opening a PR <strong>to <code>pi-production</code></strong> and
+        merging it only after CI passes. The promotion branch must start from the current
+        <code>pi-production</code> tip; merge the candidate branch into it when necessary. This
+        keeps the promoted commit descended from the active Pi release. Never force-move the
+        production ref or use a feature branch as the timer target. The first
+        <code>pi-production</code> ref is created at the exact verified Pi commit during rollout.
+      </p>
+      <p>
+        After deploying and verifying the first release with the updater, enable its timer once on
+        <code>bodas</code>:
+      </p>
+      <pre><code class="language-sh">sudo systemctl enable --now edicius-pi-update.timer
+systemctl list-timers --all edicius-pi-update.timer
+journalctl -u edicius-pi-update.service -n 80 --no-pager
+</code></pre>
+      <p>
+        To check immediately, run <code>sudo systemctl start edicius-pi-update.service</code>. To
+        pause updates before a manual rollback, run
+        <code>sudo systemctl disable --now edicius-pi-update.timer</code>. Later deployments
+        preserve that disabled state. Reenable it with
+        <code>sudo systemctl enable --now edicius-pi-update.timer</code> after the production ref is
+        again the desired target.
+      </p>
+      <p>
+        For a manual exact-SHA deployment or rollback, run the reusable Windows launcher from the
+        repository root. Without <code>-Commit</code>, it resolves the current
+        <code>pi-production</code> commit. It asks for the Pi user's <code>sudo</code> password over
+        SSH and verifies the pinned release and active collector units. Do not start a manual
+        Airfare fetch during deployment.
+      </p>
+      <pre><code class="language-powershell">.\deploy-pi.cmd -WhatIf
+.\deploy-pi.cmd
+</code></pre>
+      <p>
+        Use <code>-Commit &lt;full-40-character-sha&gt;</code> to deploy or restore an exact commit,
+        and <code>-PiHost bodas</code> if the Pi is reached by that SSH alias rather than
+        <code>pi-bodas</code>. The launcher prepares dependencies before stopping services, waits
+        for any scheduled pass, refuses to interrupt a manual Airfare fetch, and attempts to restore
+        the prior release and restart the collectors if activation fails. It holds a deployment lock
+        from before it reads the active release until it exits, so a concurrent deployment cannot
+        switch the active checkout during pruning. It reuses an already prepared release with the
+        same commit; it never pulls into an active release. Releases that require Supabase
+        migrations still need their database steps completed before this Pi code update.
+      </p>
+      <p>
+        New releases link <code>services/api/.venv</code> to a root-owned environment under
+        <code>/opt/edicius-hq/venvs</code>, keyed by the Python major/minor version and the exact
+        requirements file. A matching environment is checked and reused without a new
+        <code>pip install</code>; changed requirements are installed in a temporary environment
+        before collectors stop. Existing release-local environments still work for rollback. Do not
+        move or edit ready shared environments, or delete a shared environment while any retained
+        release links to it. Old release-local environments are reclaimed when their releases are
+        safely pruned.
+      </p>
+      <p>
+        After a verified deployment, release retention runs by default. It keeps the active release,
+        the previous rollback release, and the four newest releases. Repeating the already active
+        commit skips pruning because its earlier rollback release is no longer known to that
+        invocation. Only older, clean Git checkouts directly under
+        <code>/opt/edicius-hq/releases</code> are removed; any unexpected entry or mounted/modified
+        checkout is preserved for inspection. A pruning error does not roll back a healthy
+        deployment. This retention never touches <code>/var/lib/edicius-hq</code>, browser profiles,
+        Airfare journals, or database files. For a manual preview on the Pi, run the pinned script
+        without <code>--apply</code> and pass the previous release path with
+        <code>--previous</code>.
+      </p>
+      <h2>Checkpoint C: durable imports and profile</h2>
+      <p>
+        Every <code>/var/lib/edicius-hq</code> destination is created
+        <code>0750 edicius-collector:edicius-collector</code>. Run the shell blocks below in Git
+        Bash on the Windows operator PC; it provides <code>ssh</code>, <code>scp</code>,
+        <code>sha256sum</code>, and POSIX shell syntax. They do not require <code>rsync</code> or
+        local <code>psql</code>. Each upload first lands in a direct-child
+        <code>mktemp</code> directory owned by the unprivileged SSH account; the Pi helper validates
+        and removes only that path while installing the fixed private destination. The source PC is
+        never deleted or overwritten.
+      </p>
+      <p>
+        Perform app-document import dry-run, apply, then apply again to prove idempotency; the
+        transient Pi process reads its service-role secret only from the protected local file. Build
+        a private local staging directory containing only the allowlisted collector-era documents.
+        Do not copy <code>.bak</code> files or the legacy <code>finance</code>/<code
+          >finance-camera-views</code
+        >
+        documents: those remain untouched on the PC and are owned by the earlier Finance migration.
+      </p>
+      <pre><code class="language-sh">KV_STAGE=&quot;$(mktemp -d)&quot;
+for key in prefs watchlist portfolio alert-rules greenlight drawings indicators chart-views airfare-routes greenlight-projector; do
+  source_file='&lt;pc-kv-directory&gt;/'&quot;$key.json&quot;
+  if test -f &quot;$source_file&quot;; then cp -p &quot;$source_file&quot; &quot;$KV_STAGE/&quot;; fi
+done
+STAGE=&quot;$(ssh '&lt;pi-host&gt;' 'mktemp -d /tmp/edicius-transfer.XXXXXXXX')&quot;
+scp -r &quot;$KV_STAGE/.&quot; &quot;&lt;pi-host&gt;:$STAGE/&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/install-staged-transfer.sh kv '$STAGE'&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;'&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;' --apply&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;' --apply&quot;
+</code></pre>
+      <p>
+        The Pi checks the public
+        <a href="https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor">Tibo reading archive</a>
+        every ten minutes. It checks the latest report and two days of records, then verifies new
+        post IDs with X oEmbed. The archive determines discovery latency and coverage. A scan older
+        than twelve hours fails the health check. Both posts and replies use the existing JSONL
+        outbox and cloud replica.
+      </p>
+      <p>
+        Transfer X JSONL/history and its cursor before X is enabled. The collector replays this
+        outbox at startup. Compare file counts and checksums without printing rows, then make the
+        verified copy durable:
+      </p>
+      <pre><code class="language-sh">(cd '&lt;pc-local-data&gt;/tweets' &amp;&amp; find . -type f -print0 | sort -z | xargs -0 sha256sum) &gt; '&lt;pc-x-manifest&gt;'
+STAGE=&quot;$(ssh '&lt;pi-host&gt;' 'mktemp -d /tmp/edicius-transfer.XXXXXXXX')&quot;
+scp -r '&lt;pc-local-data&gt;/tweets/.' &quot;&lt;pi-host&gt;:$STAGE/&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo sh -c 'cd \&quot;$STAGE\&quot; &amp;&amp; find . -type f -print0 | sort -z | xargs -0 sha256sum'&quot; &gt; '&lt;pi-x-manifest&gt;'
+wc -l '&lt;pc-x-manifest&gt;' '&lt;pi-x-manifest&gt;'
+diff -u '&lt;pc-x-manifest&gt;' '&lt;pi-x-manifest&gt;'
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/install-staged-transfer.sh tweets '$STAGE' &amp;&amp; sudo mv /var/lib/edicius-hq/migration-input/tweets /var/lib/edicius-hq/tweets&quot;
+</code></pre>
+      <p>
+        Transfer the Airfare archive, sync cursor, and journals together. It refuses an existing Pi
+        archive, verifies count/checksum equality, and never truncates Supabase, the Pi journal, or
+        the PC source:
+      </p>
+      <pre><code class="language-sh">(cd '&lt;pc-local-data&gt;/fares' &amp;&amp; find . -type f -print0 | sort -z | xargs -0 sha256sum) &gt; '&lt;pc-airfare-manifest&gt;'
+STAGE=&quot;$(ssh '&lt;pi-host&gt;' 'mktemp -d /tmp/edicius-transfer.XXXXXXXX')&quot;
+scp -r '&lt;pc-local-data&gt;/fares/.' &quot;&lt;pi-host&gt;:$STAGE/&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo sh -c 'cd \&quot;$STAGE\&quot; &amp;&amp; find . -type f -print0 | sort -z | xargs -0 sha256sum'&quot; &gt; '&lt;pi-airfare-manifest&gt;'
+wc -l '&lt;pc-airfare-manifest&gt;' '&lt;pi-airfare-manifest&gt;'
+diff -u '&lt;pc-airfare-manifest&gt;' '&lt;pi-airfare-manifest&gt;'
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/install-staged-transfer.sh fares '$STAGE' &amp;&amp; sudo mv /var/lib/edicius-hq/migration-input/fares /var/lib/edicius-hq/fares&quot;
+</code></pre>
+      <p>
+        Transfer a private profile staging directory with the same privileged path, then invoke its
+        importer. The importer allows the empty target created by <code>install.sh</code>, but a
+        non-empty different target requires an explicit dated backup/replace decision:
+      </p>
+      <pre><code class="language-sh">STAGE=&quot;$(ssh '&lt;pi-host&gt;' 'mktemp -d /tmp/edicius-transfer.XXXXXXXX')&quot;
+scp -r '&lt;pc-profile-staging-directory&gt;/.' &quot;&lt;pi-host&gt;:$STAGE/&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/install-staged-transfer.sh x-profile '$STAGE'&quot;
+ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/import-x-profile.sh --dry-run /var/lib/edicius-hq/migration-input/x-profile'
+ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/import-x-profile.sh /var/lib/edicius-hq/migration-input/x-profile'
+</code></pre>
+      <p>
+        Perform the second manual action now. Then run disabled-unit verification and one-shot
+        tests; no unit is enabled here:
+      </p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/verify.sh'
+ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/verify.sh --live sentiment'
+ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/verify.sh --live x-posts'
+ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/verify.sh --live market'
+ssh '&lt;pi-host&gt;' 'sudo systemctl start edicius-airfare.service &amp;&amp; sudo systemctl start edicius-sentiment.service'
+ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-airfare.service -u edicius-sentiment.service --since '-15 minutes' --no-pager&quot;
+</code></pre>
+      <p>
+        Checkpoint C passes when imports are idempotent, source/destination manifests match, the
+        profile is private, and unit verification/one-shots are healthy.
+      </p>
+      <h2>Market Broadcast rollout checks</h2>
+      <ol>
+        <li>Confirm <code>edicius-market.service</code> is enabled and active on the Pi.</li>
+        <li>Confirm the deployed commit equals the merged commit.</li>
+        <li>Open Investing and verify the Realtime channel reaches <code>SUBSCRIBED</code>.</li>
+        <li>
+          During an active provider move, verify the visible tick arrives within the 500 ms
+          publication window plus network latency.
+        </li>
+        <li>
+          Query <code>market_quotes</code> twice 10 seconds apart and verify
+          <code>fetched_at</code> does not advance from live ticks; repeat after 60–90 seconds and
+          verify a complete snapshot advances.
+        </li>
+        <li>
+          Check Supabase Realtime errors and Disk IO after rollout. Roll back the Pi release if
+          private-channel joins fail or snapshot freshness exceeds 90 seconds.
+        </li>
+      </ol>
+      <h2>Airfare synchronization after a release change</h2>
+      <p>
+        <a href="../ops/pi/deploy-release.sh">The release script</a> invalidates baseline
+        acknowledgments during both upgrades and rollbacks. The next sync replays the baseline once.
+        Keep the Pi source journals and let that replay finish. For a full reconciliation, run
+        <code>scripts/fares-supabase.py --verify</code> with the release's Python interpreter and
+        collector environment. This compares the full local source and destination manifests. An
+        empty destination manifest from an incremental run means the destination was not measured.
+        If saving a report, choose a path outside the archive and watch document.
+      </p>
+      <h2>Operational record retention</h2>
+      <p>
+        On the configured Neon branch, check that the collector role can execute
+        <code>select public.prune_operational_history(false, 500);</code>. Review the candidate
+        counts for completed or failed Airfare import runs and terminal collector requests older
+        than seven days. The Pi release verifier runs this dry run as the service account. The job
+        preserves active requests, running imports, market bars and fare history.
+      </p>
+      <p>
+        After reviewing the counts, enable
+        <code>sudo systemctl enable --now edicius-retention.timer</code>. Inspect
+        <code>sudo journalctl -u edicius-retention.service</code> after the first run and repeat the
+        read-only query. Each apply call removes up to 500 rows per table. A job can run up to 20
+        batches. To stop future runs, use
+        <code>sudo systemctl disable --now edicius-retention.timer</code>. Deleted rows require a
+        backup to restore. For the separate departure-data policy, see
+        <a href="airfare-retention.html">Airfare departure retention</a>.
+      </p>
+      <h2>Scheduled Airfare failures</h2>
+      <p>
+        Apply
+        <a href="../neon/migrations/20261130_airfare_run_failures.sql"
+          >the collector run migration</a
+        >
+        to Neon before activating this Pi release. Existing runs keep their original counters and
+        have null failure details.
+      </p>
+      <p>
+        For a failed scheduled run, read <code>records_seen</code>, <code>records_written</code>,
+        <code>records_failed</code> and <code>failure_details</code> together. The checks list gives
+        the route, query kind, error code and, for boards, departure date. A calendar refusal with
+        provider status 13 is recorded as <code>calendar-status-13</code>. A board response without
+        its expected data block is recorded as <code>missing-board-data</code>. The Pi journal also
+        reports the HTTP status, media type and byte count for that response. To verify recovery,
+        match the route and query kind, and the board date when present, against a later collection.
+        A successful pass can cover other routes.
+      </p>
+      <p>
+        The daily retention job waits up to five minutes for the shared Airfare lock. If it still
+        exits with status 75, check the active collector or sync job before rerunning retention.
+      </p>
+      <h2>Manual Airfare request worker activation gate</h2>
+      <p>
+        This branch only prepares the gate. It does not execute these commands against the Pi or
+        hosted Supabase, and installation leaves
+        <code>edicius-airfare-requests.service</code> disabled. Run this section only after the
+        pinned schema, release, protected environment, archive import, and disabled-unit
+        verification above have passed.
+      </p>
+      <p>
+        First prove the installed unit is disabled, start it without enabling it, and require a
+        post-start heartbeat. These commands run from the same Git Bash operator shell used above:
+      </p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'test &quot;$(sudo systemctl is-enabled edicius-airfare-requests.service 2&gt;/dev/null || true)&quot; = disabled'
+REQUEST_CUTOFF=&quot;$(date -u +%Y-%m-%dT%H:%M:%SZ)&quot;
+ssh '&lt;pi-host&gt;' 'sudo systemctl start edicius-airfare-requests.service'
+ssh '&lt;pi-host&gt;' 'sudo systemctl is-active edicius-airfare-requests.service'
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/check-collector-run.py airfare-requests --cutoff '$REQUEST_CUTOFF' --wait-seconds 90&quot;
+ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-airfare-requests.service --since '$REQUEST_CUTOFF' --no-pager&quot;
+</code></pre>
+      <p>
+        For the one manual Airfare canary, open the deployed Airfare page as the owner, choose a
+        live route/month, and press its circular refresh control once. The accepted notification
+        must appear, the row must show its spinner/progress, and the completion notification must
+        appear only after the Pi archive has synced to Supabase. Record no payload or provider
+        response. In the operator shell, prove that the owner request completed after sync:
+      </p>
+      <pre><code class="language-sh">CANARY_STATE=&quot;$(docker run --rm --env SUPABASE_DB_URL --env REQUEST_CUTOFF --env EDICIUS_OWNER_BOOTSTRAP_ID postgres:16 sh -ceu &quot;psql \&quot;\$SUPABASE_DB_URL\&quot; -X -A -t -v ON_ERROR_STOP=1 -v owner_id=\&quot;\$EDICIUS_OWNER_BOOTSTRAP_ID\&quot; -v cutoff=\&quot;\$REQUEST_CUTOFF\&quot; -c \&quot;select status || '|' || (result-&gt;&gt;'synced') from public.collector_requests where owner_id = :'owner_id'::uuid and operation = 'airfare-route' and created_at &gt;= :'cutoff'::timestamptz and status = 'complete' and result-&gt;&gt;'synced' = 'true' order by created_at desc limit 1;\&quot;&quot;)&quot;
+test &quot;$CANARY_STATE&quot; = 'complete|true'
+</code></pre>
+      <p>
+        Before activation, prove stale health removes the control: stop the worker, wait past the
+        90-second health window, refresh the Airfare page, and confirm the circular refresh control
+        is absent while the scheduled-Airfare status remains. Then explicitly activate only the
+        manual request worker and repeat the heartbeat check with a new cutoff:
+      </p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo systemctl stop edicius-airfare-requests.service'
+sleep 91
+REQUEST_CUTOFF=&quot;$(date -u +%Y-%m-%dT%H:%M:%SZ)&quot;
+ssh '&lt;pi-host&gt;' 'sudo systemctl enable --now edicius-airfare-requests.service'
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/check-collector-run.py airfare-requests --cutoff '$REQUEST_CUTOFF' --wait-seconds 90&quot;
+ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.service &amp;&amp; sudo systemctl is-active edicius-airfare-requests.service'
+</code></pre>
+      <h2>USD/PEN collector activation</h2>
+      <p>
+        <code>edicius-fx.timer</code> runs <code>scripts/fx-collect.py</code> every 60 seconds on
+        UTC calendar slots, including when the Pi's Europe/London clock changes. The timer allows 2
+        seconds of random delay and 1 second of accuracy; successful commercial fetches become
+        eligible again after 55 seconds to tolerate that variation. Each pass captures the seven
+        commercial houses and, when due (every 4 hours), the BCRP interbank and SBS references,
+        reconciling the last 14 days of references. Rows go to a durable
+        <code>observations</code> table and a replication outbox in
+        <code>/var/lib/edicius-hq/fx/outbox.sqlite</code> in one SQLite transaction. A remote
+        acknowledgement deletes only the outbox row. A remote outage delays replication without
+        discarding the Pi observation. The installer ships the units but never enables them, and
+        routine releases pause the FX timer only after it has been enabled.
+      </p>
+      <p>
+        History for every source starts at 2026-10-01 00:00 America/Lima (2026-10-01T05:00:00Z).
+        Earlier data is intentionally absent. No upstream historical backfill is attempted. The
+        existing remote observations from that date are imported into SQLite before authority
+        changes. No house publishes a downloadable archive. SBS is read through the BCRP series, not
+        from the SBS site, and SUNAT and Cuanto Está el Dólar are not collected.
+      </p>
+      <ol>
+        <li>
+          <p>
+            Apply <code>supabase/migrations/20260929000000_fx_observations.sql</code> with the
+            Checkpoint A commands from the release commit, then run its RLS tests:
+          </p>
+          <pre><code class="language-sh">npx supabase db push --linked
+npx supabase test db supabase/tests/fx_observations.sql
+</code></pre>
+        </li>
+        <li>
+          <p>
+            Deploy that commit with
+            <code>.\deploy-pi.cmd -Commit &lt;full-40-character-sha&gt;</code>. The FX timer stays
+            disabled.
+          </p>
+        </li>
+        <li>
+          <p>Run one bounded, writing pass as the service identity, and confirm its run:</p>
+          <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo /opt/edicius-hq/current/ops/pi/verify.sh --live fx'
+ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/services/api/.venv/bin/python /opt/edicius-hq/current/ops/pi/check-collector-run.py fx --cutoff '&lt;utc-time-before-step-3&gt;' --require-complete&quot;
+</code></pre>
+          <p>
+            The pass exits non-zero when any single source fails. Read the journal for the failing
+            source before activating; one house being down does not stop the others from being
+            written.
+          </p>
+        </li>
+        <li>
+          <p>Enable the schedule and watch the first timed passes:</p>
+          <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo systemctl enable --now edicius-fx.timer'
+ssh '&lt;pi-host&gt;' 'systemctl list-timers edicius-fx.timer --no-pager'
+ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-fx.service --since '-1 hour' --no-pager&quot;
+</code></pre>
+        </li>
+      </ol>
+      <p>To roll back, stop the schedule without touching stored observations:</p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo systemctl disable --now edicius-fx.timer'
+</code></pre>
+      <p>
+        <code>fx_observations</code> and the Pi outbox are kept; re-enabling the timer replays any
+        rows still pending. Restoring a release older than the FX units leaves the timer stopped.
+        Disable it as above before such a rollback, so a reboot does not start a unit whose script
+        the older release lacks.
+      </p>
+      <h3>FX durable archive cutover</h3>
+      <p>
+        The following is an operator procedure, not a record that production has already changed
+        authority. Deploy the archive-capable release with the pinned deployment script, then run
+        this on the Pi after confirming that <code>/opt/edicius-hq/current</code> resolves to the
+        intended release SHA, the <code>EDICIUS_OWNER_ID</code> in
+        <code>/etc/edicius-hq/collectors.env</code> names the intended owner,
+        <code>COLLECTOR_DATA_BACKEND=neon</code>, and <code>DATABASE_URL</code> points to the Neon
+        branch containing the existing remote history from 2026-10-01. Never print the service
+        credential. The archive command does not fetch providers. It opens only the configured owner
+        and endpoint.
+      </p>
+      <p>
+        On 2026-11-12, an isolated Neon branch supplied 81,436 FX observations to a fresh SQLite
+        archive on the operator machine. <code>PRAGMA integrity_check</code> returned
+        <code>ok</code>; all nine sources matched Neon by full key, count and content SHA-256. The
+        SQLite file measured 45,260,800 bytes. This proves the import and comparison path against
+        real rows, not that the live Pi has been backfilled or cut over.
+      </p>
+      <p>
+        On the Pi, create the private backup directory and define a command that runs with the same
+        service identity and environment as the FX unit:
+      </p>
+      <pre><code class="language-sh">sudo install -d -m 0700 -o edicius-collector -g edicius-collector /var/lib/edicius-hq/fx/backups
+fx_archive() {
+  sudo systemd-run --quiet --wait --collect --pipe \
+    --uid=edicius-collector --gid=edicius-collector \
+    --property=EnvironmentFile=/etc/edicius-hq/collectors.env \
+    --property=WorkingDirectory=/opt/edicius-hq/current \
+    --setenv=HOME=/var/lib/edicius-hq \
+    --setenv=LOCAL_DATA_DIR=/var/lib/edicius-hq \
+    /opt/edicius-hq/current/services/api/.venv/bin/python \
+    /opt/edicius-hq/current/scripts/fx-archive.py &quot;$@&quot;
+}
+readlink -f /opt/edicius-hq/current
+fx_archive backup --output /var/lib/edicius-hq/fx/backups/before-fx-cutover.sqlite
+</code></pre>
+      <p>
+        The <code>backup</code> command uses SQLite's online backup API, so it includes committed
+        WAL data. It needs only the local owner ID and SQLite file; remote credentials are not
+        needed. Preserve this backup and the remote rows throughout cutover. Check a writing FX
+        pass, then run an initial import while the FX timer remains active:
+      </p>
+      <pre><code class="language-sh">fx_archive import --checkpoint /var/lib/edicius-hq/fx/import-initial.json
+</code></pre>
+      <p>
+        Each imported page commits before its checkpoint, so rerunning the same command after a
+        crash is safe. It never updates source health or queues imported rows. A cursor can miss a
+        remote row inserted behind it while collection is active. For the final reconciliation, stop
+        the timer, wait until <code>edicius-fx.service</code> is inactive, and use a
+        <strong>new</strong> checkpoint:
+      </p>
+      <pre><code class="language-sh">sudo systemctl stop edicius-fx.timer
+while systemctl is-active --quiet edicius-fx.service; do sleep 1; done
+fx_archive drain
+fx_archive import --checkpoint /var/lib/edicius-hq/fx/import-final.json
+fx_archive compare
+</code></pre>
+      <p>
+        Require <code>pending: 0</code> from <code>drain</code> and <code>matches: true</code> with
+        equal counts and SHA-256 digests for all nine sources from <code>compare</code>. Record the
+        release SHA, owner, cutoff, backup location and comparison output. Only then declare the Pi
+        the historical FX authority and run <code>sudo systemctl start edicius-fx.timer</code>. The
+        web still reads the existing latest/history RPCs. New successful commercial captures with
+        unchanged values produce at most one ten-minute heartbeat; a failed provider produces none.
+        The 1D/7D charts therefore contain fewer new flat points while the fifteen-minute stale
+        indicator remains meaningful.
+      </p>
+      <p>
+        After the timer resumes, inspect a healthy and a failing provider pass. Pause the timer
+        briefly again, wait for service inactivity, run <code>fx_archive drain</code> and
+        <code>fx_archive compare</code>, then resume it. Do not compare two datasets while both are
+        moving and interpret a transient mismatch as a lost row.
+      </p>
+      <p>
+        If any check fails, <strong>Do not declare Pi authority</strong>. Keep both copies and the
+        backup, investigate the mismatched source, and repeat the final import with a fresh
+        checkpoint. Restore collection only with archive-capable code. Do not truncate remote
+        history or roll back to a writer that does not archive new observations. A disaster replay
+        uses <code>fx_archive replay --checkpoint ...</code> only against an isolated fixture
+        destination; it performs idempotent upserts and never deletes rows. The Pi card can still
+        fail before queued observations reach the remote replica. There is no automatic third copy
+        or off-Pi backup target.
+      </p>
+      <h3>FX source health and retry</h3>
+      <p>
+        The FX SQLite outbox also tracks each source's last attempt, last successful fetch, safe
+        error code, consecutive failures and next due time. Read it on the Pi as the collector
+        identity without starting a fetch or requiring Supabase:
+      </p>
+      <pre><code class="language-sh">sudo systemd-run --quiet --wait --pipe --collect \
+  --uid=edicius-collector --gid=edicius-collector \
+  --property=EnvironmentFile=/etc/edicius-hq/collectors.env \
+  --property=Environment=LOCAL_DATA_DIR=/var/lib/edicius-hq \
+  --property=WorkingDirectory=/opt/edicius-hq/current \
+  -- /opt/edicius-hq/current/services/api/.venv/bin/python \
+     /opt/edicius-hq/current/scripts/fx-collect.py --status
+</code></pre>
+      <p>
+        Use <code>--sources bcrp,sbs,kambista</code> to narrow the JSON output. All timestamps are
+        UTC. <code>last_success</code> is the time of a successful fetch, including a valid BCRP
+        response with no new market-day row. A pass reports failure while a skipped commercial
+        source is more than 15 minutes old or BCRP/SBS is more than five hours old. Existing
+        outboxes gain the health table on their first writing pass.
+      </p>
+      <p>
+        The first malformed Kambista response waits five minutes before retrying; later failures use
+        the normal 15-minute delay. Explicit HTTP 403 and 429 cooldowns take precedence. BCRP and
+        SBS share one upstream request and can therefore show the same failure. Journal diagnostics
+        record an error code, HTTP status, response byte count and processing stage, never the
+        response body. Relative retry delays start when the failure is handled, not at pass start;
+        HTTP-date Retry-After values are recalculated against that time. This prevents a slow
+        response from consuming the retry window before the error is received.
+      </p>
+      <p>
+        The minute cadence applies to healthy sources only. Existing <code>next_due</code> values
+        are preserved during deployment, including provider cooldowns; a healthy source may take up
+        to its previous five-minute slot to enter the new cadence. Official references remain on the
+        four-hour schedule. Unchanged commercial quotes still produce only one persisted heartbeat
+        per ten minutes, while each changed quote is persisted immediately.
+      </p>
+      <p>
+        The service remains a single <code>oneshot</code>, and the CLI holds a nonblocking process
+        lock. A pass that exceeds a minute is not overlapped or replayed as a catch-up burst;
+        subsequent collection waits for a later available timer slot. Providers are still fetched
+        sequentially, and replication runs at the end of the pass, so slow responses or remote
+        outages can delay the minute target. Monitor pass duration and pending outbox size as well
+        as <code>last_success</code>; this is a nominal cadence, not a one-minute delivery
+        guarantee. To roll back, restore both the collector scheduling code and timer from the
+        previous pinned release, then reload systemd and restart the timer. Do not reset source
+        cooldowns or the archive.
+      </p>
+      <h2>Cutover, observation, and rollback</h2>
+      <p>
+        Capture owner-scoped Supabase baseline counts and health for <code>collector_runs</code>,
+        <code>tweet_posts</code>, <code>sentiment_snapshots</code>, <code>market_quotes</code>, and
+        Airfare replica health before cutover. Save the result outside the repository without
+        secrets.
+      </p>
+      <pre><code class="language-powershell">Set-Location '&lt;pinned-checkout&gt;\ops\pi'
+.\cutover.ps1 -PiHost '&lt;pi-dns-name&gt;' -WhatIf
+.\cutover.ps1 -PiHost '&lt;pi-dns-name&gt;' -LegacyApiBase 'http://127.0.0.1:8000'
+</code></pre>
+      <p>
+        If the loopback X watcher was never installed and its endpoint returns HTTP 404, use
+        <code>-LegacyXAbsent</code> for both the WhatIf and real cutover. The switch refuses to
+        proceed unless it verifies that condition. If the exact Windows Airfare task is also absent,
+        add <code>-LegacyAirfareAbsent</code>; that condition is checked independently at preflight
+        and again immediately before Pi Airfare.
+      </p>
+      <p>
+        The script confirms full disabled Pi preflight and uses read-only
+        <code>GET /api/tweets/thsottiaux/refresh</code> (required HTTP <code>200</code> and expected
+        handle) to prove the local, loopback-only PC API is reachable before changing either PC
+        collector. At the X gate it issues the exact
+        <code>DELETE /api/tweets/thsottiaux/watch</code> and accepts only its
+        <code>stopped</code> or <code>idle</code> HTTP <code>202</code> response before repeating
+        the disabled-unit X smoke and enabling Pi X, so the two Chromium-owning watchers cannot run
+        together. It repeats and consumes a disabled-unit live smoke immediately before every enable
+        operation, and gates Sentiment, X, Market, and Airfare in that order. Immediately before the
+        final Airfare gate it stops the exact Windows task, waits with a finite deadline until it is
+        no longer running, disables it, and rechecks both states before running the disabled Airfare
+        service once and then enabling its timer. Each UTC-bounded gate requires a fresh
+        owner-scoped <code>collector_runs</code> row (<code>complete</code> for one-shots; a
+        post-cutoff heartbeat for workers), service/timer health, a known sanitized success signal,
+        and no post-cutoff error/fatal/failure journal output. Success markers use Debian 13's
+        systemd message format, which includes the unit name (for example,
+        <code>Started edicius-tweets.service - Edicius X post collector.</code>). On a failure it
+        stops that collector and leaves later units disabled; the PC X watcher remains stopped until
+        a full rollback, including if the Pi X or market gate fails. The Airfare journal gate
+        normalizes its successful <code>, 0 failed,</code> summary counter before checking error
+        words. Nonzero failure counts and other errors, including errors on that same summary line,
+        still fail the gate.
+      </p>
+      <p>
+        Observe rows, collector health, timers/services, and journal errors for seven days. Retain
+        unchanged PC data and the rollback path for the full seven-day PC retention window. If
+        rollback is required, it never deletes or truncates data:
+      </p>
+      <pre><code class="language-powershell">Set-Location '&lt;pinned-checkout&gt;\ops\pi'
+.\rollback.ps1 -PiHost '&lt;pi-dns-name&gt;' -WhatIf
+.\rollback.ps1 -PiHost '&lt;pi-dns-name&gt;' -LegacyApiBase 'http://127.0.0.1:8000'
+</code></pre>
+      <p>
+        Use the same <code>-LegacyXAbsent</code> switch for rollback when cutover used that mode;
+        rollback then confirms X absence again instead of creating a watcher that did not exist
+        before the migration. Likewise pass <code>-LegacyAirfareAbsent</code> only when cutover
+        verified no Windows task; rollback rechecks absence rather than creating a task that did not
+        exist before the migration.
+      </p>
+      <p>
+        Rollback stops/disables every Pi timer and service and confirms all are inactive before it
+        restarts the legacy PC X watcher with
+        <code>POST /api/tweets/thsottiaux/watch</code> (required HTTP <code>202</code>, expected
+        handle, and exactly <code>watching</code> state). Only then does it enable the exact Windows
+        airfare task. A failed Pi stop or PC X restart reports partial rollback and leaves Windows
+        airfare disabled; the PC X watcher is not restarted until all Pi collectors are confirmed
+        stopped. Both scripts validate the loopback API base and <code>-WhatIf</code> performs no
+        API, remote, or scheduler mutation.
+      </p>
+      <h3>Roll back only the manual request worker</h3>
+      <p>
+        This rollback does not change the scheduled collector. It removes the manual refresh control
+        after the health window while preserving scheduled Airfare data:
+      </p>
+      <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo systemctl disable --now edicius-airfare-requests.service'
+ssh '&lt;pi-host&gt;' 'test &quot;$(sudo systemctl is-enabled edicius-airfare-requests.service 2&gt;/dev/null || true)&quot; = disabled'
+ssh '&lt;pi-host&gt;' 'test &quot;$(sudo systemctl is-active edicius-airfare-requests.service 2&gt;/dev/null || true)&quot; = inactive'
+</code></pre>
+    </main>
+  </body>
+</html>

@@ -1,5 +1,6 @@
 """Static safety checks for the Pi cutover operator tooling."""
 
+from html import unescape
 from pathlib import Path
 
 PI_ROOT = Path(__file__).resolve().parents[1]
@@ -9,7 +10,7 @@ IMPORT_X_PROFILE = PI_ROOT / "import-x-profile.sh"
 CHECK_RUN = PI_ROOT / "check-collector-run.py"
 SMOKE_COLLECTOR = PI_ROOT / "smoke-collector.py"
 STAGED_TRANSFER = PI_ROOT / "install-staged-transfer.sh"
-RUNBOOK = PI_ROOT.parents[1] / "docs" / "pi-collectors-runbook.md"
+RUNBOOK = PI_ROOT.parents[1] / "docs" / "pi-collectors-runbook.html"
 
 
 def test_cutover_checks_pi_before_disabling_windows_task() -> None:
@@ -279,7 +280,7 @@ def test_staged_transfer_is_fixed_destination_and_removes_only_validated_tmp_sta
 def test_runbook_declares_only_two_human_only_actions_and_required_checkpoints() -> (
     None
 ):
-    text = RUNBOOK.read_text(encoding="utf-8")
+    text = " ".join(unescape(RUNBOOK.read_text(encoding="utf-8")).split())
     assert text.count("HUMAN-ONLY") == 2
     for required in (
         "collectors.env",
@@ -306,8 +307,7 @@ def test_runbook_declares_only_two_human_only_actions_and_required_checkpoints()
 
 
 def test_runbook_gates_the_manual_airfare_worker_and_rolls_back_only_its_unit() -> None:
-    text = RUNBOOK.read_text(encoding="utf-8")
-    words = " ".join(text.split())
+    text = " ".join(unescape(RUNBOOK.read_text(encoding="utf-8")).split())
     assert "edicius-airfare-requests.service" in text
     assert "is-enabled edicius-airfare-requests.service" in text
     assert "systemctl start edicius-airfare-requests.service" in text
@@ -316,8 +316,8 @@ def test_runbook_gates_the_manual_airfare_worker_and_rolls_back_only_its_unit() 
     assert "result->>'synced' = 'true'" in text.replace("''", "'")
     assert "sleep 91" in text
     assert "disable --now edicius-airfare-requests.service" in text
-    assert "does not execute these commands against the Pi or hosted Supabase" in words
-    rollback = text[text.index("### Roll back only the manual request worker") :]
+    assert "does not execute these commands against the Pi or hosted Supabase" in text
+    rollback = text[text.index("<h3>Roll back only the manual request worker</h3>") :]
     assert "edicius-airfare.timer" not in rollback
 
 

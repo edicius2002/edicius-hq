@@ -33,3 +33,4 @@ services/api/app/data/subdivisions
 **/venv/
 services/api/.mypy_cache/
 .superpowers/sdd/
+/work/

@@ -79,6 +79,12 @@ import {
   type ReuseDecision,
 } from '@/features/airfare/lib/reprojectionCache';
 import { nationalOverview, projectCountries } from '@/features/airfare/lib/nationalBorders';
+import {
+  globeAnchor,
+  measurePinch,
+  rotateToPoint,
+  type MapGesture,
+} from '@/features/airfare/lib/mapGesture';
 import type { Subdivisions } from '@/features/airfare/lib/subdivisions';
 import { type Cap, capped, cappedRuns, capsMeet, viewCap } from '@/features/airfare/lib/visible';
 import {
@@ -797,52 +803,8 @@ export function RouteMap({
     });
   }, [places, arrivalFade, zoom, zoomTarget]);
 
-  /*
-   * What a gesture is doing, and how long its aftermath lasts.
-   *
-   * Up here rather than down with the handlers that write them because `draw`
-   * reads both on every frame — `forcesDegrade` is handed `gesture.current
-   * ?.kind` and `coarseUntil.current` — and a ref a hook closes over before it
-   * has been declared is a ref nothing downstream can be shown to be allowed
-   * to write.
-   */
-  type Gesture =
-    | {
-        kind: 'rotate';
-        v0: [number, number, number];
-        q0: [number, number, number, number];
-        r0: [number, number, number];
-      }
-    | { kind: 'pan'; x: number; y: number; from: { x: number; y: number } }
-    /**
-     * Two fingers scaling the map, holding the span between them when it was
-     * last measured.
-     *
-     * A span rather than the two points: what the scale follows is the ratio
-     * between one measurement and the next, so re-measuring on every change —
-     * a finger moving, a third landing, one of three lifting — is what keeps
-     * the gesture continuous through all of them. There is nowhere for a jump
-     * to come from if the baseline is never older than the last event.
-     */
-    | { kind: 'pinch'; span: number };
-
-  const gesture = useRef<Gesture | null>(null);
-
-  /**
-   * Every finger currently down on the stage, in the stage's own coordinates.
-   *
-   * The stage used to keep one gesture and let a second `pointerdown`
-   * overwrite it, so a second finger did not make a pinch — it restarted the
-   * rotate somewhere else, and the map lurched. Keyed by `pointerId` because
-   * that is the only thing that tells two fingers apart, and an insertion-
-   * ordered `Map` because a pinch is about the *first two* down: a third
-   * finger landing must not silently re-measure the gesture against a
-   * different pair.
-   *
-   * Not restricted to `pointerType === 'touch'`. Two mice cannot both be down
-   * at once, so gating on the type would only ever exclude a pen or a
-   * touchscreen reporting itself oddly, and buy nothing.
-   */
+  const gesture = useRef<MapGesture | null>(null);
+  // Insertion order keeps a third pointer from displacing either finger in a pinch.
   const touches = useRef(new Map<number, { x: number; y: number }>());
 
   /**
@@ -1051,11 +1013,7 @@ export function RouteMap({
      * here are the countries the reader has deliberately closed in on. Peru's
      * 1:10m outline is a single ring eighteen degrees across; at 32x the frame
      * holds three degrees of it and the other fifteen are in the same ring, so
-     * there is nothing to skip. Measured, projecting the fine land and the fine
-     * internal borders of Peru, Bolivia and Chile from scratch is 16 to 20 ms a
-     * frame with everything else in the frame down to three — the United
-     * States alone, at 326 KB, is 18 to 21 ms; see
-     * `docs/airfare-map-rendering.md` for the method.
+     * there is nothing to skip. Rebuilding these paths can exceed the frame budget.
      *
      * **That cost used to be paid on every frame the camera moved at all**,
      * because the old cache was keyed on the whole camera state — scale,
@@ -1072,15 +1030,8 @@ export function RouteMap({
      * country cheap enough to reproject every frame is not held back as long
      * as the heaviest one on file just because they share a constant.
      *
-     * **What a country looks like while it is held back changed once this was
-     * measured against a moving globe rather than a still one.** The first
-     * version of this throttle drew the held `Path2D` exactly where it was
-     * built — a deliberate lie about *position*, bounded in time — and
-     * measured live at a state-border zoom with the United States on screen
-     * (60°/s, `docs/airfare-map-rendering.md` §1.4), that lie cost up to ~60 px
-     * of drift between the frozen shape and where the same lon/lat point
-     * actually sits, visible as a seam on the spin's leading edge. A country
-     * held back now instead swaps in its own bundled 1:110m outline — the same
+     * A cached fine outline drifts out of place as the globe rotates. A country
+     * waiting for a rebuild uses its bundled 1:110m outline, the same
      * shape `coarse.shapes` already re-clips every frame for the resolution
      * step below, so drawing it again here costs one more cheap `geoPath` call
      * per held-back country, not another expensive one — and that shape is
@@ -1696,41 +1647,17 @@ export function RouteMap({
     };
   }, []);
 
-  /**
-   * What was under the pointer when it went down, and where.
-   *
-   * Selection is decided on the way *up*, not with an `onClick` on the arc.
-   * The stage captures the pointer as soon as a drag starts, and a captured
-   * pointer sends its click to the capturing element rather than to the path
-   * it began on — so the arc's own click handler is unreliable exactly when
-   * the map is being used. Comparing where the press started and ended also
-   * gives the distinction that actually matters: a press that stayed put is a
-   * choice, a press that travelled is a drag.
-   */
+  // Pointer capture retargets clicks to the stage, so remember the route on pointer down.
   const pressed = useRef<{ route: string | null; x: number; y: number } | null>(null);
 
-  /**
-   * Seat a one-finger drag at a point, whichever projection is showing.
-   *
-   * Its own function because a drag now begins in two places rather than one:
-   * a finger going down on a still map, and a pinch dropping back to a single
-   * finger. The second is the reason it takes a point rather than reading the
-   * event — what has to be re-seated there is where the surviving finger *is*,
-   * which is nowhere near where it first landed.
-   *
-   * Answers `false` when the globe cannot say what is under the point, which
-   * is a press outside the disc: there is nothing to turn, and the caller must
-   * not capture the pointer or claim the map is moving.
-   */
   function beginDrag(at: [number, number]): boolean {
     if (projection === 'globe') {
       const inverted = places.globe.invert?.(at);
       if (!inverted) return false;
       gesture.current = {
         kind: 'rotate',
-        v0: versor.cartesian(inverted),
-        q0: versor(rotation.current),
-        r0: [...rotation.current] as [number, number, number],
+        rotation: [...rotation.current],
+        anchor: globeAnchor(rotation.current, inverted),
       };
       return true;
     }
@@ -1739,26 +1666,10 @@ export function RouteMap({
     return true;
   }
 
-  /** The first two fingers down, in the order they landed, or nothing. */
-  function firstTwo(): [{ x: number; y: number }, { x: number; y: number }] | null {
-    const [a, b] = [...touches.current.values()];
-    return a && b ? [a, b] : null;
-  }
-
-  /**
-   * Measure the span between the first two fingers and make that the baseline.
-   *
-   * Called whenever the set of fingers changes rather than only when the
-   * second one lands, which is what makes the count changing under a live
-   * gesture free: a third finger arriving and one of three lifting both leave
-   * the ratio at exactly 1 for the frame they happen in, so neither is a jump.
-   */
-  function measurePinch(): boolean {
-    const two = firstTwo();
-    if (!two) return false;
-    const span = Math.hypot(two[1].x - two[0].x, two[1].y - two[0].y);
-    if (!(span > 0)) return false;
-    gesture.current = { kind: 'pinch', span };
+  function beginPinch(): boolean {
+    const pinch = measurePinch(touches.current);
+    if (!pinch) return false;
+    gesture.current = { kind: 'pinch', span: pinch.span };
     return true;
   }
 
@@ -1780,7 +1691,7 @@ export function RouteMap({
       // the reader is scaling the map now rather than choosing a route, and
       // clearing this is what stops the pinch ending in an opened route.
       pressed.current = null;
-      if (!measurePinch()) return;
+      if (!beginPinch()) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       setMoving(true);
       return;
@@ -1815,25 +1726,11 @@ export function RouteMap({
     }
 
     if (held.kind === 'pinch') {
-      const two = firstTwo();
-      if (!two) return;
-      const span = Math.hypot(two[1].x - two[0].x, two[1].y - two[0].y);
-      if (!(span > 0)) return;
-      /*
-       * The baseline moves whether or not the scale did. `aimZoom` refuses a
-       * factor that would leave the target where it already is — at either end
-       * of the 1x–32x range, that is every event — and a baseline left behind
-       * at the ceiling would make the whole of the reader's spread have to be
-       * un-spread before the map answered again.
-       */
-      gesture.current = { kind: 'pinch', span };
-      /*
-       * The same door the wheel goes through, aimed at the midpoint between
-       * the fingers. That is the one point on the screen a pinch genuinely
-       * holds still, and it is what makes two fingers on a country keep that
-       * country between them instead of sliding it off the frame.
-       */
-      aimZoom(span / held.span, [(two[0].x + two[1].x) / 2, (two[0].y + two[1].y) / 2]);
+      const pinch = measurePinch(touches.current);
+      if (!pinch) return;
+      // Advance the baseline even at a zoom limit so reversing direction works immediately.
+      gesture.current = { kind: 'pinch', span: pinch.span };
+      aimZoom(pinch.span / held.span, pinch.midpoint);
       return;
     }
 
@@ -1844,14 +1741,8 @@ export function RouteMap({
       return;
     }
 
-    const inverted = places.globe.rotate(held.r0).invert?.([offsetX, offsetY]);
-    if (!inverted) return;
-    const next = versor.rotation(
-      versor.multiply(held.q0, versor.delta(held.v0, versor.cartesian(inverted))),
-    );
-    // The third angle is dropped so the horizon stays level. Letting it drift
-    // makes the globe feel like it is tumbling rather than turning.
-    rotation.current = [next[0], next[1], 0];
+    const inverted = places.globe.rotate(held.rotation).invert?.([offsetX, offsetY]);
+    if (inverted) rotation.current = rotateToPoint(held.anchor, inverted);
   }
 
   /** A press that has not travelled far enough to be a drag. */
@@ -1872,37 +1763,18 @@ export function RouteMap({
     if (!held) return;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
 
-    /*
-     * A finger leaving a pinch is not the gesture ending — it is the gesture
-     * becoming a different one, and the map has to carry on from where it is.
-     * Three fingers down to two re-measures the span; two down to one seats a
-     * drag on where the surviving finger is *now*, which is the whole of what
-     * keeps the globe from lurching: a rotate seated on where that finger
-     * first landed would turn the map by everything it travelled during the
-     * pinch, in the frame after the lift.
-     */
+    // Re-anchor to the fingers that remain after the lift.
     if (held.kind === 'pinch') {
-      if (touches.current.size > 1 && measurePinch()) return;
+      if (touches.current.size > 1 && beginPinch()) return;
       const [surviving] = touches.current.values();
       if (surviving && beginDrag([surviving.x, surviving.y])) return;
     }
 
     gesture.current = null;
     setMoving(false);
-    // The fingers stop where they stop, so the scale goes where they asked
-    // rather than a hair short of it — the same debt `endGlide` settles for a
-    // wheel gesture that has run out of notches.
-    // Lifting the first finger changes a pinch into a rotate/pan. The last
-    // lift must still finish its zoom on phones so the outline returns to full detail.
+    // The last phone pointer may finish as a drag after its partner lifted.
     if (held.kind === 'pinch' || (narrow && touches.current.size === 0)) endGlide();
-    // A pinch turned the globe as well as scaling it: `applyZoom` re-anchors
-    // the midpoint on every frame, and on a sphere that is a rotation. So it
-    // settles for the same reason a drag does, and it settles even when
-    // `endGlide` found the scale already arrived and had nothing to snap.
-    // A flat-map pan hides the same detail while it moves, so it settles the
-    // same way: one beat before the borders come back, not inside the frame
-    // the finger lifts on.
-    if (held.kind === 'rotate' || held.kind === 'pinch' || held.kind === 'pan') scheduleSettle();
+    scheduleSettle();
     draw();
     commit();
   }
@@ -1927,18 +1799,7 @@ export function RouteMap({
     if (projection === 'globe') {
       const nowThere = places.globe.invert?.(pinned.at);
       if (!nowThere || !Number.isFinite(nowThere[0])) return;
-      const turned = versor.rotation(
-        versor.multiply(
-          versor(rotation.current),
-          // `delta(from, to)` turns the globe so `from` lands where `to` is.
-          // The pinned place has to end up where the cursor is, and what sits
-          // under the cursor right now is `nowThere`.
-          versor.delta(versor.cartesian(pinned.geo), versor.cartesian(nowThere)),
-        ),
-      );
-      // The third angle is dropped for the same reason as in a drag: letting
-      // it drift makes the globe tumble rather than turn.
-      rotation.current = [turned[0], turned[1], 0];
+      rotation.current = rotateToPoint(globeAnchor(rotation.current, pinned.geo), nowThere);
     } else {
       const where = places.mercator(pinned.geo);
       if (!where) return;
@@ -2212,28 +2073,24 @@ export function RouteMap({
     cancelCamera,
   ]);
 
-  /*
-   * The handler goes through a ref so the listener itself can be attached
-   * once. It closes over `zoomAbout`, which is rebuilt on every render — an
-   * effect with no dependency array would therefore detach and reattach a
-   * listener sixty times a second during a drag, on the one component whose
-   * whole point is that a drag stays smooth.
-   */
+  // Let the last wheel or keyboard step finish easing before drawing its final scale.
+  function zoomAndSettle(factor: number, at: [number, number]) {
+    if (!aimZoom(factor, at)) return false;
+    setMoving(true);
+    if (wheelStop.current) clearTimeout(wheelStop.current);
+    wheelStop.current = setTimeout(() => {
+      latestEnd.current();
+      setMoving(false);
+    }, 320);
+    return true;
+  }
+
   function onWheel(event: WheelEvent) {
     event.preventDefault();
     // Exponential in the delta, so a trackpad's few pixels and a mouse notch's
     // hundred read as the same gesture at different speeds.
     const factor = Math.exp(-event.deltaY * WHEEL_RATE);
-    if (!aimZoom(factor, [event.offsetX, event.offsetY])) return;
-    setMoving(true);
-    if (wheelStop.current) clearTimeout(wheelStop.current);
-    // Four and a half time constants past the last notch, which is 99% of the
-    // way — and `endGlide` puts the last 1% where it was going rather than
-    // leaving it to whatever wakes the loop next.
-    wheelStop.current = setTimeout(() => {
-      latestEnd.current();
-      setMoving(false);
-    }, 320);
+    zoomAndSettle(factor, [event.offsetX, event.offsetY]);
   }
 
   /*
@@ -2266,24 +2123,10 @@ export function RouteMap({
     };
   }, []);
 
-  /**
-   * One rung of zoom about the middle of the frame, eased like a wheel notch.
-   *
-   * The middle is the only honest anchor for a key press: it says how far, not
-   * where, and picking any other point would invent a place the reader did not
-   * indicate. The 320ms grace and `endGlide` are the wheel's own ending,
-   * borrowed whole rather than reimplemented at a second size.
-   */
   function stepFromCentre(factor: number) {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
-    if (!aimZoom(factor, [rect.width / 2, rect.height / 2])) return;
-    setMoving(true);
-    if (wheelStop.current) clearTimeout(wheelStop.current);
-    wheelStop.current = setTimeout(() => {
-      latestEnd.current();
-      setMoving(false);
-    }, 320);
+    if (!zoomAndSettle(factor, [rect.width / 2, rect.height / 2])) return;
     draw();
     commit();
   }

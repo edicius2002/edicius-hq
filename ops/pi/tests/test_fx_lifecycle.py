@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import subprocess
+from html import unescape
 from pathlib import Path
 
 import pytest
@@ -19,7 +20,7 @@ TIMER = SYSTEMD / "edicius-fx.timer"
 INSTALL = PI_ROOT / "install.sh"
 DEPLOY = PI_ROOT / "deploy-release.sh"
 VERIFY = PI_ROOT / "verify.sh"
-RUNBOOK = REPO_ROOT / "docs" / "pi-collectors-runbook.md"
+RUNBOOK = REPO_ROOT / "docs" / "pi-collectors-runbook.html"
 
 
 def load_check_run():
@@ -141,8 +142,8 @@ def test_npm_exposes_fx_collect_through_the_api_dispatcher() -> None:
 
 
 def test_runbook_documents_fx_activation_history_start_and_rollback() -> None:
-    text = RUNBOOK.read_text(encoding="utf-8")
-    section = text[text.index("## USD/PEN collector") :]
+    text = " ".join(unescape(RUNBOOK.read_text(encoding="utf-8")).split())
+    section = text[text.index("<h2>USD/PEN collector activation</h2>") :]
     assert "20260929000000_fx_observations.sql" in section
     assert "verify.sh --live fx" in section
     assert "systemctl enable --now edicius-fx.timer" in section
@@ -153,8 +154,8 @@ def test_runbook_documents_fx_activation_history_start_and_rollback() -> None:
 
 
 def test_runbook_cuts_over_fx_authority_only_after_full_reconciliation() -> None:
-    text = RUNBOOK.read_text(encoding="utf-8")
-    section = text[text.index("### FX durable archive cutover") :]
+    text = " ".join(unescape(RUNBOOK.read_text(encoding="utf-8")).split())
+    section = text[text.index("<h3>FX durable archive cutover</h3>") :]
     for command in (
         "fx_archive backup",
         "fx_archive import",

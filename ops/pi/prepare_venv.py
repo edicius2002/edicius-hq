@@ -87,7 +87,10 @@ def prepare(release: Path, cache_root: Path) -> Path:
     if release.is_symlink() or not release.is_dir():
         raise ValueError("release must be a real directory")
     api = release / "services" / "api"
-    requirements = api / "requirements.txt"
+    requirements = api / "requirements.in"
+    # Older pinned releases still reference the original manifest during rollback.
+    if not requirements.exists() and not requirements.is_symlink():
+        requirements = api / "requirements.txt"
     if api.is_symlink() or requirements.is_symlink() or not requirements.is_file():
         raise ValueError("release requirements must be a regular file")
     if cache_root.is_symlink():

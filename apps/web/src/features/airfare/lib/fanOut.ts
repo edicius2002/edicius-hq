@@ -67,22 +67,8 @@ import type { CountryInView } from '@/features/airfare/lib/countries';
  * dragged, it is a map being shown to you one picture at a time, and no
  * argument about download size was ever going to notice.
  *
- * **This used to bound a cost paid every frame of a drag, which is why it was
- * a quarter of what it is now.** `reprojectionCache.ts` reprojects a country's
- * `Path2D` once and reuses it — exactly, through an affine map, whenever the
- * camera's rotation has not changed since, and at most every
- * `ROTATE_REBUILD_MS` when it has — so the frame this budget has to answer to
- * is no longer *every* frame of a gesture, only the occasional one that
- * actually rebuilds. Measured cold, once, is what the budget still has to
- * bound: 512 kB (Canada alone, 496 kB of it) rebuilds in 24 to 30 ms, with a
- * tail to 57 ms; 823 kB (Canada beside the United States, past what this
- * budget allows) rebuilds in 42 to 44 ms, with a tail past 100 ms — which is
- * the line this number is chosen to stay under. Paid at most eight times a
- * second during an actual spin, and never again once the camera stops or on a
- * Mercator pan or zoom, either one is a real but occasional hitch rather than
- * the sustained quarter-of-the-frame-rate drag the old 256 kB was sized
- * against — that comparison, and the method, are in
- * `docs/airfare-map-rendering.md`.
+ * A zoom or pan reuses the projected geometry while rotation stays fixed.
+ * The byte budget bounds the occasional cold rebuild during rotation.
  *
  * Spent once per country per session, not once per view: `useSubdivisions`
  * caches forever, so panning back over ground already covered costs nothing on

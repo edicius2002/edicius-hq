@@ -5,10 +5,9 @@ import { beforeEach, expect, it, vi } from 'vitest';
 const data = vi.hoisted(() => ({
   fetchLatest: vi.fn(),
   fetchHistory: vi.fn(),
-  subscribeFxObservations: vi.fn(() => () => {}),
 }));
 vi.mock('./data', () => data);
-vi.mock('@/shared/auth/supabaseAuth', () => ({
+vi.mock('@/shared/auth/neonAuth', () => ({
   subscribeToAuth: (callback: (event: string, session: { user: { id: string } }) => void) => {
     callback('INITIAL_SESSION', { user: { id: 'owner' } });
     return () => {};
@@ -309,7 +308,7 @@ it('distinguishes an empty quote read and retries a failed refresh', async () =>
   vi.useRealTimers();
 });
 
-it('updates quote cells and chart paths on successive five-second polls without realtime events', async () => {
+it('updates quote cells and chart paths on successive five-second polls', async () => {
   vi.useFakeTimers();
   let client: QueryClient | undefined;
   try {

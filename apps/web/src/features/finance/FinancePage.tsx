@@ -222,14 +222,14 @@ export function FinancePage() {
   const problem =
     message ??
     (finance.isError
-      ? 'Could not load the diagram from Supabase.'
+      ? 'Could not load the diagram from Neon.'
       : cameraPersistence?.isError
-        ? 'Could not load the diagram view from Supabase.'
+        ? 'Could not load the diagram view from Neon.'
         : null);
   const conflictMessage =
-    "Finance changed in another session. Your unsaved version is still in this tab. Choose the Supabase version or deliberately replace it with this tab's version.";
+    "Finance changed in another session. Your unsaved version is still in this tab. Choose the Neon version or deliberately replace it with this tab's version.";
   const cameraConflictMessage =
-    "Diagram view changed in another session. Your unsaved view is still in this tab. Choose the Supabase version or deliberately replace it with this tab's version.";
+    "Diagram view changed in another session. Your unsaved view is still in this tab. Choose the Neon version or deliberately replace it with this tab's version.";
   const saveState =
     finance.conflict || cameraPersistence?.conflict
       ? 'failed'
@@ -396,7 +396,7 @@ export function FinancePage() {
             <p role="alert">{conflictMessage}</p>
             {finance.conflict.status === 'ready' ? (
               <div className={styles.toolGroup}>
-                <Button onClick={finance.acceptRemote}>Use Supabase version</Button>
+                <Button onClick={finance.acceptRemote}>Use Neon version</Button>
                 <Button
                   variant="danger"
                   onClick={() => void finance.overwriteRemote().catch(() => undefined)}
@@ -407,7 +407,7 @@ export function FinancePage() {
             ) : null}
             {finance.conflict.status === 'load-failed' ? (
               <Button onClick={() => void finance.refreshConflict()}>
-                Retry loading Supabase version
+                Retry loading Neon version
               </Button>
             ) : null}
           </div>
@@ -417,7 +417,7 @@ export function FinancePage() {
             <p role="alert">{cameraConflictMessage}</p>
             {cameraPersistence.conflict.status === 'ready' ? (
               <div className={styles.toolGroup}>
-                <Button onClick={cameraPersistence.acceptRemote}>Use Supabase view</Button>
+                <Button onClick={cameraPersistence.acceptRemote}>Use Neon view</Button>
                 <Button variant="danger" onClick={() => void cameraPersistence.overwriteRemote()}>
                   Replace with this tab's view
                 </Button>
@@ -425,7 +425,7 @@ export function FinancePage() {
             ) : null}
             {cameraPersistence.conflict.status === 'load-failed' ? (
               <Button onClick={() => void cameraPersistence.refreshConflict()}>
-                Retry loading Supabase view
+                Retry loading Neon view
               </Button>
             ) : null}
           </div>

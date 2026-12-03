@@ -2,6 +2,8 @@ import versor from 'versor';
 
 import type { LngLat } from './geo';
 
+export type Projection = 'globe' | 'mercator';
+
 type Point = { x: number; y: number };
 type Angles = [number, number, number];
 

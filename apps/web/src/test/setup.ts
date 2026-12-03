@@ -1,16 +1,9 @@
+import './session';
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
-/*
- * HTTP modules now obtain their bearer token from the Supabase adapter at
- * import time. These deliberately fake public values let unit tests import
- * those modules without ever contacting a hosted service; tests for missing
- * configuration explicitly clear them before exercising that branch.
- */
-vi.stubEnv('VITE_SUPABASE_URL', 'https://test-project.supabase.co');
-vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'test-publishable-key');
-vi.stubEnv('VITE_DATA_BACKEND', 'supabase');
+vi.stubEnv('VITE_NEON_DATA_API_URL', 'https://test.neon.tech/neondb/rest/v1');
 
 /**
  * Testing Library unmounts between tests by itself only when Vitest's globals

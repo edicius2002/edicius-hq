@@ -64,9 +64,6 @@ vi.mock('@/features/airfare/hooks/useRouteCollection', () => ({
     forget: vi.fn(),
   }),
 }));
-vi.mock('@/features/airfare/hooks/useHorizonCollection', () => ({
-  useHorizonCollection: () => ({ collecting: [], forget: vi.fn() }),
-}));
 vi.mock('@/features/airfare/hooks/useFareCalendar', () => ({
   useFareCalendar: () => ({ data: undefined, isPending: false, error: null }),
 }));
@@ -101,7 +98,6 @@ vi.mock('@/features/airfare/ui/AnalysisPanel', () => ({
   ANALYSIS_PANEL_ID: 'analysis',
   AnalysisPanel: () => <div />,
 }));
-vi.mock('@/features/airfare/ui/FlightTable', () => ({ FlightTable: () => <div /> }));
 
 import { AirfarePage } from './AirfarePage';
 

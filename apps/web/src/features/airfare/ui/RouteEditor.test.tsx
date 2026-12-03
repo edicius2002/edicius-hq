@@ -4,8 +4,8 @@ import { RouteEditor } from './RouteEditor';
 import { sharedQueryWrapper } from '@/test/queryWrapper';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock('@/shared/supabase/client', () => ({ supabase: { rpc } }));
-import { searchAirports } from '@/features/airfare/data/supabaseAirfare';
+vi.mock('@/shared/data/client', () => ({ dataApi: { rpc } }));
+import { searchAirports } from '@/features/airfare/data/airfare';
 
 describe('RouteEditor airport search transport', () => {
   it('uses the owner airport search RPC', async () => {

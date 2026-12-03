@@ -71,7 +71,7 @@ import {
   type ScatterWindow,
   type WatchedRange,
 } from '@/features/airfare/lib/flightScatter';
-import { stopsLabel } from '@/features/airfare/lib/flightTable';
+import { stopsLabel } from '@/features/airfare/lib/flights';
 import {
   referenceFall,
   referenceSentence,
@@ -750,7 +750,7 @@ export function DepartureChart({
    * frame showing a pin with nothing under it — the trap this feature exists to
    * avoid, in the one place it would be the code's own doing — and React
    * discards a render that sets state during it, so nothing inconsistent is ever
-   * committed. It is the pattern the flight table's page reset already uses.
+   * committed.
    */
   if (pinned && reading === null) setPinned(false);
 
@@ -1331,10 +1331,6 @@ export function DepartureChart({
    * The flight number in the line under the plot: a link where the carrier can
    * be reached, plain text where it cannot.
    *
-   * **This is where the owner asked for the link** — _"colocalo en AR 1281 ...
-   * como hipervinculo ... coloreado azul y subrayado"_ — and it replaces a
-   * muted `↗` in the flight table that worked and that they could not find.
-   *
    * **The visible text overpromises and the accessible name does not.** `AR
    * 1281` in link blue reads as a link to AR 1281; the destination is the
    * carrier's search, route page or general form, depending on what the airline
@@ -1494,7 +1490,7 @@ export function DepartureChart({
           A pinned reading survives the pointer leaving and survives the chart
           losing focus, and those two are not a detail — they are the feature.
           The reader pins a fare in order to go and look at something else: the
-          flight table under the plot, the figures beside it, another tab. A pin
+          figures beside the plot or another tab. A pin
           that let go the moment their attention did would hold the reading for
           exactly as long as the crosshair already did.
         */

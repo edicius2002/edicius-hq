@@ -3,15 +3,12 @@ import { act, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SentimentPage } from '@/features/sentiment/SentimentPage';
-import {
-  getLatestSentiment,
-  NoSentimentSnapshotError,
-} from '@/features/sentiment/data/supabaseSentiment';
+import { getLatestSentiment, NoSentimentSnapshotError } from '@/features/sentiment/data/sentiment';
 import type { SentimentMetric, SentimentResponse } from '@/shared/api/sentiment';
 import panelStyles from '@/shared/ui/Panel.module.css';
 
-vi.mock('@/features/sentiment/data/supabaseSentiment', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/features/sentiment/data/supabaseSentiment')>()),
+vi.mock('@/features/sentiment/data/sentiment', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/sentiment/data/sentiment')>()),
   getLatestSentiment: vi.fn(),
 }));
 
@@ -125,7 +122,7 @@ describe('SentimentPage', () => {
   it('explains an unavailable source and retries the request', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     mockedGetLatestSentiment
-      .mockRejectedValueOnce(new Error('Supabase unavailable'))
+      .mockRejectedValueOnce(new Error('Neon unavailable'))
       .mockResolvedValueOnce(response());
 
     renderPage();

@@ -1,6 +1,6 @@
 /** Internal, atomic history assembly. No page escapes into the query cache. */
 import type { FareHistoryResponse } from '@/shared/api/fares';
-import type { Database } from '@/shared/supabase/database.types';
+import type { Database } from '@/shared/data/database.types';
 
 type HistoryFilters = Database['public']['Functions']['read_owner_airfare_history']['Args'];
 type HistoryArguments =

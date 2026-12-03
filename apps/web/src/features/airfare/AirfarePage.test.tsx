@@ -38,9 +38,6 @@ vi.mock('@/features/airfare/hooks/useFareRoutes', () => ({
     refresh: vi.fn(),
   }),
 }));
-vi.mock('@/features/airfare/hooks/useHorizonCollection', () => ({
-  useHorizonCollection: () => ({ collecting: [], forget: vi.fn() }),
-}));
 vi.mock('@/features/airfare/hooks/useFareProjections', () => ({
   useFareProjections: () => ({
     primary: { data: undefined, isPending: false, error: null, refetch: vi.fn() },
@@ -79,9 +76,6 @@ vi.mock('@/features/airfare/ui/RouteDetail', () => ({
 vi.mock('@/features/airfare/ui/AnalysisPanel', () => ({
   ANALYSIS_PANEL_ID: 'analysis',
   AnalysisPanel: () => <div />,
-}));
-vi.mock('@/features/airfare/ui/FlightTable', () => ({
-  FlightTable: () => <div />,
 }));
 
 import { AirfarePage } from './AirfarePage';

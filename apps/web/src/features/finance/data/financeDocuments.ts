@@ -1,7 +1,5 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
-
-import type { Database, Json } from '@/shared/supabase/database.types';
-import { supabase } from '@/shared/supabase/client';
+import type { Database, Json } from '@/shared/data/database.types';
+import { dataApi } from '@/shared/data/client';
 
 export type FinanceDocumentKey = 'finance' | 'finance-camera-views';
 
@@ -11,7 +9,7 @@ export type RemoteDocument<T> = {
   updatedAt: string;
 };
 
-export type FinanceDocumentsClient = Pick<SupabaseClient<Database>, 'from' | 'rpc'>;
+export type FinanceDocumentsClient = Pick<typeof dataApi, 'from' | 'rpc'>;
 
 /** The only write error that asks the UI to reconcile two documents. */
 export class FinanceRevisionConflict extends Error {
@@ -75,7 +73,7 @@ function isRevisionConflict(error: unknown): boolean {
 export async function readFinanceDocument<T>(
   key: FinanceDocumentKey,
   signal?: AbortSignal,
-  client: FinanceDocumentsClient = supabase,
+  client: FinanceDocumentsClient = dataApi,
 ): Promise<RemoteDocument<T> | null> {
   const query = client
     .from('finance_documents')
@@ -92,7 +90,7 @@ export async function writeFinanceDocument<T>(
   key: FinanceDocumentKey,
   payload: T,
   expectedRevision: number,
-  client: FinanceDocumentsClient = supabase,
+  client: FinanceDocumentsClient = dataApi,
 ): Promise<RemoteDocument<T>> {
   const { data, error } = await client.rpc('write_finance_document', {
     p_document_key: key,

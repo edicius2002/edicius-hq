@@ -9,27 +9,6 @@ import type { FareInsights, FareOffer, FareSnapshot } from '@/shared/api/fares';
  * summarises, so the two can never disagree about what the cheapest fare was.
  */
 
-export type PricePoint = {
-  /** When the price was observed. */
-  capturedAt: string;
-  price: number;
-  currency: string;
-};
-
-export type PriceStats = {
-  latest: number;
-  lowest: number;
-  highest: number;
-  median: number;
-  /**
-   * Today's price against the median of everything observed. Negative is a
-   * fare below its own history, which is the question the page exists to
-   * answer — `null` until there is more than one observation to compare with.
-   */
-  deltaVsMedian: number | null;
-  observations: number;
-};
-
 export type AirlineSummary = {
   airline: string;
   airlineName: string | null;
@@ -93,50 +72,11 @@ export function cheapestOffer(snapshot: FareSnapshot): FareOffer | null {
   }, null);
 }
 
-/**
- * One point per observation: the cheapest fare available that day.
- *
- * A snapshot with no offers contributes nothing rather than a zero. Zero is a
- * price, and a chart would draw it as the best deal ever found.
- */
-export function cheapestSeries(snapshots: FareSnapshot[]): PricePoint[] {
-  const points: PricePoint[] = [];
-  for (const snapshot of snapshots) {
-    const offer = cheapestOffer(snapshot);
-    if (!offer || offer.price === null || !Number.isFinite(offer.price)) continue;
-    points.push({
-      capturedAt: snapshot.capturedAt,
-      price: offer.price,
-      currency: offer.currency || snapshot.currency,
-    });
-  }
-  return points.sort((a, b) => a.capturedAt.localeCompare(b.capturedAt));
-}
-
 export function median(values: number[]): number {
   if (values.length === 0) return 0;
   const sorted = [...values].sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
   return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
-}
-
-export function priceStats(points: PricePoint[]): PriceStats | null {
-  if (points.length === 0) return null;
-
-  const prices = points.map((point) => point.price);
-  const latest = points[points.length - 1].price;
-  const middle = median(prices);
-
-  return {
-    latest,
-    lowest: Math.min(...prices),
-    highest: Math.max(...prices),
-    median: middle,
-    // One observation is its own median, so the comparison would always read
-    // zero — a confident "right on average" from a single data point.
-    deltaVsMedian: points.length > 1 ? latest - middle : null,
-    observations: points.length,
-  };
 }
 
 /** Cheapest fare per carrier in one snapshot, cheapest carrier first. */

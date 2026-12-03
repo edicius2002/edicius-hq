@@ -3,10 +3,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const getBars = vi.hoisted(() => vi.fn());
 const getStoredBarsForSymbols = vi.hoisted(() => vi.fn());
-const getSession = vi.hoisted(() => vi.fn());
 const barCache = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
 vi.mock('@/shared/api/market', () => ({ getBars, getStoredBarsForSymbols }));
-vi.mock('@/shared/supabase/client', () => ({ supabase: { auth: { getSession } } }));
+vi.mock('@/shared/auth/neonAuth', () => ({ getOwnerId: async () => 'owner-a' }));
 vi.mock('@/features/investing/data/marketBarCache', () => ({ marketBarCache: barCache }));
 
 import { useAssetPreload } from './useAssetPreload';
@@ -30,7 +29,6 @@ afterEach(() => {
   getStoredBarsForSymbols.mockReset();
 });
 
-getSession.mockResolvedValue({ data: { session: { user: { id: 'owner-a' } } } });
 barCache.read.mockResolvedValue(null);
 barCache.write.mockResolvedValue(undefined);
 

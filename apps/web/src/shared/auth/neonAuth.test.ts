@@ -39,11 +39,11 @@ it('resolves the initial session without a signal and shares it with later subsc
   const auth = await import('./neonAuth');
   const first = vi.fn();
   const second = vi.fn();
-  const stop = auth.subscribeToNeonAuth(first);
+  const stop = auth.subscribeToAuth(first);
   await vi.waitFor(() =>
     expect(first).toHaveBeenCalledWith('INITIAL_SESSION', { user: { id: 'owner-1' } }),
   );
-  const stop2 = auth.subscribeToNeonAuth(second);
+  const stop2 = auth.subscribeToAuth(second);
   await vi.waitFor(() =>
     expect(second).toHaveBeenCalledWith('INITIAL_SESSION', { user: { id: 'owner-1' } }),
   );
@@ -55,10 +55,10 @@ it('shares eight concurrent token reads and reuses a valid token', async () => {
   const token = jwt(Date.now() / 1000 + 300);
   session.token.mockResolvedValue({ data: { token }, error: null });
   const auth = await import('./neonAuth');
-  expect(await Promise.all(Array.from({ length: 8 }, () => auth.getNeonAccessToken()))).toEqual(
+  expect(await Promise.all(Array.from({ length: 8 }, () => auth.getAccessToken()))).toEqual(
     Array(8).fill(token),
   );
-  expect(await auth.getNeonAccessToken()).toBe(token);
+  expect(await auth.getAccessToken()).toBe(token);
   expect(session.token).toHaveBeenCalledTimes(1);
 });
 it('refreshes at the expiry safety margin', async () => {
@@ -67,12 +67,12 @@ it('refreshes at the expiry safety margin', async () => {
   const token = jwt(1060);
   session.token.mockResolvedValue({ data: { token }, error: null });
   const auth = await import('./neonAuth');
-  await auth.getNeonAccessToken();
+  await auth.getAccessToken();
   vi.setSystemTime(1_029_000);
-  await auth.getNeonAccessToken();
+  await auth.getAccessToken();
   expect(session.token).toHaveBeenCalledTimes(1);
   vi.setSystemTime(1_030_000);
-  await auth.getNeonAccessToken();
+  await auth.getAccessToken();
   expect(session.token).toHaveBeenCalledTimes(2);
 });
 it.each(['invalid', jwt(0), jwt(Number.NaN)])(
@@ -80,8 +80,8 @@ it.each(['invalid', jwt(0), jwt(Number.NaN)])(
   async (token) => {
     session.token.mockResolvedValue({ data: { token }, error: null });
     const auth = await import('./neonAuth');
-    await auth.getNeonAccessToken();
-    await auth.getNeonAccessToken();
+    await auth.getAccessToken();
+    await auth.getAccessToken();
     expect(session.token).toHaveBeenCalledTimes(2);
   },
 );
@@ -90,15 +90,15 @@ it('allows recovery after a rejected token request', async () => {
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValue({ data: null, error: { status: 401 } });
   const auth = await import('./neonAuth');
-  await expect(auth.getNeonAccessToken()).rejects.toThrow('offline');
-  await expect(auth.getNeonAccessToken()).resolves.toBeNull();
+  await expect(auth.getAccessToken()).rejects.toThrow('offline');
+  await expect(auth.getAccessToken()).resolves.toBeNull();
 });
 it('discards a token completing after logout', async () => {
   const pending = deferred<{ data: { token: string }; error: null }>();
   session.token.mockReturnValue(pending.promise);
   const auth = await import('./neonAuth');
-  const result = auth.getNeonAccessToken();
-  await auth.signOutFromNeon();
+  const result = auth.getAccessToken();
+  await auth.signOut();
   pending.resolve({ data: { token: jwt(Date.now() / 1000 + 300) }, error: null });
   expect(await result).toBeNull();
 });
@@ -106,8 +106,8 @@ it('keeps other subscribers active and does not turn transient session errors in
   const auth = await import('./neonAuth');
   const first = vi.fn();
   const second = vi.fn();
-  const stop = auth.subscribeToNeonAuth(first);
-  const stop2 = auth.subscribeToNeonAuth(second);
+  const stop = auth.subscribeToAuth(first);
+  const stop2 = auth.subscribeToAuth(second);
   await vi.waitFor(() => expect(second).toHaveBeenCalledTimes(1));
   stop();
   session.getSession.mockResolvedValue({ data: null, error: { status: 503, message: 'offline' } });
@@ -128,9 +128,9 @@ it('refuses token reads while logout is still in flight', async () => {
   session.signOut.mockReturnValue(logout.promise);
   session.token.mockResolvedValue({ data: { token: jwt(Date.now() / 1000 + 300) }, error: null });
   const auth = await import('./neonAuth');
-  await auth.getNeonAccessToken();
-  const signingOut = auth.signOutFromNeon();
-  expect(await auth.getNeonAccessToken()).toBeNull();
+  await auth.getAccessToken();
+  const signingOut = auth.signOut();
+  expect(await auth.getAccessToken()).toBeNull();
   expect(session.token).toHaveBeenCalledTimes(1);
   logout.resolve({ error: null });
   await signingOut;
@@ -158,9 +158,9 @@ it('broadcasts confirmed logout even if all subscribers have unmounted', async (
   const logout = deferred<{ error: null }>();
   session.signOut.mockReturnValue(logout.promise);
   const auth = await import('./neonAuth');
-  const stop = auth.subscribeToNeonAuth(vi.fn());
-  await auth.getNeonOwnerId();
-  const signingOut = auth.signOutFromNeon();
+  const stop = auth.subscribeToAuth(vi.fn());
+  await auth.getOwnerId();
+  const signingOut = auth.signOut();
   stop();
   logout.resolve({ error: null });
   await signingOut;
@@ -176,11 +176,11 @@ it('does not discard a valid in-flight token when the same owner focuses the win
   vi.stubGlobal('window', browser);
   vi.stubGlobal('BroadcastChannel', undefined);
   const auth = await import('./neonAuth');
-  const stop = auth.subscribeToNeonAuth(vi.fn());
-  await auth.getNeonOwnerId();
+  const stop = auth.subscribeToAuth(vi.fn());
+  await auth.getOwnerId();
   const pending = deferred<{ data: { token: string }; error: null }>();
   session.token.mockReturnValue(pending.promise);
-  const result = auth.getNeonAccessToken();
+  const result = auth.getAccessToken();
   browser.dispatchEvent(new Event('focus'));
   const token = jwt(Date.now() / 1000 + 300);
   pending.resolve({ data: { token }, error: null });
@@ -206,8 +206,8 @@ it('retires the previous identity before reading a cross-window replacement', as
   );
   const auth = await import('./neonAuth');
   const callback = vi.fn();
-  const stop = auth.subscribeToNeonAuth(callback);
-  await auth.getNeonOwnerId();
+  const stop = auth.subscribeToAuth(callback);
+  await auth.getOwnerId();
   const replacement = deferred<{ data: { user: { id: string } }; error: null }>();
   session.getSession.mockReturnValue(replacement.promise);
   receive({ data: 'changed' });
@@ -223,10 +223,10 @@ it('retires the previous identity before reading a cross-window replacement', as
 it('keeps the confirmed identity and reports a failed logout without broadcasting completion', async () => {
   const auth = await import('./neonAuth');
   const callback = vi.fn();
-  const stop = auth.subscribeToNeonAuth(callback);
-  await auth.getNeonOwnerId();
+  const stop = auth.subscribeToAuth(callback);
+  await auth.getOwnerId();
   session.signOut.mockRejectedValue(new Error('offline'));
-  await expect(auth.signOutFromNeon()).rejects.toThrow('offline');
+  await expect(auth.signOut()).rejects.toThrow('offline');
   expect(callback).toHaveBeenLastCalledWith('INITIAL_SESSION', { user: { id: 'owner-1' } });
   stop();
 });
@@ -248,8 +248,8 @@ it('recovers an interrupted cross-window logout by rechecking on focus', async (
   );
   const auth = await import('./neonAuth');
   const callback = vi.fn();
-  const stop = auth.subscribeToNeonAuth(callback);
-  await auth.getNeonOwnerId();
+  const stop = auth.subscribeToAuth(callback);
+  await auth.getOwnerId();
   receive({ data: 'signed-out' });
   session.getSession.mockResolvedValue({ data: { user: { id: 'owner-2' } }, error: null });
   browser.dispatchEvent(new Event('focus'));

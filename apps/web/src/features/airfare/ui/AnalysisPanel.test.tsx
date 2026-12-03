@@ -116,8 +116,7 @@ const CURVE: CalendarCurve = {
 /**
  * The page's half of the arrangement, which is now one hook.
  *
- * The granularity, the anchor and the zoom all belong to the page because the
- * flight table under this panel is grouped by the first of them, and because a
+ * The granularity, the anchor and the zoom all belong to the page because a
  * reading is a *route's* rather than a page's. Using the real `useRouteView`
  * here rather than a `useState` of its own is deliberate: what these tests are
  * about includes what survives a change of route, and a harness that held the
@@ -652,7 +651,7 @@ describe('the controls that are gone', () => {
   it('keeps the period the reader chose across a change of chart', () => {
     // The switch only exists on chart B, so a period chosen there has to survive
     // a look at chart A and back — the value lives in `useRouteView`, above both
-    // charts, and the flight table below the panel is grouped by it either way.
+    // charts.
     render(<Harness />);
     openDeparture();
     click('Month');

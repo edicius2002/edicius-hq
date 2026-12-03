@@ -9,7 +9,7 @@ export interface KvStoreStub<T> {
 }
 
 export interface KvStoreOptions<T> {
-  /** The allowlisted application-document key the Supabase boundary reads. */
+  /** The allowlisted application-document key the Neon boundary reads. */
   key: string;
   /**
    * What a document read finds before anything has been written. Left out, the store is
@@ -27,7 +27,7 @@ export interface KvStoreOptions<T> {
 }
 
 /**
- * The app-documents Supabase surface every storage-backed hook talks to, as a fetch stub.
+ * The app-documents Neon surface every storage-backed hook talks to, as a fetch stub.
  *
  * Five test files had grown their own copy of this — `stubApi`, `stubRoutes`,
  * `stubPortfolio`, `stubAlertRules` — differing in the key, the document type

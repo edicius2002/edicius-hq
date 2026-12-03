@@ -1,3 +1,4 @@
+import './session';
 import { vi } from 'vitest';
 
 /**
@@ -20,9 +21,7 @@ import { vi } from 'vitest';
  * `setup.ts`: this becomes the value a test's own stub is restored *to*, so a
  * late write fails loudly instead of quietly succeeding against something real.
  */
-vi.stubEnv('VITE_SUPABASE_URL', 'https://test-project.supabase.co');
-vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', 'test-publishable-key');
-vi.stubEnv('VITE_DATA_BACKEND', 'supabase');
+vi.stubEnv('VITE_NEON_DATA_API_URL', 'https://test.neon.tech/neondb/rest/v1');
 
 globalThis.fetch = () =>
   Promise.reject(new Error('fetch was called without a stub. Tests must not reach the network.'));

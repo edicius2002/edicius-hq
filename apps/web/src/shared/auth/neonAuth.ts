@@ -28,10 +28,8 @@ let tokenFlight: Promise<string | null> | undefined;
 let sessionFlight: Promise<NeonAuthSession | null> | undefined;
 let snapshot: NeonAuthSession | null | undefined;
 let freshUntil = 0;
-type AuthCallback = (
-  event: 'INITIAL_SESSION' | 'SIGNED_IN' | 'SIGNED_OUT',
-  session: NeonAuthSession | null,
-) => void;
+export type AuthChangeEvent = 'INITIAL_SESSION' | 'SIGNED_IN' | 'SIGNED_OUT';
+type AuthCallback = (event: AuthChangeEvent, session: NeonAuthSession | null) => void;
 const listeners = new Map<AuthCallback, boolean>();
 let stopSignal: (() => void) | undefined;
 let channel: BroadcastChannel | undefined;
@@ -57,7 +55,7 @@ function tokenExpiry(token: string): number {
   }
 }
 
-export function getNeonAccessToken(): Promise<string | null> {
+export function getAccessToken(): Promise<string | null> {
   if (signingOut || identityPending) return Promise.resolve(null);
   if (cachedToken && Date.now() < cachedToken.until) return Promise.resolve(cachedToken.value);
   if (tokenFlight) return tokenFlight;
@@ -130,11 +128,11 @@ function revalidateOnFocus(): void {
   void readSession().catch(() => {});
 }
 
-export async function getNeonOwnerId(): Promise<string | null> {
+export async function getOwnerId(): Promise<string | null> {
   return (await readSession())?.user.id ?? null;
 }
 
-export async function signInWithNeonPasskey(): Promise<void> {
+export async function signInWithPasskey(): Promise<void> {
   signingOut = false;
   invalidateAuth();
   const result = await neonAuth.signIn.passkey();
@@ -143,7 +141,7 @@ export async function signInWithNeonPasskey(): Promise<void> {
   refreshSession();
 }
 
-export async function registerNeonPasskey(): Promise<NeonPasskeySummary> {
+export async function registerPasskey(): Promise<NeonPasskeySummary> {
   const result = await neonAuth.passkey.addPasskey();
   requireSuccess(result.error);
   if (!result.data) throw new Error('Neon passkey registration returned no credential');
@@ -155,22 +153,6 @@ export async function registerNeonPasskey(): Promise<NeonPasskeySummary> {
   };
 }
 
-export async function listNeonPasskeys(): Promise<NeonPasskeySummary[]> {
-  const result = await neonAuth.passkey.listUserPasskeys();
-  requireSuccess(result.error);
-  return (result.data ?? []).map((passkey) => ({
-    id: passkey.id,
-    friendlyName: passkey.name ?? null,
-    createdAt: new Date(passkey.createdAt).toISOString(),
-    lastUsedAt: null,
-  }));
-}
-
-export async function deleteNeonPasskey(id: string): Promise<void> {
-  const result = await neonAuth.passkey.deletePasskey({ id });
-  requireSuccess(result.error);
-}
-
 function broadcastAuth(message: 'signed-out' | 'changed'): void {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return;
   // A one-shot sender survives React unmounting every authenticated consumer.
@@ -179,7 +161,7 @@ function broadcastAuth(message: 'signed-out' | 'changed'): void {
   sender.close();
 }
 
-export async function signOutFromNeon(): Promise<void> {
+export async function signOut(): Promise<void> {
   signingOut = true;
   invalidateAuth();
   try {
@@ -194,7 +176,7 @@ export async function signOutFromNeon(): Promise<void> {
   }
 }
 
-export function subscribeToNeonAuth(callback: AuthCallback): () => void {
+export function subscribeToAuth(callback: AuthCallback): () => void {
   listeners.set(callback, false);
   if (!stopSignal) {
     stopSignal = neonAuth.$store.atoms.$sessionSignal.subscribe(refreshSession);

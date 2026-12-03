@@ -3,13 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const getBars = vi.hoisted(() => vi.fn());
 const getStoredBars = vi.hoisted(() => vi.fn().mockResolvedValue([]));
-const focus = vi.hoisted(() => vi.fn());
 const barCache = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
-const getSession = vi.hoisted(() => vi.fn());
 vi.mock('@/shared/api/market', () => ({ getBars, getStoredBars }));
-vi.mock('@/features/investing/hooks/useChartFocus', () => ({ useChartFocus: focus }));
 vi.mock('@/features/investing/data/marketBarCache', () => ({ marketBarCache: barCache }));
-vi.mock('@/shared/supabase/client', () => ({ supabase: { auth: { getSession } } }));
+vi.mock('@/shared/auth/neonAuth', () => ({ getOwnerId: async () => 'owner-a' }));
 
 import { candleRefetchInterval, useCandles } from '@/features/investing/chart/useCandles';
 import type { Tick } from '@/features/investing/data/quoteStream';
@@ -25,7 +22,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-getSession.mockResolvedValue({ data: { session: { user: { id: 'owner-a' } } }, error: null });
 barCache.read.mockResolvedValue(null);
 barCache.write.mockResolvedValue(undefined);
 
@@ -419,7 +415,7 @@ describe('useCandles', () => {
     expect(result.current.isStale).toBe(false);
   });
 
-  it('replaces an older browser copy with a newer saved Supabase row', async () => {
+  it('replaces an older browser copy with a newer saved Neon row', async () => {
     const wrapper = sharedQueryWrapper();
     const next = deferred<typeof barsResponse>();
     barCache.read.mockResolvedValueOnce({
@@ -466,7 +462,7 @@ describe('useCandles', () => {
     await waitFor(() => expect(result.current.bars[0].close).toBe(1.8));
   });
 
-  it('keeps a newer browser copy when a fresh-but-older Supabase row finishes', async () => {
+  it('keeps a newer browser copy when a fresh-but-older Neon row finishes', async () => {
     const wrapper = sharedQueryWrapper();
     barCache.read.mockResolvedValueOnce({
       ...barsResponse,
@@ -634,7 +630,7 @@ describe('useCandles', () => {
     expect(result.current.bars[0]?.close).toBe(1.95);
   });
 
-  it('uses POST immediately for the extended query and focus variant', async () => {
+  it('uses POST immediately for the extended query', async () => {
     const wrapper = sharedQueryWrapper();
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-22T14:00:00Z'));
@@ -646,12 +642,6 @@ describe('useCandles', () => {
     );
 
     rerender({ selectedTick: post });
-    expect(focus).toHaveBeenLastCalledWith({
-      symbol: 'SPCX',
-      timeframe: '15m',
-      extended: true,
-      active: true,
-    });
     await waitFor(() =>
       expect(getBars).toHaveBeenCalledWith(
         'SPCX',
@@ -663,7 +653,7 @@ describe('useCandles', () => {
     );
   });
 
-  it('releases Yahoo focus immediately on CLOSED while preserving history', async () => {
+  it('preserves Yahoo history when the market closes', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-09-22T14:00:00Z'));
     const wrapper = sharedQueryWrapper();
@@ -679,12 +669,6 @@ describe('useCandles', () => {
 
     vi.setSystemTime(new Date('2026-09-22T21:00:00Z'));
     rerender({ selectedTick: { ...tick, marketState: 'CLOSED', extended: false } });
-    expect(focus).toHaveBeenLastCalledWith({
-      symbol: 'SPCX',
-      timeframe: '15m',
-      extended: true,
-      active: false,
-    });
     await waitFor(() =>
       expect(getBars).toHaveBeenCalledWith(
         'SPCX',
@@ -698,29 +682,6 @@ describe('useCandles', () => {
 
     extendedResponse.resolve({ ...barsResponse, extended: true });
     await waitFor(() => expect(result.current.bars).toEqual([history]));
-  });
-
-  it('keeps focus active for a sessionless Binance market through a New York close', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date('2026-09-22T21:00:00Z'));
-    const wrapper = sharedQueryWrapper();
-    getBars.mockResolvedValue({
-      ...barsResponse,
-      symbol: 'BTCUSDT',
-      provider: 'binance',
-      hasSession: false,
-    });
-    const { result } = renderHook(() => useCandles('BTCUSDT', '1m', undefined, new Map()), {
-      wrapper,
-    });
-
-    await waitFor(() => expect(result.current.bars).toHaveLength(1));
-    expect(focus).toHaveBeenLastCalledWith({
-      symbol: 'BTCUSDT',
-      timeframe: '1m',
-      extended: false,
-      active: true,
-    });
   });
 
   it('loads a Binance pair only once outside the US session', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseFareMonthProjection, parseFareFlightPage } from './fareProjections';
+import { parseFareMonthProjection } from './fareProjections';
 
 describe('Airfare projection decoding', () => {
   it('keeps valid adjacent departures current while a confirmed empty date stays historical', () => {
@@ -121,52 +121,5 @@ describe('Airfare projection decoding', () => {
         '2026-11',
       ),
     ).toThrow();
-  });
-
-  it('decodes a paged flight with its last distinct price and visible counts', () => {
-    const result = parseFareFlightPage({
-      revision: '1',
-      latestCapture: '2026-09-20T10:00:00Z',
-      tracked: 2,
-      inPeriod: 2,
-      shown: 1,
-      page: 1,
-      pageCount: 1,
-      facets: {
-        airlines: [{ value: 'AA', label: 'Alpha' }],
-        price: { low: 90, high: 200 },
-        bands: ['morning'],
-        stops: [0],
-        durations: [120],
-        categories: ['fell', 'gone'],
-      },
-      rows: [
-        {
-          key: 'AA|1|2026-11-09T10:00|2026-11-09T12:00',
-          offer: {
-            airline: 'AA',
-            airlineName: 'Alpha',
-            flightNumber: '1',
-            departureAt: '2026-11-09T10:00',
-            arrivalAt: '2026-11-09T12:00',
-            transfers: 0,
-            durationMinutes: 120,
-            price: 90,
-            currency: 'USD',
-          },
-          firstPrice: 100,
-          price: 90,
-          previousPrice: 100,
-          sightings: 2,
-          lastSeenAt: '2026-09-20T10:00:00Z',
-          present: true,
-          category: 'fell',
-          change: -10,
-        },
-      ],
-    });
-    expect(result.rows[0].track.previousPrice).toBe(100);
-    expect(result.rows[0].category).toBe('fell');
-    expect(result.shown).toBe(1);
   });
 });

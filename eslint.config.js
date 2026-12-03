@@ -10,6 +10,9 @@ export default tseslint.config(
     ignores: [
       '**/node_modules/**',
       '**/.venv/**',
+      '**/.pytest_cache/**',
+      '**/.mypy_cache/**',
+      'work/**',
       '**/venv/**',
       '**/dist/**',
       'apps/web/public/precios-assets/**',
@@ -84,13 +87,6 @@ export default tseslint.config(
       '@typescript-eslint/require-await': 'off',
       '@typescript-eslint/prefer-promise-reject-errors': 'off',
       '@typescript-eslint/no-floating-promises': 'off',
-    },
-  },
-  {
-    // Supabase generates these conditional generic defaults; edit the schema, not this output.
-    files: ['apps/web/src/shared/supabase/database.types.ts'],
-    rules: {
-      '@typescript-eslint/no-redundant-type-constituents': 'off',
     },
   },
   eslintConfigPrettier,

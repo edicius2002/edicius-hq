@@ -16,7 +16,6 @@ const ui = await createServer({
   root,
   resolve: { alias: { '@': resolve(root, 'apps/web/src') } },
   define: {
-    'import.meta.env.VITE_DATA_BACKEND': '"neon"',
     'import.meta.env.VITE_MARKET_LIVE_ENABLED': '"true"',
     'import.meta.env.VITE_NEON_DATA_API_URL': '"https://fixture.neon.tech/rest/v1"',
   },

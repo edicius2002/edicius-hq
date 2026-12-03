@@ -4,8 +4,7 @@ import {
   periodBounds,
   type Granularity,
 } from '@/features/airfare/lib/buckets';
-import { flightKey } from '@/features/airfare/lib/flights';
-import { stopsLabel } from '@/features/airfare/lib/flightTable';
+import { flightKey, stopsLabel } from '@/features/airfare/lib/flights';
 import { formatDuration, formatStamp, latestPerDeparture } from '@/features/airfare/lib/series';
 import type { Viewport } from '@/features/airfare/lib/viewport';
 import type { FareSnapshot } from '@/shared/api/fares';
@@ -24,13 +23,7 @@ import { formatMoney } from '@/shared/lib/money';
  * Neither question is the other, which is why this is a second view and not a
  * replacement — 12.140.
  *
- * Everything about calendars comes through `buckets.ts`. A week is defined in
- * exactly one place in this feature and it is `periodBounds`; a second
- * definition here would let the chart and the table disagree about which
- * Monday, which is the failure 12.60 was written to prevent.
- *
- * Pure, and tested without a browser, for the reason `flightTable.ts` and
- * `series.ts` are: the component decides how a dot looks, never where it goes.
+ * Calendar bounds use the same periodBounds function as the price chart.
  */
 
 const MINUTES_PER_DAY = 1440;
@@ -97,7 +90,7 @@ export function dayPlus(day: string, steps: number): string | null {
  * The stretch of *departure* time on the x axis.
  *
  * `from` and `to` are `periodBounds`' own, so this window is the same calendar
- * unit the flight table captions and the price chart's crosshair name — day
+ * unit the price chart's crosshair names — day
  * 00:00 to 23:59, Monday 00:00 to Sunday 23:59, the first of the month to the
  * last. `spanMinutes` is the whole days rather than the distance between the
  * two stamps: a day is 1440 minutes wide even though its last minute is 23:59,
@@ -240,12 +233,11 @@ export type ScatterPoint = {
  * same flight that panel names.
  *
  * A flight whose stamp carries no clock is dropped rather than placed at
- * midnight — there is no honest x for it, and the flight table below still
- * lists it.
+ * midnight — its position on the time axis is unknown.
  *
  * One dot per `flightKey`, keeping the cheaper where a board offers the same
  * identity twice. `flights.flightKey` is this feature's answer to "is this the
- * same flight", and the table and the tracks both take it at its word; two dots
+ * same flight", and two dots
  * for one key would be two claims about one itinerary, and — since the key is
  * also the React key — a duplicate in the DOM.
  */
@@ -432,8 +424,7 @@ export type ScatterSpan = { low: number; high: number };
 /**
  * The vertical range, padded and never anchored at zero.
  *
- * The same rule `scales.priceBand` states for the other chart and for the same
- * reason: a board that runs 210 to 380 drawn from zero is a stripe across the
+ * A board that runs 210 to 380 drawn from zero is a stripe across the
  * top of the box, and the spread between the day's cheapest flight and its
  * dearest is exactly what this view exists to show. Padded by a twelfth rather
  * than a tenth because the dots have a radius and the extremes would otherwise

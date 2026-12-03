@@ -18,7 +18,7 @@ const remote = vi.hoisted(() => {
   };
 });
 
-vi.mock('@/shared/auth/supabaseAuth', () => ({
+vi.mock('@/shared/auth/neonAuth', () => ({
   subscribeToAuth: (
     listener: (event: string, session: { user: { id: string } } | null) => void,
   ) => {
@@ -456,7 +456,7 @@ describe('useRemoteDocument', () => {
   });
 
   it('blocks edits after an initial read failure instead of persisting its placeholder', async () => {
-    remote.read.mockRejectedValue(new Error('Supabase is unavailable'));
+    remote.read.mockRejectedValue(new Error('Neon is unavailable'));
     const rendered = mounted();
 
     await waitFor(() => expect(rendered.result.current.isError).toBe(true));

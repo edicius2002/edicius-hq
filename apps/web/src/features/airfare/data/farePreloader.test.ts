@@ -8,11 +8,9 @@ const remote = vi.hoisted(() => ({
   month: vi.fn(),
   calendar: vi.fn(),
   history: vi.fn(),
-  page: vi.fn(),
 }));
-vi.mock('./supabaseAirfare', () => ({
+vi.mock('./airfare', () => ({
   fetchFareMonthProjection: remote.month,
-  fetchFareFlightPage: remote.page,
 }));
 vi.mock('@/shared/api/fares', () => ({
   fetchFareCalendar: remote.calendar,
@@ -60,9 +58,6 @@ beforeEach(() => {
   );
   remote.calendar.mockImplementation((origin, destination) =>
     hold(`${origin}-${destination}:calendar`, { horizon: null }),
-  );
-  remote.page.mockImplementation((origin, destination) =>
-    hold(`${origin}-${destination}:page`, { revision: 'r1', rows: [] }),
   );
 });
 afterEach(() => {
@@ -162,12 +157,11 @@ it('dispose stops successors but preserves an already-shared visible request', a
   expect(started).toHaveLength(2);
 });
 
-it('prepares secondary months without fetching flight table pages', async () => {
+it('prepares secondary months with at most two concurrent requests', async () => {
   loader.update(routes, today, null);
   await finishWave(4);
   await finishWave(6);
   expect(started.slice(4)).toEqual(['AQP-LIM:2027-02', 'LIM-AQP:2027-02']);
-  expect(remote.page).not.toHaveBeenCalled();
   expect(peak).toBe(2);
 });
 
@@ -236,5 +230,4 @@ it('a missing projection falls back inside the same slot and preserves historica
     retention: { detailExpired: true },
     priceDays: [{ middle: 20 }],
   });
-  expect(remote.page).not.toHaveBeenCalled();
 });

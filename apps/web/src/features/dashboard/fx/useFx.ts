@@ -1,12 +1,11 @@
 import { useChartPolling } from '@/shared/lib/useChartPolling';
 import { useEffect, useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
-import { fetchLatest, fetchHistory, subscribeFxObservations } from './data';
+import { subscribeToAuth } from '@/shared/auth/neonAuth';
+import { fetchLatest, fetchHistory } from './data';
 import { sources, type Source, type Range } from './sources';
 import type { Observation } from './types';
 
-const CHANGE_BURST_MS = 250;
 const QUOTE_INTERVAL_MS = 5_000;
 const HISTORY_INTERVAL_MS = 60_000;
 
@@ -26,25 +25,6 @@ export function useFx(source: Source, range: Range, compare = false) {
       setOwnerId(nextOwner);
     });
   }, [client]);
-  useEffect(() => {
-    if (!ownerId) return;
-    // One collector pass upserts a row per source (thousands during a backfill)
-    // and Realtime delivers each separately; refresh once per burst instead.
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = subscribeFxObservations(ownerId, () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        void client.invalidateQueries({ queryKey: ['fx', ownerId, 'latest'] });
-        // Changed captures refresh history through the same path as polling.
-        // The minute reconciliation also picks up older historical revisions.
-      }, CHANGE_BURST_MS);
-    });
-    return () => {
-      clearTimeout(timer);
-      unsubscribe();
-    };
-  }, [client, ownerId]);
-
   const latest = useQuery({
     queryKey: ['fx', ownerId, 'latest'],
     enabled: ownerId !== null,

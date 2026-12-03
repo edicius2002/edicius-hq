@@ -75,7 +75,7 @@ function stubCameraDocument() {
 }
 
 describe('useDiagramCamera', () => {
-  it('restores and saves each view through the finance-camera-views Supabase document', async () => {
+  it('restores and saves each view through the finance-camera-views Neon document', async () => {
     const api = stubCameraDocument();
     const first = renderHook(() => useDiagramCamera('cash'), { wrapper: queryWrapper() });
     await waitFor(() => expect(first.result.current.isFetching).toBe(false));
@@ -96,7 +96,7 @@ describe('useDiagramCamera', () => {
   });
 
   it('reports an initial camera read failure as blocked and does not try to save the identity view', async () => {
-    remote.read.mockRejectedValue(new Error('Supabase is unavailable'));
+    remote.read.mockRejectedValue(new Error('Neon is unavailable'));
     const rendered = renderHook(() => useDiagramCamera('cash'), { wrapper: queryWrapper() });
 
     await waitFor(() => expect(stateOf(rendered.result.current).isError).toBe(true));
@@ -106,7 +106,7 @@ describe('useDiagramCamera', () => {
     expect(remote.write).not.toHaveBeenCalled();
   });
 
-  it('keeps the local camera and accepts the ready Supabase version after a revision conflict', async () => {
+  it('keeps the local camera and accepts the ready Neon version after a revision conflict', async () => {
     const initial: CameraViews = { version: 1, cameras: { cash: { x: 0, y: 0, zoom: 1 } } };
     const remoteCopy: CameraViews = {
       version: 1,
@@ -134,7 +134,7 @@ describe('useDiagramCamera', () => {
     expect(rendered.result.current.camera).toEqual({ x: -300, y: 120, zoom: 1.4 });
   });
 
-  it('keeps the local camera and exposes a retry when the conflicting Supabase version cannot load', async () => {
+  it('keeps the local camera and exposes a retry when the conflicting Neon version cannot load', async () => {
     const initial: CameraViews = { version: 1, cameras: { cash: { x: 0, y: 0, zoom: 1 } } };
     const remoteCopy: CameraViews = {
       version: 1,
@@ -145,7 +145,7 @@ describe('useDiagramCamera', () => {
     remote.read.mockImplementation(async () => {
       reads += 1;
       if (reads === 1) return cameraDocument(initial, 3);
-      if (failConflictRead) throw new Error('Supabase is unavailable');
+      if (failConflictRead) throw new Error('Neon is unavailable');
       return cameraDocument(remoteCopy, 4);
     });
     remote.write.mockRejectedValue(new remote.RevisionConflict());

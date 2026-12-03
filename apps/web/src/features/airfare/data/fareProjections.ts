@@ -1,11 +1,5 @@
 import type { Bucket, UnsoldPeriod } from '@/features/airfare/lib/buckets';
-import {
-  CHANGE_ORDER,
-  departureHour,
-  type Facets,
-  type FlightRow,
-} from '@/features/airfare/lib/flightTable';
-import type { FareOffer, FarePairReference, FareSnapshot, WatchHealth } from '@/shared/api/fares';
+import type { FarePairReference, FareSnapshot, WatchHealth } from '@/shared/api/fares';
 
 export type FareMonthProjection = {
   origin: string;
@@ -34,18 +28,6 @@ export type DepartureCheck = {
   outcome: 'changed' | 'unchanged' | 'rebaselined' | 'no-offers' | null;
   lastAttemptAt: string;
   lastErrorCode: string | null;
-};
-
-export type FareFlightPage = {
-  revision: string;
-  latestCapture: string | null;
-  tracked: number;
-  inPeriod: number;
-  shown: number;
-  page: number;
-  pageCount: number;
-  rows: FlightRow[];
-  facets: Facets;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -203,64 +185,5 @@ export function parseFareMonthProjection(
           detailExpired: retention.detailExpired as boolean,
         }
       : undefined,
-  };
-}
-
-export function parseFareFlightPage(value: unknown): FareFlightPage {
-  const body = record(value);
-  const facets = record(body.facets);
-  return {
-    revision: text(body.revision),
-    latestCapture: body.latestCapture === null ? null : text(body.latestCapture),
-    tracked: finite(body.tracked),
-    inPeriod: finite(body.inPeriod),
-    shown: finite(body.shown),
-    page: finite(body.page),
-    pageCount: finite(body.pageCount),
-    facets: {
-      airlines: items(facets.airlines).map((value) => {
-        const airline = record(value);
-        return { value: text(airline.value), label: text(airline.label) };
-      }),
-      price:
-        facets.price === null
-          ? null
-          : {
-              low: finite(record(facets.price).low),
-              high: finite(record(facets.price).high),
-            },
-      bands: items(facets.bands) as Facets['bands'],
-      stops: items(facets.stops).map(finite),
-      durations: items(facets.durations).map(finite),
-      categories: CHANGE_ORDER.filter((category) => items(facets.categories).includes(category)),
-    },
-    rows: items(body.rows).map((value) => {
-      const row = record(value);
-      const offer = record(row.offer) as FareOffer;
-      const price = finite(row.price);
-      const previousPrice = row.previousPrice === null ? null : finite(row.previousPrice);
-      const firstPrice = finite(row.firstPrice);
-      return {
-        track: {
-          key: text(row.key),
-          airline: text(offer.airline),
-          airlineName: offer.airlineName,
-          flightNumber: offer.flightNumber,
-          departureAt: text(offer.departureAt),
-          transfers: finite(offer.transfers),
-          viaPoints: offer.viaPoints,
-          durationMinutes: offer.durationMinutes,
-          currency: text(offer.currency),
-          observations: [],
-          price,
-          previousPrice,
-          firstPrice,
-          present: row.present === true,
-        },
-        category: row.category as FlightRow['category'],
-        change: row.change === null ? null : finite(row.change),
-        hour: departureHour(offer.departureAt),
-      };
-    }),
   };
 }

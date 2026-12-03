@@ -3,12 +3,11 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { formatRelativeTime } from '@/shared/lib/relativeTime';
 import { useChartPolling } from '@/shared/lib/useChartPolling';
-import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
-import { isNeonBackend } from '@/shared/backend';
+import { subscribeToAuth } from '@/shared/auth/neonAuth';
 import { Skeleton } from '@/shared/ui/Skeleton';
 
 import { useCodexResets } from './hooks/useCodexResets';
-import { fetchTweets, subscribeTweets, TWEET_WINDOW_MS } from './data/supabaseTweets';
+import { fetchTweets, TWEET_WINDOW_MS } from './data/tweets';
 import { formatBogotaDateTime } from './lib/codexResetCalendar';
 import { UsdPenGadget } from './fx/UsdPenGadget';
 import { CodexResetOverview } from './ui/CodexResetOverview';
@@ -139,15 +138,8 @@ export function DashboardPage() {
       if (!ownerId) throw new Error('An authenticated owner is required for tweet reads');
       return fetchTweets(HANDLE, new Date(), signal);
     },
-    ...useChartPolling(isNeonBackend ? 60_000 : false),
+    ...useChartPolling(60_000),
   });
-  useEffect(() => {
-    if (!ownerId) return;
-    return subscribeTweets(
-      HANDLE,
-      () => void client.invalidateQueries({ queryKey: ['tweets', ownerId, HANDLE] }),
-    );
-  }, [client, ownerId]);
   useLayoutEffect(() => {
     if (query.data === undefined) return;
     const ids = new Set(query.data.map((tweet) => tweet.id));

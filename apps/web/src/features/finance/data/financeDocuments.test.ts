@@ -13,7 +13,7 @@ type FinanceRow = {
 };
 
 /**
- * The boundary is deliberately given only the two Supabase operations it needs.
+ * The boundary is deliberately given only the two Neon operations it needs.
  * The chain is permissive about method ordering so these tests assert the
  * contract rather than an incidental fluent-builder detail.
  */
@@ -34,10 +34,10 @@ function financeClient(response: { data: FinanceRow | null; error: unknown }) {
   return { client: { from, rpc }, from, select, eq, abortSignal, rpc };
 }
 
-describe('Finance Supabase documents', () => {
+describe('Finance Neon documents', () => {
   it('reads only the caller row through RLS and honours cancellation', async () => {
     const row: FinanceRow = {
-      payload: { label: 'from Supabase' },
+      payload: { label: 'from Neon' },
       revision: 7,
       updated_at: '2026-09-16T12:00:00.000Z',
     };
@@ -47,7 +47,7 @@ describe('Finance Supabase documents', () => {
     await expect(
       readFinanceDocument<{ label: string }>('finance', controller.signal, api.client),
     ).resolves.toEqual({
-      payload: { label: 'from Supabase' },
+      payload: { label: 'from Neon' },
       revision: 7,
       updatedAt: '2026-09-16T12:00:00.000Z',
     });

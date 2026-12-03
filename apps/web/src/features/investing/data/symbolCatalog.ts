@@ -56,8 +56,8 @@ async function refresh() {
     }
   }
   try {
-    const { supabase } = await import('@/shared/supabase/client');
-    let query = supabase.from('market_symbol_catalog').select('version,gzip_base64');
+    const { dataApi } = await import('@/shared/data/client');
+    let query = dataApi.from('market_symbol_catalog').select('version,gzip_base64');
     if (version) query = query.neq('version', version);
     const { data, error } = await query.abortSignal(AbortSignal.timeout(8000)).maybeSingle();
     if (error) throw error;

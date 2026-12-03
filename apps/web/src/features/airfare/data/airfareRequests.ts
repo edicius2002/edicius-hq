@@ -1,5 +1,4 @@
-import { supabase } from '@/shared/supabase/client';
-import { isNeonBackend } from '@/shared/backend';
+import { dataApi } from '@/shared/data/client';
 
 const OPERATION = 'airfare-route';
 const REQUEST_STATUSES = ['queued', 'running', 'complete', 'failed', 'expired'] as const;
@@ -54,7 +53,7 @@ export class AirfareRequestError extends Error {
 }
 
 export async function enqueueAirfareRequest(input: AirfareRequestInput): Promise<AirfareRequest> {
-  const { data, error } = await supabase.rpc('enqueue_airfare_route_request', {
+  const { data, error } = await dataApi.rpc('enqueue_airfare_route_request', {
     p_origin: input.origin.trim().toUpperCase(),
     p_destination: input.destination.trim().toUpperCase(),
     p_month: input.month.trim(),
@@ -65,7 +64,7 @@ export async function enqueueAirfareRequest(input: AirfareRequestInput): Promise
 }
 
 export async function fetchActiveAirfareRequests(): Promise<AirfareRequest[]> {
-  const { data, error } = await supabase
+  const { data, error } = await dataApi
     .from('collector_requests')
     .select(requestColumns)
     .eq('operation', OPERATION)
@@ -81,7 +80,7 @@ export async function fetchActiveAirfareRequests(): Promise<AirfareRequest[]> {
 }
 
 export async function fetchAirfareRequest(requestId: string): Promise<AirfareRequest | null> {
-  const { data, error } = await supabase
+  const { data, error } = await dataApi
     .from('collector_requests')
     .select(requestColumns)
     .eq('request_id', requestId)
@@ -89,36 +88,6 @@ export async function fetchAirfareRequest(requestId: string): Promise<AirfareReq
     .maybeSingle();
   if (error) throw new AirfareRequestError('request_unavailable');
   return data ? decodeAirfareRequest(data) : null;
-}
-
-export function subscribeAirfareRequests(onRequest: (request: AirfareRequest) => void): () => void {
-  if (isNeonBackend) return () => {};
-  let disposed = false;
-  const channel = supabase
-    .channel('airfare-route-requests')
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'collector_requests',
-        filter: `operation=eq.${OPERATION}`,
-      },
-      (event) => {
-        if (disposed) return;
-        try {
-          onRequest(decodeAirfareRequest(event.new));
-        } catch {
-          // Ignore malformed or delete events; polling remains the reconciliation path.
-        }
-      },
-    )
-    .subscribe();
-  return () => {
-    if (disposed) return;
-    disposed = true;
-    void supabase.removeChannel(channel);
-  };
 }
 
 export function decodeAirfareRequest(raw: unknown): AirfareRequest {

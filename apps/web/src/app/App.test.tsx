@@ -2,7 +2,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { type ReactNode } from 'react';
 import { RouterProvider } from 'react-router-dom';
-import type { AuthChangeEvent, Session } from '@supabase/supabase-js';
+import type { AuthChangeEvent, NeonAuthSession as Session } from '@/shared/auth/neonAuth';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = vi.hoisted(() => ({
@@ -47,12 +47,11 @@ const marketApi = vi.hoisted(() => ({
   searchSymbols: vi.fn(),
 }));
 
-vi.mock('@/shared/auth/supabaseAuth', () => auth);
+vi.mock('@/shared/auth/neonAuth', () => auth);
 vi.mock('@/shared/api/market', () => marketApi);
 vi.mock('@/features/dashboard/fx/data', () => ({
   fetchLatest: async () => [],
   fetchHistory: async () => ({ points: [], aggregation: 'observations' }),
-  subscribeFxObservations: () => () => {},
 }));
 vi.mock('@/features/investing/hooks/useQuoteStream', async () => {
   const React = await import('react');
@@ -93,7 +92,7 @@ function deferred<Value>() {
   return { promise, resolve };
 }
 
-const signedInSession = { access_token: 'jwt-one', user: { id: 'owner' } } as Session;
+const signedInSession = { user: { id: 'owner' } };
 let emitAuth: (event: AuthChangeEvent, session: Session | null) => void;
 
 afterEach(() => {
@@ -142,7 +141,7 @@ beforeEach(() => {
   });
   marketApi.getQuotes.mockResolvedValue({ quotes: [], failed: [] });
   marketApi.searchSymbols.mockResolvedValue({ results: [] });
-  auth.getAccessToken.mockResolvedValue(null);
+  auth.getAccessToken.mockResolvedValue('owner-token');
   auth.getOwnerId.mockResolvedValue('owner');
   auth.registerPasskey.mockResolvedValue({
     id: 'pk-1',
@@ -614,21 +613,21 @@ describe('AppErrorBoundary', () => {
  */
 describe('The session gate', () => {
   it('remounts page state on owner change but preserves it on token refresh', async () => {
-    auth.getAccessToken.mockReturnValue(new Promise(() => {}));
+    auth.getOwnerId.mockReturnValue(new Promise(() => {}));
     render(<App />);
     emitAuth('SIGNED_IN', signedInSession);
     await arrivesAt('Dashboard');
     const navigation = screen.getByRole('navigation', { name: 'Primary' });
-    emitAuth('TOKEN_REFRESHED', signedInSession);
+    emitAuth('SIGNED_IN', signedInSession);
     expect(screen.getByRole('navigation', { name: 'Primary' })).toBe(navigation);
-    emitAuth('SIGNED_IN', { ...signedInSession, user: { id: 'other-owner' } } as Session);
+    emitAuth('SIGNED_IN', { ...signedInSession, user: { id: 'other-owner' } });
     await waitFor(() => expect(navigation).not.toBeInTheDocument());
     expect(await arrivesAt('Dashboard')).toBeInTheDocument();
   });
 
-  it('waits for the initial Supabase session before rendering either gate', async () => {
+  it('waits for the initial Neon session before rendering either gate', async () => {
     const session = deferred<string | null>();
-    auth.getAccessToken.mockReturnValue(session.promise);
+    auth.getOwnerId.mockReturnValue(session.promise);
     render(<App />);
 
     expect(screen.queryByText('Sign in with passkey')).not.toBeInTheDocument();
@@ -641,7 +640,7 @@ describe('The session gate', () => {
 
   it('opens the app from a SIGNED_IN event and closes it from SIGNED_OUT', async () => {
     const session = deferred<string | null>();
-    auth.getAccessToken.mockReturnValue(session.promise);
+    auth.getOwnerId.mockReturnValue(session.promise);
     render(<App />);
 
     emitAuth('SIGNED_IN', signedInSession);

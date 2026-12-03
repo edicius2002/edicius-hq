@@ -341,7 +341,7 @@ export const MONTH_NAMES = [
  * a reader glancing down a list has to work out whether `03` is a day or a
  * month. A month name is the one form that can never be read as the other, and
  * the dd/mm/yyyy convention is untouched for the actual departure dates, which
- * are what the flight table and the collector's own reports print.
+ * are what the charts and the collector's reports print.
  *
  * Built from an array rather than `toLocaleString`, for the reason the rest of
  * this module avoids `Date`: a month is a string here, and handing it to a
@@ -359,8 +359,8 @@ export function formatFlightMonth(month: string): string {
  * a month for a heading; a heading names the month being read, and a control
  * that stands for a whole watch says `formatFlightMonths` instead — one for a
  * reading, one for a set. `formatFlightDate` stays, because the
- * departures inside a month are still real dates and the flight table, the
- * collector's reports and the horizon refusal all print them.
+ * departures inside a month are still real dates and the charts and the
+ * collector's reports all print them.
  */
 
 /**

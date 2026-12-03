@@ -15,7 +15,7 @@ const state = vi.hoisted(() => ({
   calendar: vi.fn(),
   history: vi.fn(),
 }));
-vi.mock('@/shared/auth/supabaseAuth', () => ({
+vi.mock('@/shared/auth/neonAuth', () => ({
   subscribeToAuth: (callback: Listener) => {
     state.listeners.add(callback);
     if (state.owner !== undefined)
@@ -26,7 +26,7 @@ vi.mock('@/shared/auth/supabaseAuth', () => ({
 vi.mock('@/features/investing/data/marketBarCache', () => ({
   marketBarCache: { clear: async () => {} },
 }));
-vi.mock('../data/supabaseAirfare', () => ({ fetchFareMonthProjection: state.month }));
+vi.mock('../data/airfare', () => ({ fetchFareMonthProjection: state.month }));
 vi.mock('@/shared/api/fares', () => ({
   fetchFareCalendar: state.calendar,
   fetchFareHistory: state.history,

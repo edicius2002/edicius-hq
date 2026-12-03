@@ -9,7 +9,7 @@ const { fetchMonth, fetchHistory } = vi.hoisted(() => ({
   fetchMonth: vi.fn(),
   fetchHistory: vi.fn(),
 }));
-vi.mock('@/features/airfare/data/supabaseAirfare', () => ({
+vi.mock('@/features/airfare/data/airfare', () => ({
   fetchFareMonthProjection: fetchMonth,
 }));
 vi.mock('@/shared/api/fares', () => ({ fetchFareHistory: fetchHistory }));

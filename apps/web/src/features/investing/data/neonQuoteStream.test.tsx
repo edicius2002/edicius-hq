@@ -1,7 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
-vi.mock('@/shared/backend', () => ({ isNeonBackend: true }));
-vi.mock('@/shared/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/shared/data/client', () => ({ dataApi: {} }));
 import { openQuoteStream } from './quoteStream';
 
 class ProbeSource extends EventTarget {

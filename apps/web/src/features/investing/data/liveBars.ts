@@ -152,7 +152,7 @@ function isBar(value: Bar | undefined): value is Bar {
  * Yahoo ends a chart response with a row stamped at the current quote time:
  * a zero-volume snapshot on intraday series, and today's daily bar on weekly
  * and monthly ones (whose period row then excludes today). The API folds that
- * row away now, but series cached before it did — in IndexedDB, Supabase, or
+ * row away now, but series cached before it did — in IndexedDB, Neon, or
  * React Query — still carry it, and it outranks every live candle by `time`.
  * Only the tail can hold such a row, so only the last few rows are examined
  * rather than the whole series on every tick.

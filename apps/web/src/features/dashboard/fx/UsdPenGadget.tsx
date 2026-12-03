@@ -37,6 +37,17 @@ export function UsdPenGadget({ now }: { now: Date }) {
         <h2 id="fx-title">
           USD <span>/</span> PEN
         </h2>
+        <nav className={styles.ranges} aria-label="History range">
+          {ranges.map((range) => (
+            <button
+              key={range}
+              aria-pressed={preferences.range === range}
+              onClick={() => setPreferences((previous) => ({ ...previous, range }))}
+            >
+              {range === 'ALL' ? 'All' : range}
+            </button>
+          ))}
+        </nav>
       </header>
       <div className={styles.body}>
         <div className={styles.tableArea}>
@@ -117,19 +128,6 @@ export function UsdPenGadget({ now }: { now: Date }) {
           </table>
         </div>
         <div className={styles.history}>
-          <div className={styles.chartHeader}>
-            <nav className={styles.ranges} aria-label="History range">
-              {ranges.map((range) => (
-                <button
-                  key={range}
-                  aria-pressed={preferences.range === range}
-                  onClick={() => setPreferences((previous) => ({ ...previous, range }))}
-                >
-                  {range === 'ALL' ? 'All' : range}
-                </button>
-              ))}
-            </nav>
-          </div>
           {history.isPending ? (
             <div className={styles.placeholder} role="status">
               Loading history…

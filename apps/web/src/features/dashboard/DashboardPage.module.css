@@ -79,7 +79,7 @@
 .postsHeading {
   display: grid;
   place-items: center;
-  min-height: 3rem;
+  font-size: 0.85rem;
   margin: 0;
   text-align: center;
 }
@@ -136,7 +136,7 @@
   max-height: 24rem;
   padding: 0.2rem 0.3rem 0.45rem 0.05rem;
   overflow: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
 }
 
 .emptyColumn {

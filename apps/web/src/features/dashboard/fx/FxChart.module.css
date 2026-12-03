@@ -10,12 +10,6 @@
   min-height: 5.25rem;
   min-width: 0;
 }
-.message {
-  margin: auto;
-  padding-top: 28px;
-  color: var(--color-muted);
-  font-size: 11px;
-}
 .chart svg {
   width: 100%;
   display: block;

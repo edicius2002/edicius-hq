@@ -15,14 +15,15 @@ vi.mock('@/shared/auth/supabaseAuth', () => ({
   },
 }));
 import { UsdPenGadget } from './UsdPenGadget';
-it('keeps the desktop pane split independent of table max-content width', async () => {
+it('reserves a compact quote pane and gives remaining desktop space to the chart', async () => {
   const { readFileSync } = await vi.importActual<{
     readFileSync: (path: string, encoding: string) => string;
   }>('node:fs');
   const css = readFileSync('src/features/dashboard/fx/UsdPenGadget.module.css', 'utf8');
   const bodyRule = css.match(/\.body\s*\{([^}]*)\}/)?.[1];
-  expect(bodyRule).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  expect(bodyRule).not.toContain('max-content');
+  expect(bodyRule).toMatch(
+    /grid-template-columns:\s*var\(--quotes-pane-width,\s*\d+px\)\s+minmax\(0,\s*1fr\)/,
+  );
 });
 const now = Date.parse('2026-09-29T15:00:00Z');
 const row = {

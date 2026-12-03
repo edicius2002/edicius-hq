@@ -92,7 +92,7 @@
   aspect-ratio: 1;
 }
 .fxPanel {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  grid-template-columns: min(35%, 236px) minmax(0, 1fr);
   gap: var(--space-2);
 }
 .fxQuotes {

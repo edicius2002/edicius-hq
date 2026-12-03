@@ -45,7 +45,8 @@
 .body {
   display: grid;
   flex: 1;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Leave room for the source names and two four-decimal quotes. */
+  grid-template-columns: var(--quotes-pane-width, 236px) minmax(0, 1fr);
   min-height: 0;
 }
 .tableArea {
@@ -65,13 +66,15 @@
   font-variant-numeric: tabular-nums;
 }
 .table th {
-  width: 33.333%;
   text-align: center;
   font-weight: 400;
   color: #b4a99c;
   font-size: 9px;
   padding: 4px 2px;
   border-bottom: 1px solid #e9ded044;
+}
+.table th + th {
+  width: 58px;
 }
 .table td {
   height: 22px;
@@ -235,6 +238,9 @@
   );
 }
 @media (min-width: 44rem) and (max-width: 75rem) {
+  .body {
+    --quotes-pane-width: 216px;
+  }
   .select {
     font-size: 10px !important;
   }

@@ -23,7 +23,7 @@ import { Button } from '@/shared/ui/Button';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { Panel } from '@/shared/ui/Panel';
 import { BalanceSkeleton } from '@/shared/ui/FinanceSkeletons';
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
+import { PageLoader } from '@/shared/ui/PageLoader';
 import { SaveStatus } from '@/shared/ui/SaveStatus';
 
 import styles from './ui/FinancePage.module.css';
@@ -334,7 +334,7 @@ export function FinancePage() {
 
   return (
     <>
-      {finance.saveState === 'loading' ? <PageSkeleton page="finance" /> : null}
+      {finance.saveState === 'loading' ? <PageLoader label="Loading finance" /> : null}
       <section
         className={styles.page}
         aria-labelledby="page-title"

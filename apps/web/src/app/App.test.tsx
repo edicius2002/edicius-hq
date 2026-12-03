@@ -215,11 +215,17 @@ beforeEach(() => {
 const ROUTE_LOAD_MS = 25_000;
 
 async function arrivesAt(name: string) {
-  return (
+  const heading = await (
     name === 'Dashboard'
       ? within(await screen.findByRole('main', {}, { timeout: ROUTE_LOAD_MS }))
       : screen
   ).findByRole('heading', { name }, { timeout: ROUTE_LOAD_MS });
+  // The shared header can name the destination before its module has loaded.
+  await waitFor(
+    () => expect(screen.queryByRole('status', { name: 'Loading page' })).not.toBeInTheDocument(),
+    { timeout: ROUTE_LOAD_MS },
+  );
+  return heading;
 }
 
 function renderAt(path: string) {

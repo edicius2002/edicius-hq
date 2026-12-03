@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
+import { PageLoader } from '@/shared/ui/PageLoader';
 
 export function PreciosPage() {
   const frame = useRef<HTMLIFrameElement>(null);
@@ -27,9 +27,10 @@ export function PreciosPage() {
 
   return (
     <>
-      {loading && <PageSkeleton page="precios" />}
+      {loading && <PageLoader label="Loading Precios PE" />}
       <iframe
         ref={frame}
+        style={{ visibility: loading ? 'hidden' : undefined }}
         src="/api/precios?path=/"
         title="Precios PE"
         sandbox="allow-scripts allow-same-origin allow-popups allow-popups-to-escape-sandbox"

@@ -119,8 +119,7 @@ describe('SentimentPage', () => {
 
     renderPage();
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading sentiment');
-    expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(8);
+    expect(screen.getByRole('status', { name: 'Loading sentiment' })).toBeVisible();
   });
 
   it('explains an unavailable source and retries the request', async () => {

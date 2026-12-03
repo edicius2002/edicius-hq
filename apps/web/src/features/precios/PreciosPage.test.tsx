@@ -25,9 +25,10 @@ function mountFrame() {
   return { frame, doc, paint: () => act(() => paint?.(0)), cancel, ...view };
 }
 
-it('keeps the route silhouette during navigation and reveals the shell before iframe load', () => {
+it('keeps the loading indicator during navigation and reveals the shell before iframe load', () => {
   const { frame, doc, paint } = mountFrame();
   const status = screen.getByRole('status', { name: 'Loading Precios PE' });
+  expect(frame).not.toBeVisible();
   fireEvent.load(frame); // The initial about:blank document can report load.
   act(() => vi.advanceTimersByTime(100));
   expect(status).toBeInTheDocument();
@@ -36,7 +37,7 @@ it('keeps the route silhouette during navigation and reveals the shell before if
   act(() => vi.advanceTimersByTime(50));
   expect(status).toBeInTheDocument();
   paint();
-  expect(frame).toBeInTheDocument();
+  expect(frame).toBeVisible();
   expect(screen.queryByRole('status')).toBeNull();
 });
 

@@ -1,0 +1,43 @@
+.loader {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  min-block-size: 65vh;
+  min-block-size: 65dvh;
+}
+
+.ring {
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 3px solid var(--color-border);
+  border-top-color: var(--color-accent);
+  border-radius: 50%;
+  animation: spin 800ms linear infinite;
+}
+
+.label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ring {
+    animation: none;
+  }
+  .label {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+    margin-top: var(--space-2);
+  }
+}

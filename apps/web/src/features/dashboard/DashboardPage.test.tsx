@@ -227,7 +227,7 @@ it('animates the first captured post after an empty dashboard', async () => {
   await waitFor(() => expect(article).not.toHaveClass(styles.tweetEntering), { timeout: 2_000 });
 });
 
-it('places live reset summary and calendar above the preserved tweet columns', async () => {
+it('renders the live reset summary and calendar alongside the feed', async () => {
   stubApi();
   renderPage();
 
@@ -367,7 +367,7 @@ it('retains captured posts when a background refresh fails', async () => {
   expect(post).toBeInTheDocument();
 });
 
-it('sets the USD/PEN gadget beside the Codex reset cards, above the posts', async () => {
+it('groups USD/PEN above the reset cards and puts posts and replies in the adjacent section', async () => {
   stubApi();
   renderPage();
 
@@ -377,12 +377,11 @@ it('sets the USD/PEN gadget beside the Codex reset cards, above the posts', asyn
   const overview = gadget.parentElement!;
   expect(overview).toContainElement(latest);
   expect(overview).toContainElement(history);
-  expect(latest.compareDocumentPosition(gadget)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-  expect(
-    gadget.compareDocumentPosition(
-      await screen.findByRole('heading', { level: 2, name: '@thsottiaux' }),
-    ),
-  ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(gadget.compareDocumentPosition(latest)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  const feed = screen.getByRole('region', { name: '@thsottiaux' });
+  expect(overview.nextElementSibling).toBe(feed);
+  expect(feed).toContainElement(await screen.findByRole('heading', { name: 'Posts' }));
+  expect(feed).toContainElement(screen.getByRole('heading', { name: 'Replies' }));
 });
 
 it('shows the winter clock groups around UTC and keeps a hidden page heading', () => {

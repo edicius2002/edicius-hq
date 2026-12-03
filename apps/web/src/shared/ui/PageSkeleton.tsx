@@ -263,31 +263,33 @@ export function PageSkeleton({ page }: { page: PageSkeletonKind }) {
             ))}
           </div>
           <div className={styles.dashboardOverview}>
-            <div className={styles.resetOverview}>
-              <Frame className={styles.resetCard}>
-                <Skeleton width="60%" height={12} />
-                <Skeleton width="70%" height={42} />
-                <Skeleton width="42%" height={12} />
+            <div className={styles.stack}>
+              <Frame className={styles.fxPanel}>
+                <div className={styles.fxQuotes}>
+                  <Skeleton width="55%" height={14} />
+                  {Array.from({ length: 7 }, (_, index) => (
+                    <div className={styles.quoteRow} key={index}>
+                      <Skeleton width="52%" height={11} />
+                      <Skeleton width="24%" height={11} />
+                    </div>
+                  ))}
+                </div>
+                <Plot shape="fx-line-chart" kind="line" compact />
               </Frame>
-              <Heatmap />
-            </div>
-            <Frame className={styles.fxPanel}>
-              <div className={styles.fxQuotes}>
-                <Skeleton width="55%" height={14} />
-                {Array.from({ length: 7 }, (_, index) => (
-                  <div className={styles.quoteRow} key={index}>
-                    <Skeleton width="52%" height={11} />
-                    <Skeleton width="24%" height={11} />
-                  </div>
-                ))}
+              <div className={styles.resetOverview}>
+                <Frame className={styles.resetCard}>
+                  <Skeleton width="60%" height={12} />
+                  <Skeleton width="70%" height={42} />
+                  <Skeleton width="42%" height={12} />
+                </Frame>
+                <Heatmap />
               </div>
-              <Plot shape="fx-line-chart" kind="line" compact />
-            </Frame>
-          </div>
-          <Skeleton className={styles.centerTitle} width={165} height={25} />
-          <div className={styles.twoColumns}>
-            <PostList />
-            <PostList />
+            </div>
+            <div className={styles.stack}>
+              <Skeleton className={styles.centerTitle} width={165} height={25} />
+              <PostList />
+              <PostList />
+            </div>
           </div>
         </>
       ) : null}

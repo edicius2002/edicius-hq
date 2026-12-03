@@ -69,7 +69,7 @@
   min-width: 0;
 }
 .dashboardOverview {
-  align-items: stretch;
+  align-items: start;
 }
 .resetOverview {
   grid-template-rows: auto 1fr;

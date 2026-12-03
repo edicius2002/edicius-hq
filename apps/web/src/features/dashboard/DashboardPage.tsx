@@ -209,46 +209,52 @@ export function DashboardPage() {
         Dashboard
       </h1>
       <DashboardClocks />
-      <div className={styles.overview}>
-        <CodexResetOverview query={codexResets} now={now} />
-        <UsdPenGadget now={now} />
-      </div>
-      <h2 className={styles.postsHeading}>@{HANDLE}</h2>
-      {ownerId && query.isError && query.data !== undefined ? (
-        <Panel className={styles.statusPanel} role="alert">
-          Could not refresh captured tweets. Showing the last available posts.
-          <Button onClick={() => void query.refetch()}>Retry</Button>
-        </Panel>
-      ) : null}
-      {!ownerId ? (
-        <Panel className={styles.statusPanel}>Waiting for account.</Panel>
-      ) : query.isLoading ? (
-        <PostColumnsSkeleton />
-      ) : query.isError && query.data === undefined ? (
-        <Panel className={styles.statusPanel} role="alert">
-          Could not load captured tweets.
-          <Button onClick={() => void query.refetch()}>Retry tweets</Button>
-        </Panel>
-      ) : tweets.length === 0 ? (
-        <Panel className={styles.statusPanel}>No posts in the last 48 hours.</Panel>
-      ) : (
-        <div className={styles.columns}>
-          <Column
-            title="Posts"
-            tweets={tweets.filter((tweet) => !tweet.isReply)}
-            now={now}
-            enteringIds={enteringIds}
-            onEntered={onEntered}
-          />
-          <Column
-            title="Replies"
-            tweets={tweets.filter((tweet) => tweet.isReply)}
-            now={now}
-            enteringIds={enteringIds}
-            onEntered={onEntered}
-          />
+      <div className={styles.dashboardColumns}>
+        <div className={styles.stack}>
+          <UsdPenGadget now={now} />
+          <CodexResetOverview query={codexResets} now={now} />
         </div>
-      )}
+        <section className={styles.stack} aria-labelledby="dashboard-posts-title">
+          <h2 id="dashboard-posts-title" className={styles.postsHeading}>
+            @{HANDLE}
+          </h2>
+          {ownerId && query.isError && query.data !== undefined ? (
+            <Panel className={styles.statusPanel} role="alert">
+              Could not refresh captured tweets. Showing the last available posts.
+              <Button onClick={() => void query.refetch()}>Retry</Button>
+            </Panel>
+          ) : null}
+          {!ownerId ? (
+            <Panel className={styles.statusPanel}>Waiting for account.</Panel>
+          ) : query.isLoading ? (
+            <PostColumnsSkeleton />
+          ) : query.isError && query.data === undefined ? (
+            <Panel className={styles.statusPanel} role="alert">
+              Could not load captured tweets.
+              <Button onClick={() => void query.refetch()}>Retry tweets</Button>
+            </Panel>
+          ) : tweets.length === 0 ? (
+            <Panel className={styles.statusPanel}>No posts in the last 48 hours.</Panel>
+          ) : (
+            <div className={styles.columns}>
+              <Column
+                title="Posts"
+                tweets={tweets.filter((tweet) => !tweet.isReply)}
+                now={now}
+                enteringIds={enteringIds}
+                onEntered={onEntered}
+              />
+              <Column
+                title="Replies"
+                tweets={tweets.filter((tweet) => tweet.isReply)}
+                now={now}
+                enteringIds={enteringIds}
+                onEntered={onEntered}
+              />
+            </div>
+          )}
+        </section>
+      </div>
     </section>
   );
 }

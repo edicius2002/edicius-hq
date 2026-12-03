@@ -48,7 +48,7 @@ export function FxCrosshair({ point, daily, x, buyY, sellY, left, right, top, bo
       <line className={styles.cursor} x1={x} x2={x} y1={top} y2={bottom + 4} />
       {(['buy', 'sell'] as const).map((side) => {
         const buy = side === 'buy';
-        const label = `${buy ? 'Buy' : 'Sell'} ${price(point[side])}`;
+        const label = price(point[side]);
         const guideY = buy ? buyY : sellY;
         const center = buy ? buyCenter : sellCenter;
         return (

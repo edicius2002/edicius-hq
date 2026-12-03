@@ -48,8 +48,12 @@ export function UsdPenGadget({ now }: { now: Date }) {
             <thead>
               <tr>
                 <th>Source</th>
-                <th title="The source buys your dollars">Buy</th>
-                <th title="The source sells you dollars">Sell</th>
+                <th className={styles.buy} title="The source buys your dollars">
+                  Buy
+                </th>
+                <th className={styles.sell} title="The source sells you dollars">
+                  Sell
+                </th>
               </tr>
             </thead>
             <tbody>

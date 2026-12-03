@@ -10,30 +10,6 @@
   min-height: 5.25rem;
   min-width: 0;
 }
-.legend {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  color: #b4a99c;
-  font-size: 9px;
-  line-height: 1.4;
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.legend i {
-  width: 18px;
-  border-top: 2px solid;
-}
-.legend .buyKey {
-  border-color: var(--fx-buy);
-}
-.legend .sellKey {
-  border-top-style: dashed;
-  border-color: var(--fx-sell);
-}
 .chart svg {
   width: 100%;
   display: block;
@@ -51,11 +27,6 @@
 }
 .axis {
   font-variant-numeric: tabular-nums;
-}
-.chart .axisTitle {
-  fill: #b4a99c;
-  font-size: 10px;
-  font-weight: 700;
 }
 .axisLine {
   stroke: #e9ded04a;
@@ -103,18 +74,6 @@
 }
 .sellGuide {
   stroke-dasharray: 4 3;
-}
-.detail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  min-height: 2rem;
-  font-size: 10px;
-  padding: 4px 0 2px;
-  border-top: 1px solid #e9ded024;
-}
-.detail strong {
-  margin-left: auto;
 }
 @media (max-width: 44rem) {
   .plot {

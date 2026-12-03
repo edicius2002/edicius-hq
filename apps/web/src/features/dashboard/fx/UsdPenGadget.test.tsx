@@ -67,9 +67,9 @@ it('shows prices, three columns, and keyboard point details', async () => {
   const chart = await screen.findByRole('slider', { name: 'History point' });
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
-  expect(screen.getByTestId('point-detail')).toHaveTextContent('3.71');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent('3.71');
   fireEvent.keyDown(chart, { key: 'ArrowRight' });
-  expect(screen.getByTestId('point-detail')).toHaveTextContent('3.715');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent('3.715');
 });
 it('switches sources and ranges without mislabeling cached history', async () => {
   const user = userEvent.setup();

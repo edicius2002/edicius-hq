@@ -116,11 +116,23 @@
   font-size: 12px !important;
   white-space: nowrap;
 }
-.buy {
+.table .buy {
   color: var(--fx-buy);
 }
-.sell {
+.table .sell {
   color: var(--fx-sell);
+}
+.table th.buy::before,
+.table th.sell::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  margin-right: 3px;
+  vertical-align: middle;
+  border-top: 2px solid;
+}
+.table th.sell::before {
+  border-top-style: dashed;
 }
 .table td > span {
   font-variant-numeric: tabular-nums;

@@ -12,10 +12,10 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   const [container, size] = useElementSize<HTMLDivElement>(history.points.length > 0);
   const width = size.width || 320;
   const height = size.height || 160;
-  const plotLeft = 80; // Fits a side name and a four-decimal quote on the price axis.
+  const plotLeft = 52;
   const plotRight = width - 12;
   const plotTop = 36; // The range controls sit above the data inside the plot.
-  const plotBottom = height - 38;
+  const plotBottom = height - 22;
   const plotWidth = Math.max(1, plotRight - plotLeft);
   const points = history.points;
   if (!points.length)
@@ -174,30 +174,13 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
               <text
                 className={styles.axis}
                 x={tickX(timestamp)}
-                y={height - 22}
+                y={plotBottom + 16}
                 textAnchor={index === 0 ? 'start' : index === xTicks.length - 1 ? 'end' : 'middle'}
               >
                 {tickLabel(timestamp, index)}
               </text>
             </g>
           ))}
-          <text
-            className={styles.axisTitle}
-            x={(plotLeft + plotRight) / 2}
-            y={height - 4}
-            textAnchor="middle"
-          >
-            {intraday ? 'Time (Lima)' : 'Date'}
-          </text>
-          <text
-            className={styles.axisTitle}
-            x="11"
-            y={(plotTop + plotBottom) / 2}
-            textAnchor="middle"
-            transform={`rotate(-90 11 ${(plotTop + plotBottom) / 2})`}
-          >
-            PEN per USD
-          </text>
           <path d={path('buy')} className={styles.buy} />
           <path d={path('sell')} className={styles.sell} />
           {isolated.map((capture) => (
@@ -226,26 +209,6 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
             />
           ) : null}
         </svg>
-      </div>
-      <div className={styles.legend} aria-label="Chart series">
-        <span>
-          <i className={styles.buyKey} aria-hidden="true" />
-          Buy
-        </span>
-        <span>
-          <i className={styles.sellKey} aria-hidden="true" />
-          Sell
-        </span>
-      </div>
-      <div className={styles.detail} data-testid="point-detail" aria-live="polite">
-        {active ? (
-          <>
-            <span>{time(point.effective_at)}</span>
-            <strong title={`Exact quote: buy ${point.buy}; sell ${point.sell}`}>
-              Buy {price(point.buy)} · Sell {price(point.sell)}
-            </strong>
-          </>
-        ) : null}
       </div>
     </div>
   );

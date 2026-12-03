@@ -30,7 +30,7 @@ it('shows six labelled Y-axis marks and five visible divisions', () => {
   expect(chart).toHaveTextContent('3.732');
 });
 
-it('labels both axes and distinguishes intraday times for the USD/PEN series', () => {
+it('shows Lima time ticks without axis captions or a footer', () => {
   const history: History = {
     aggregation: 'observations',
     points: ['2026-09-29T15:00:00Z', '2026-09-29T16:00:00Z', '2026-09-29T17:00:00Z'].map(
@@ -48,13 +48,12 @@ it('labels both axes and distinguishes intraday times for the USD/PEN series', (
 
   render(<FxChart history={history} sourceName="Kambista" />);
   const chart = screen.getByRole('slider', { name: 'History point' });
-  expect(chart).toHaveTextContent('PEN per USD');
-  expect(chart).toHaveTextContent('Time (Lima)');
+  expect(chart).not.toHaveTextContent('PEN per USD');
+  expect(chart).not.toHaveTextContent('Time (Lima)');
   expect(chart).toHaveTextContent('10:00');
   expect(chart).toHaveTextContent('11:00');
   expect(chart).toHaveTextContent('12:00');
-  expect(screen.getByText('Buy')).toBeInTheDocument();
-  expect(screen.getByText('Sell')).toBeInTheDocument();
+  expect(screen.getByRole('region').lastElementChild).toBe(chart.parentElement);
 });
 
 it('includes dates on an intraday axis that crosses midnight in Lima', () => {
@@ -134,29 +133,28 @@ it('shows the chart cursor only while the pointer is over the plot', () => {
   };
   render(<FxChart history={history} sourceName="Kambista" />);
   const chart = screen.getByRole('slider', { name: 'History point' });
-  const detail = screen.getByTestId('point-detail');
 
   expect(chart.querySelector('line[class*="cursor"]')).toBeNull();
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
   fireEvent.pointerMove(chart, { clientX: 50 });
   expect(chart.querySelector('line[class*="cursor"]')).toBeInTheDocument();
-  expect(detail).toHaveTextContent('Buy 3.710');
+  expect(screen.getByTestId('fx-buy-label').textContent).toBe('3.710');
   fireEvent.pointerLeave(chart);
   expect(chart.querySelector('line[class*="cursor"]')).toBeNull();
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
   expect(chart.querySelector('line[class*="cursor"]')).toBeInTheDocument();
-  expect(detail).toHaveTextContent('Buy 3.710');
+  expect(screen.getByTestId('fx-buy-label').textContent).toBe('3.710');
   fireEvent.blur(chart);
   expect(chart.querySelector('line[class*="cursor"]')).toBeNull();
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 
   fireEvent.pointerDown(chart, { clientX: 50, pointerType: 'mouse' });
   fireEvent.focus(chart);
   fireEvent.pointerLeave(chart);
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 });
 
 it('keeps keyboard details when the pointer leaves and hover details when focus blurs', () => {
@@ -185,20 +183,19 @@ it('keeps keyboard details when the pointer leaves and hover details when focus 
   };
   render(<FxChart history={history} sourceName="Kambista" />);
   const chart = screen.getByRole('slider', { name: 'History point' });
-  const detail = screen.getByTestId('point-detail');
 
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
   fireEvent.pointerMove(chart, { clientX: 50 });
   fireEvent.pointerLeave(chart);
   fireEvent.keyDown(chart, { key: 'End' });
-  expect(detail).toHaveTextContent('Buy 3.720');
+  expect(screen.getByTestId('fx-buy-label').textContent).toBe('3.720');
 
   fireEvent.pointerMove(chart, { clientX: 50 });
   fireEvent.blur(chart);
-  expect(detail).not.toBeEmptyDOMElement();
+  expect(screen.getByTestId('fx-buy-label')).toBeInTheDocument();
   fireEvent.pointerLeave(chart);
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 });
 
 it('separates equal price labels while keeping both guides on the same quote', () => {
@@ -218,8 +215,8 @@ it('separates equal price labels while keeping both guides on the same quote', (
   expect(screen.queryByTestId('fx-time-plate')).toBeNull();
   fireEvent.keyDown(chart, { key: 'Home' });
   expect(screen.getByTestId('fx-time-label')).toHaveTextContent('Sep 29, 2026, 10:00:00');
-  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent('Buy 3.7125');
-  expect(screen.getByTestId('fx-sell-label')).toHaveTextContent('Sell 3.7125');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent(/^3\.7125$/);
+  expect(screen.getByTestId('fx-sell-label')).toHaveTextContent(/^3\.7125$/);
   const buy = screen.getByTestId('fx-buy-plate');
   const sell = screen.getByTestId('fx-sell-plate');
   expect(Number(buy.getAttribute('y'))).toBeGreaterThanOrEqual(
@@ -276,8 +273,8 @@ it.each([
     // Last point is selected by default. The first isolated capture must still
     // have both its buy circle and sell square, while the middle pair is connected by a line.
     expect(chart).toHaveAttribute('aria-valuenow', '4');
-    expect(chart.querySelector('circle[cx="80"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="76.5"]')).not.toBeNull();
+    expect(chart.querySelector('circle[cx="52"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="48.5"]')).not.toBeNull();
     for (const path of chart.querySelectorAll('path')) {
       const commands = path.getAttribute('d')!.match(/[ML]/g);
       expect(commands).toEqual(['M', 'M', 'L', 'M']);
@@ -285,8 +282,8 @@ it.each([
     // Selecting another point must not make either isolated capture disappear.
     fireEvent.keyDown(chart, { key: 'Home' });
     fireEvent.keyDown(chart, { key: 'ArrowRight' });
-    expect(chart.querySelector('circle[cx="80"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="76.5"]')).not.toBeNull();
+    expect(chart.querySelector('circle[cx="52"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="48.5"]')).not.toBeNull();
     expect(chart.querySelector('circle[cx="308"]')).not.toBeNull();
     expect(chart.querySelector('rect[x="304.5"]')).not.toBeNull();
   },

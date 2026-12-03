@@ -1,5 +1,5 @@
 [Unit]
-Description=Schedule daily Edicius Supabase operational retention
+Description=Schedule daily Edicius Neon operational retention
 
 [Timer]
 OnCalendar=*-*-* 08:15:00 UTC

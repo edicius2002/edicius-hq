@@ -29,7 +29,7 @@ def row(index: int, *, source: str = "kambista", buy: str = "3.4") -> dict:
 
 class FakeCloud:
     owner_id = OWNER
-    _project_url = "https://example.supabase.co"
+    replica_origin = "https://fixture.neon.tech"
 
     def __init__(self, rows=()):
         self.rows = {row_key(item): normalize_row(item, OWNER) for item in rows}
@@ -110,10 +110,10 @@ def test_checkpoint_rejects_owner_operation_or_endpoint(tmp_path: Path):
         import_history(store, cloud, checkpoint=checkpoint)
         with pytest.raises(ValueError, match="checkpoint"):
             replay_history(store, cloud, checkpoint=checkpoint)
-        cloud._project_url = "https://other.supabase.co"
+        cloud.replica_origin = "https://other.neon.tech"
         with pytest.raises(ValueError, match="checkpoint"):
             import_history(store, cloud, checkpoint=checkpoint)
-        cloud._project_url = "https://example.supabase.co"
+        cloud.replica_origin = "https://fixture.neon.tech"
         cloud.owner_id = UUID(int=9)
         with pytest.raises(ValueError, match="owner"):
             import_history(store, cloud, checkpoint=checkpoint)

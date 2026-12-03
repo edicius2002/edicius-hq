@@ -149,7 +149,7 @@ def test_real_cloud_pass_finishes_a_run_and_closes_the_client(monkeypatch):
     recorder.tally.sent = 3
     recorder.tally.failed = 1
     recorder.tally.written = 2
-    args = argparse.Namespace(dry_run=False, watch_source="supabase")
+    args = argparse.Namespace(dry_run=False, watch_source="neon")
 
     monkeypatch.setattr(script, "configured_collector_cloud", lambda: cloud)
     monkeypatch.setattr(script, "_pass", lambda _args, _recorder: 0)
@@ -168,7 +168,7 @@ def test_dry_run_and_local_rollback_do_not_create_a_cloud_client(monkeypatch):
     monkeypatch.setattr(script, "_pass", lambda _args, _recorder: 0)
 
     for args in (
-        argparse.Namespace(dry_run=True, watch_source="supabase"),
+        argparse.Namespace(dry_run=True, watch_source="neon"),
         argparse.Namespace(dry_run=False, watch_source="local"),
     ):
         assert script.run_pass(args, PassRecorder(source="cron", kind="board", gap=0)) == 0
@@ -185,7 +185,7 @@ def test_real_dry_run_uses_the_local_cache_without_constructing_cloud(monkeypatc
     assert (
         script.run_pass(
             argparse.Namespace(
-                dry_run=True, watch_source="supabase", all=False, gap=0, no_calendar=True
+                dry_run=True, watch_source="neon", all=False, gap=0, no_calendar=True
             ),
             PassRecorder(source="cron", kind="board", gap=0),
         )
@@ -204,7 +204,7 @@ def test_real_cloud_pass_marks_failure_with_a_stable_code_and_closes(monkeypatch
 
     assert (
         script.run_pass(
-            argparse.Namespace(dry_run=False, watch_source="supabase"),
+            argparse.Namespace(dry_run=False, watch_source="neon"),
             PassRecorder(source="cron", kind="board", gap=0),
         )
         == 1
@@ -277,7 +277,7 @@ def test_begin_run_outage_uses_cached_watch_and_keeps_the_local_pass_durable(
     monkeypatch.setattr(script, "AIRFARE_DATA", Facade())
     monkeypatch.setattr(script, "airfare_sync_enabled", lambda: True)
     args = argparse.Namespace(
-        dry_run=False, watch_source="supabase", all=False, gap=0, no_calendar=True
+        dry_run=False, watch_source="neon", all=False, gap=0, no_calendar=True
     )
     recorder = PassRecorder(source="cron", kind="board", gap=0, ledger=ledger, now=NOW)
 
@@ -310,13 +310,13 @@ def test_real_cloud_pass_exception_marks_failure_and_closes(monkeypatch):
     monkeypatch.setattr(script, "configured_collector_cloud", lambda: cloud)
 
     def fail(_args, _recorder):
-        raise RuntimeError("provider detail must not reach Supabase")
+        raise RuntimeError("provider detail must not reach the database")
 
     monkeypatch.setattr(script, "_pass", fail)
 
     with pytest.raises(RuntimeError, match="provider detail"):
         script.run_pass(
-            argparse.Namespace(dry_run=False, watch_source="supabase"),
+            argparse.Namespace(dry_run=False, watch_source="neon"),
             PassRecorder(source="cron", kind="board", gap=0),
         )
 
@@ -339,7 +339,7 @@ def test_finish_failure_keeps_a_successful_local_pass_successful(monkeypatch, ca
 
     assert (
         script.run_pass(
-            argparse.Namespace(dry_run=False, watch_source="supabase"),
+            argparse.Namespace(dry_run=False, watch_source="neon"),
             PassRecorder(source="cron", kind="board", gap=0),
         )
         == 0
@@ -361,7 +361,7 @@ def test_failed_terminal_failure_keeps_the_local_failure_and_is_not_retried(monk
 
     assert (
         script.run_pass(
-            argparse.Namespace(dry_run=False, watch_source="supabase"),
+            argparse.Namespace(dry_run=False, watch_source="neon"),
             PassRecorder(source="cron", kind="board", gap=0),
         )
         == 1
@@ -1015,7 +1015,7 @@ def test_a_calendar_miss_is_reported_alongside_valid_boards(
     cloud = Mock()
     monkeypatch.setattr(script, "configured_collector_cloud", lambda: cloud)
     args = argparse.Namespace(
-        dry_run=False, watch_source="supabase", all=False, gap=0, no_calendar=False
+        dry_run=False, watch_source="neon", all=False, gap=0, no_calendar=False
     )
     recorder = PassRecorder(source="cron", kind="board+calendar", gap=0, ledger=ledger, now=NOW)
 

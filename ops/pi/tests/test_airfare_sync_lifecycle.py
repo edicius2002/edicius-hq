@@ -42,7 +42,7 @@ def test_global_sync_runs_the_unscoped_cli_with_the_collector_identity_and_archi
     assert service["NoNewPrivileges"] == "true"
     command = service["ExecStart"]
     assert command.endswith(
-        "/scripts/fares-supabase.py --yield-to-manual --apply --incremental"
+        "/scripts/fares-sync.py --yield-to-manual --apply --incremental"
     )
     assert "/current/services/api/.venv/bin/python " in command
     assert "fares-collect.py" not in command

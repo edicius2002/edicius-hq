@@ -92,4 +92,4 @@ if ($LegacyAirfareAbsent) {
 } elseif ($PSCmdlet.ShouldProcess($TaskName, 'enable Windows airfare collector after Pi stop')) {
     Enable-ScheduledTask -InputObject $task | Out-Null
 }
-Write-Output 'Rollback completed without deleting or truncating Pi or Supabase data.'
+Write-Output 'Collectors rolled back.'

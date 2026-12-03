@@ -75,11 +75,10 @@ def test_collector_rejects_a_missing_backend(monkeypatch):
         new_collector_cloud()
 
 
-def test_neon_collector_does_not_need_supabase_service_credentials(monkeypatch):
+def test_neon_collector_uses_the_pooled_database_url(monkeypatch):
     monkeypatch.setenv("COLLECTOR_DATA_BACKEND", "neon")
     monkeypatch.setenv("DATABASE_URL", "postgresql://user:password@ep-test.neon.tech/neondb")
     monkeypatch.setenv("EDICIUS_OWNER_ID", "11111111-1111-1111-1111-111111111111")
-    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
 
     client = new_collector_cloud()
 
@@ -127,7 +126,7 @@ def test_neon_fx_history_pages_by_full_key_and_owner(monkeypatch):
         ]
 
     monkeypatch.setattr(client, "_execute", execute)
-    assert client._project_url == "https://ep-test.neon.tech"
+    assert client.replica_origin == "https://ep-test.neon.tech"
     rows = client.list_fx(after=("kambista", effective.isoformat(), effective.isoformat()), limit=1)
     assert rows[0]["observed_at"] == "2026-10-01T06:00:00.000000+00:00"
     query, values = captured[0]

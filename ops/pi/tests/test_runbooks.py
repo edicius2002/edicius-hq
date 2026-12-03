@@ -8,6 +8,7 @@ CUTOVER = PI_ROOT / "cutover.ps1"
 ROLLBACK = PI_ROOT / "rollback.ps1"
 IMPORT_X_PROFILE = PI_ROOT / "import-x-profile.sh"
 CHECK_RUN = PI_ROOT / "check-collector-run.py"
+COLLECTOR_ENV = PI_ROOT / "collector_env.py"
 SMOKE_COLLECTOR = PI_ROOT / "smoke-collector.py"
 STAGED_TRANSFER = PI_ROOT / "install-staged-transfer.sh"
 RUNBOOK = PI_ROOT.parents[1] / "docs" / "pi-collectors-runbook.html"
@@ -222,28 +223,29 @@ def test_collector_run_helper_reads_secret_file_locally_and_never_accepts_secret
     None
 ):
     text = CHECK_RUN.read_text(encoding="utf-8")
-    assert "/etc/edicius-hq/collectors.env" in text
-    assert "SUPABASE_SECRET_KEY" in text
+    env = COLLECTOR_ENV.read_text(encoding="utf-8")
+    assert "/etc/edicius-hq/collectors.env" in env
+    assert "DATABASE_URL" in env
     assert "--cutoff" in text
     assert "--wait-seconds" in text
     assert "started_at" in text
     assert "--secret" not in text
-    assert "metadata = ENV_FILE.stat()" in text
-    assert "metadata.st_uid != 0" in text
-    assert "metadata.st_gid != 0" in text
-    assert "metadata.st_mode & 0o777 != 0o600" in text
-    assert "ENV_FILE.is_symlink()" in text
-    assert "ALLOWED_ENV_NAMES" in text
-    assert "trust_env=False" in text
+    assert "metadata = path.stat()" in env
+    assert "metadata.st_uid" in env
+    assert "metadata.st_gid" in env
+    assert "0o600" in env
+    assert "path.is_symlink()" in env
+    assert "ALLOWED" in env
+    assert "neon_run_rows" in text
 
 
 def test_live_smoke_uses_local_secret_file_and_bounded_one_shots() -> None:
     smoke = SMOKE_COLLECTOR.read_text(encoding="utf-8")
     verify = (PI_ROOT / "verify.sh").read_text(encoding="utf-8")
     assert "ENV_FILE.read_text" not in smoke
-    assert "ALLOWED_ENV_NAMES" in smoke
-    assert "trust_env=False" in smoke
-    assert "SUPABASE_SECRET_KEY" in smoke
+    assert "validate(os.environ)" in smoke
+    assert "_neon_smoke" in smoke
+    assert "DATABASE_URL" in smoke
     assert "--secret" not in smoke
     assert '"--once"' in smoke
     assert "tweets-watch.py" in smoke
@@ -288,7 +290,6 @@ def test_runbook_declares_only_two_human_only_actions_and_required_checkpoints()
         "exact pinned commit",
         "schema",
         "owner bootstrap",
-        "app-document import",
         "X JSONL",
         "Airfare",
         "Chromium",
@@ -296,8 +297,7 @@ def test_runbook_declares_only_two_human_only_actions_and_required_checkpoints()
         "one-shot",
         "seven-day",
         "rollback",
-        "supabase link",
-        "db push",
+        "neon/migrations/",
         "sha256sum",
         "scp -r",
         "Docker",
@@ -316,7 +316,7 @@ def test_runbook_gates_the_manual_airfare_worker_and_rolls_back_only_its_unit() 
     assert "result->>'synced' = 'true'" in text.replace("''", "'")
     assert "sleep 91" in text
     assert "disable --now edicius-airfare-requests.service" in text
-    assert "does not execute these commands against the Pi or hosted Supabase" in text
+    assert "does not execute these commands against the Pi or hosted Neon" in text
     rollback = text[text.index("<h3>Roll back only the manual request worker</h3>") :]
     assert "edicius-airfare.timer" not in rollback
 

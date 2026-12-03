@@ -18,15 +18,15 @@ from typing import Any, Literal
 from uuid import uuid4
 
 from app.services.airfare_baseline_ack import BaselineAcknowledgements
-from app.services.airfare_retention_gate import check_fare_write, maintenance_lock
-from app.services.airfare_supabase import (
+from app.services.airfare_errors import (
     AirfareRemoteError,
     AirfareRemoteRejected,
     AirfareRemoteUnavailable,
-    SupabaseAirfare,
 )
+from app.services.airfare_retention_gate import check_fare_write, maintenance_lock
 from app.services.fare_calendar import _curve_from
 from app.services.fare_history import _snapshot_from, route_stem
+from app.services.neon_airfare import NeonAirfare
 
 logger = logging.getLogger(__name__)
 
@@ -302,7 +302,7 @@ class AirfareSync:
     def __init__(
         self,
         source_root: Path,
-        remote: SupabaseAirfare | None = None,
+        remote: NeonAirfare | None = None,
         *,
         batch_size: int = 250,
         baseline_batch_size: int | None = None,
@@ -424,7 +424,7 @@ class AirfareSync:
         )
 
     def _collect_manual_delta(
-        self, route: str, cursors: dict[str, Any], client: SupabaseAirfare | None
+        self, route: str, cursors: dict[str, Any], client: NeonAirfare | None
     ) -> tuple[dict[str, _Dataset], list[_Journal], dict[str, Any]] | None:
         from app.services.airfare_retention_store import RetentionStore
 
@@ -760,9 +760,9 @@ class AirfareSync:
         if mode not in {"full", "incremental"}:
             raise ValueError("invalid airfare sync mode")
 
-    def _client(self) -> SupabaseAirfare:
+    def _client(self) -> NeonAirfare:
         if self.remote is None:
-            raise ValueError("Supabase must be configured for this operation")
+            raise ValueError("the replica must be configured for this operation")
         return self.remote
 
     def _cursors(self) -> dict[str, Any]:
@@ -1071,7 +1071,7 @@ class AirfareSync:
 
     def _finish_run(
         self,
-        client: SupabaseAirfare,
+        client: NeonAirfare,
         run: dict[str, Any],
         collect_destination_manifest: bool,
         projection_routes: frozenset[tuple[str, str]] | None,
@@ -1137,7 +1137,7 @@ class AirfareSync:
         self,
         journal: _Journal,
         dataset: _Dataset,
-        client: SupabaseAirfare,
+        client: NeonAirfare,
         mode: SyncMode,
         cursors: dict[str, Any],
         uploaded: dict[str, int],
@@ -1204,7 +1204,7 @@ class AirfareSync:
 
     def _refresh_projections(
         self,
-        client: SupabaseAirfare,
+        client: NeonAirfare,
         projection_routes: frozenset[tuple[str, str]] | None = None,
     ) -> None:
         """Drain DB-owned dirty routes after all source batches have arrived.
@@ -1255,22 +1255,22 @@ class AirfareSync:
             "airfare_dataset_manifest", {}, timeout_seconds=_MANIFEST_TIMEOUT_SECONDS
         )
         if not isinstance(groups, list):
-            raise AirfareRemoteRejected("Supabase returned an invalid manifest")
+            raise AirfareRemoteRejected("the replica returned an invalid manifest")
         cleaned = []
         seen: set[tuple[str, str]] = set()
         for group in groups:
             if isinstance(group, dict) and group.get("dataset") == "retention":
                 if group.get("route") != "*" or ("retention", "*") in seen:
-                    raise AirfareRemoteRejected("Supabase returned invalid retention state")
+                    raise AirfareRemoteRejected("the replica returned invalid retention state")
                 if group.get("phase") not in {"verified", "summarized", "compacted", "pruned"}:
-                    raise AirfareRemoteRejected("Supabase returned invalid retention state")
+                    raise AirfareRemoteRejected("the replica returned invalid retention state")
                 cutoff = group.get("cutoff")
                 if cutoff is not None:
                     try:
                         date.fromisoformat(cutoff)
                     except (TypeError, ValueError) as exc:
                         raise AirfareRemoteRejected(
-                            "Supabase returned invalid retention cutoff"
+                            "the replica returned invalid retention cutoff"
                         ) from exc
                 seen.add(("retention", "*"))
                 cleaned.append(
@@ -1292,10 +1292,10 @@ class AirfareSync:
                 or not isinstance(group.get("digest"), str)
                 or not _HEX.fullmatch(group["digest"])
             ):
-                raise AirfareRemoteRejected("Supabase returned an invalid manifest group")
+                raise AirfareRemoteRejected("the replica returned an invalid manifest group")
             key = (group["dataset"], group["route"])
             if key in seen:
-                raise AirfareRemoteRejected("Supabase returned duplicate manifest groups")
+                raise AirfareRemoteRejected("the replica returned duplicate manifest groups")
             seen.add(key)
             cleaned.append({name: group[name] for name in ("dataset", "route", "count", "digest")})
         return sorted(cleaned, key=lambda group: (group["dataset"], group["route"]))
@@ -1317,7 +1317,7 @@ class AirfareSync:
             ]
         for row in client.select_all("fare_checks", ("record_id", "kind"), key="record_id"):
             if row["kind"] not in {"board", "calendar"}:
-                raise AirfareRemoteRejected("Supabase returned an invalid check kind")
+                raise AirfareRemoteRejected("the replica returned an invalid check kind")
             ids[row["kind"] + "_checks"].append(row["record_id"])
         for row in client.select_all("fare_departure_summaries", ("digest",), key="digest"):
             ids["summaries"].append(row["digest"])

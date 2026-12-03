@@ -1,4 +1,4 @@
-"""Strict, JWKS-backed verification for Supabase access tokens."""
+"""Strict, JWKS-backed verification for access tokens."""
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ REQUIRED_CLAIMS = ("exp", "iat", "iss", "aud", "sub", "role")
 JWKS_CACHE_SECONDS = 10 * 60
 
 
-class SupabaseTokenError(Exception):
+class InvalidAccessToken(Exception):
     """A token or JWKS failure that must be presented as an unauthenticated request."""
 
 
@@ -25,8 +25,8 @@ class AuthenticatedUser:
     user_id: UUID
 
 
-class SupabaseJwtVerifier:
-    """Verify one Supabase JWT against cached public signing keys."""
+class AccessTokenVerifier:
+    """Verify one access token against cached public signing keys."""
 
     def __init__(
         self,
@@ -56,7 +56,7 @@ class SupabaseJwtVerifier:
             algorithm = header.get("alg")
             kid = header.get("kid")
             if algorithm not in self._algorithms or not isinstance(kid, str) or not kid:
-                raise SupabaseTokenError()
+                raise InvalidAccessToken()
 
             options: Options = {"require": list(REQUIRED_CLAIMS)}
             claims = jwt.decode(
@@ -68,15 +68,15 @@ class SupabaseJwtVerifier:
                 options=options,
             )
             if claims.get("role") != "authenticated":
-                raise SupabaseTokenError()
+                raise InvalidAccessToken()
             subject = claims.get("sub")
             if not isinstance(subject, str):
-                raise SupabaseTokenError()
+                raise InvalidAccessToken()
             return AuthenticatedUser(user_id=UUID(subject))
-        except SupabaseTokenError:
+        except InvalidAccessToken:
             raise
         except (httpx.HTTPError, jwt.PyJWTError, TypeError, ValueError) as error:
-            raise SupabaseTokenError() from error
+            raise InvalidAccessToken() from error
 
     def _key_for(self, kid: str) -> AllowedPublicKeys:
         keys = self._cached_jwks()
@@ -90,7 +90,7 @@ class SupabaseJwtVerifier:
         keys = self._refresh_jwks()
         key = keys.get(kid)
         if key is None:
-            raise SupabaseTokenError()
+            raise InvalidAccessToken()
         return key
 
     def _cached_jwks(self) -> dict[str, AllowedPublicKeys]:
@@ -103,15 +103,15 @@ class SupabaseJwtVerifier:
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, Mapping) or not isinstance(payload.get("keys"), list):
-            raise SupabaseTokenError()
+            raise InvalidAccessToken()
 
         keys: dict[str, AllowedPublicKeys] = {}
         for raw_key in payload["keys"]:
             if not isinstance(raw_key, dict):
-                raise SupabaseTokenError()
+                raise InvalidAccessToken()
             kid = raw_key.get("kid")
             if not isinstance(kid, str) or not kid:
-                raise SupabaseTokenError()
+                raise InvalidAccessToken()
             keys[kid] = cast(AllowedPublicKeys, jwt.PyJWK.from_dict(raw_key).key)
 
         self._cached_keys = keys

@@ -9,6 +9,7 @@ from datetime import date, datetime
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from app.services.airfare_errors import AirfareRemoteError
 from app.services.airfare_retention import retention_cutoff
 from app.services.airfare_retention_gate import maintenance_lock
 from app.services.airfare_retention_store import (
@@ -16,7 +17,6 @@ from app.services.airfare_retention_store import (
     _read_journal,
     retained_calendar_row,
 )
-from app.services.airfare_supabase import AirfareRemoteError, SupabaseAirfare
 from app.services.airfare_sync import (
     _JOURNALS,
     _KINDS,
@@ -25,6 +25,7 @@ from app.services.airfare_sync import (
     _exclusive_process_lock,
     _record,
 )
+from app.services.neon_airfare import NeonAirfare
 
 _ROUTE = re.compile(r"[A-Z0-9]{3}-[A-Z0-9]{3}\Z")
 
@@ -44,7 +45,7 @@ class RetentionReport:
 class RetentionRunner:
     """Never prune until source/replica equality and published partitions hold."""
 
-    def __init__(self, root: Path, remote: SupabaseAirfare):
+    def __init__(self, root: Path, remote: NeonAirfare):
         self.root = root.resolve()
         self.remote = remote
         self.store = RetentionStore(self.root)

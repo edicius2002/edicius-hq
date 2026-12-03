@@ -6,7 +6,7 @@ See the link:docs/domain.adoc[domain glossary and architecture decisions] for da
 
 == Run locally
 
-Use Node.js 22 and npm. Copy link:.env.example[the environment template] to `.env`, set `VITE_DATA_BACKEND=neon` and enter the public `VITE_NEON_DATA_API_URL`. Keep the pooled `DATABASE_URL` in the ignored `.env.local` for server-side tools. Local development reads production data. Existing passkeys work on the production origin, so check authenticated pages there.
+Use Node.js 22 and npm. Copy link:.env.example[the environment template] to `.env` and enter the public `VITE_NEON_DATA_API_URL`. Keep the pooled `DATABASE_URL` in the ignored `.env.local` for server-side tools. Local development reads production data. Existing passkeys work on the production origin, so check authenticated pages there.
 
 [source,shell]
 ----
@@ -53,7 +53,7 @@ Report vulnerabilities through https://github.com/edicius2002/edicius-hq/securit
 
 Use the link:docs/pi-collectors-runbook.html[Pi collector runbook] for release, cutover and rollback. See link:docs/catalog-services.adoc[Catalog and procurement services] for Precios PE asset publication, relay checks and SEACE collection and preview worker operation.
 
-Deploy the web app from a clean commit to the existing Vercel project. Set `VITE_DATA_BACKEND=neon` and `VITE_NEON_DATA_API_URL` at build time. Leave `VITE_API_URL` unset. Keep `DATABASE_URL` and `BETTER_AUTH_SECRET` in the server environment. Deploy a preview after the build and tests pass, then check that an anonymous request to `/api/seace/document` returns 401. After promotion, check passkey sign-in and `/api/auth/jwks` on the production origin. Retain the previous Vercel deployment for rollback.
+Deploy the web app from a clean commit to the existing Vercel project. Set `VITE_NEON_DATA_API_URL` at build time. Leave `VITE_API_URL` unset. Keep `DATABASE_URL` and `BETTER_AUTH_SECRET` in the server environment. Deploy a preview after the build and tests pass, then check that an anonymous request to `/api/seace/document` returns 401. After promotion, check passkey sign-in and `/api/auth/jwks` on the production origin. Retain the previous Vercel deployment for rollback.
 
 For live Investing quotes, configure the same base64-encoded, 32-byte `MARKET_LIVE_KEY` in the Pi market worker and the Vercel server environment. Build the web app with `VITE_MARKET_LIVE_ENABLED=true`.
 

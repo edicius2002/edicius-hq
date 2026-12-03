@@ -50,10 +50,12 @@ restore_on_failure() {
   trap - EXIT
   if (( status != 0 && deployed == 0 )); then
     if (( backup_ready == 1 )); then
-      cp -p -- "$backup" "$env_file" || echo 'Could not restore collector environment.' >&2
+      cp -p -- "$backup" "$env_file" || { echo 'Could not restore collector environment.' >&2; exit "$status"; }
     fi
     if (( ${#active_units[@]} > 0 )); then
-      systemctl start "${active_units[@]}" || echo 'Could not restart every prior unit.' >&2
+      # The failing release installer may already have started these workers
+      # with the staged environment. Reload the protected original on restart.
+      systemctl restart "${active_units[@]}" || echo 'Could not restart every prior unit.' >&2
     fi
   fi
   exit "$status"
@@ -99,7 +101,6 @@ retained = []
 seen = set()
 for line in env_file.read_text(encoding='utf-8').splitlines():
     if not line or line.startswith('#'):
-        retained.append(line)
         continue
     name, separator, value = line.partition('=')
     if not separator or not re.fullmatch(r'[A-Z][A-Z0-9_]*', name) or not value:
@@ -107,14 +108,18 @@ for line in env_file.read_text(encoding='utf-8').splitlines():
     if name in seen:
         raise SystemExit('Existing collector environment has duplicate names.')
     seen.add(name)
-    if name not in updates:
+    # Only these operator-owned values are used by the current units. The
+    # untouched root-only backup retains the original file for older releases.
+    if name in {'EDICIUS_OWNER_ID', 'MARKET_LIVE_KEY'}:
         retained.append(line)
 
+if 'EDICIUS_OWNER_ID' not in seen:
+    raise SystemExit('Existing collector environment lacks EDICIUS_OWNER_ID.')
 content = '\n'.join(retained + [f'{name}={value}' for name, value in updates.items()]) + '\n'
 fd, temporary = tempfile.mkstemp(prefix='.collectors-neon-', dir=env_file.parent)
 try:
-    os.fchmod(fd, 0o600)
     with os.fdopen(fd, 'w', encoding='utf-8') as stream:
+        os.chmod(temporary, 0o600)
         stream.write(content)
         stream.flush()
         os.fsync(stream.fileno())

@@ -114,7 +114,7 @@ const ARGS = {
   'fares-collect': [['../../scripts/fares-collect.py', ...process.argv.slice(3)]],
   'fares-check': [['../../scripts/gflights-check.py', ...process.argv.slice(3)]],
   'fares-backfill': [['../../scripts/fares-viapoints-backfill.py', ...process.argv.slice(3)]],
-  'fares-sync': [['../../scripts/fares-supabase.py', ...process.argv.slice(3)]],
+  'fares-sync': [['../../scripts/fares-sync.py', ...process.argv.slice(3)]],
   'fares-retention': [['../../scripts/fares-retention.py', ...process.argv.slice(3)]],
   'sentiment-collect': [['../../scripts/sentiment-collect.py', ...process.argv.slice(3)]],
   'fx-collect': [['../../scripts/fx-collect.py', ...process.argv.slice(3)]],

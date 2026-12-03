@@ -1,4 +1,4 @@
-"""The API accepts only signed Supabase access tokens, never local sessions."""
+"""The API accepts only signed access tokens, never local sessions."""
 
 import json
 from collections.abc import Callable
@@ -10,45 +10,17 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import ec, rsa
 
-from app.config import api_jwt_config, supabase_jwt_config
-from app.services.supabase_jwt import (
+from app.config import api_jwt_config
+from app.services.access_token import (
+    AccessTokenVerifier,
     AuthenticatedUser,
-    SupabaseJwtVerifier,
-    SupabaseTokenError,
+    InvalidAccessToken,
 )
 
-ISSUER = "https://abndifkxpfppmllgxfnu.supabase.co/auth/v1"
+ISSUER = "https://issuer.invalid"
 JWKS_URL = f"{ISSUER}/.well-known/jwks.json"
 AUDIENCE = "authenticated"
 SUBJECT = "11111111-1111-1111-1111-111111111111"
-
-
-def test_derives_the_exact_supabase_issuer_and_jwks_url(monkeypatch):
-    monkeypatch.setenv("SUPABASE_URL", "https://abndifkxpfppmllgxfnu.supabase.co/")
-
-    config = supabase_jwt_config()
-
-    assert config.issuer == ISSUER
-    assert config.jwks_url == JWKS_URL
-    assert config.audience == AUDIENCE
-
-
-@pytest.mark.parametrize(
-    "url",
-    ["http://abndifkxpfppmllgxfnu.supabase.co", "https://wrong-project.supabase.co"],
-)
-def test_rejects_any_supabase_url_other_than_the_exact_project_host(monkeypatch, url):
-    monkeypatch.setenv("SUPABASE_URL", url)
-
-    with pytest.raises(ValueError, match="edicius-hq HTTPS project host"):
-        supabase_jwt_config()
-
-
-def test_rejects_a_missing_supabase_url(monkeypatch):
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
-
-    with pytest.raises(ValueError, match="SUPABASE_URL"):
-        supabase_jwt_config()
 
 
 def test_neon_api_auth_uses_only_the_production_better_auth_issuer(monkeypatch, signing_key):
@@ -62,7 +34,7 @@ def test_neon_api_auth_uses_only_the_production_better_auth_issuer(monkeypatch, 
     )
     assert config.algorithms == ("ES256",)
     kid = "neon-key"
-    verifier = SupabaseJwtVerifier(
+    verifier = AccessTokenVerifier(
         issuer=config.issuer,
         audience=config.audience,
         jwks_url=config.jwks_url,
@@ -80,7 +52,7 @@ def test_neon_api_auth_uses_only_the_production_better_auth_issuer(monkeypatch, 
     assert verifier.verify(
         _token(signing_key, kid, "ES256", iss=origin, aud=origin)
     ).user_id == UUID(SUBJECT)
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(_token(signing_key, kid, "ES256"))
 
 
@@ -127,8 +99,8 @@ def _verifier(
     handler: Callable[[httpx.Request], httpx.Response],
     *,
     clock: Callable[[], float] | None = None,
-) -> SupabaseJwtVerifier:
-    return SupabaseJwtVerifier(
+) -> AccessTokenVerifier:
+    return AccessTokenVerifier(
         issuer=ISSUER,
         audience=AUDIENCE,
         jwks_url=JWKS_URL,
@@ -153,7 +125,7 @@ def test_verifies_an_es256_token_and_returns_its_uuid_subject(signing_key):
     assert user == AuthenticatedUser(user_id=UUID(SUBJECT))
 
 
-def test_verifies_a_supabase_access_token_without_an_optional_nbf_claim(signing_key):
+def test_verifies_an_access_token_without_an_optional_nbf_claim(signing_key):
     kid = "test-key"
     verifier = _verifier(
         lambda _request: httpx.Response(200, json={"keys": [_jwk(signing_key, kid, "ES256")]})
@@ -186,7 +158,7 @@ def test_rejects_a_token_with_a_wrong_signature(signing_key):
         lambda _request: httpx.Response(200, json={"keys": [_jwk(signing_key, kid, "ES256")]})
     )
 
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(_token(other_key, kid, "ES256"))
 
 
@@ -204,7 +176,7 @@ def test_rejects_algorithms_other_than_es256_or_rs256(signing_key, algorithm):
     key = "untrusted-shared-secret-with-at-least-thirty-two-bytes" if algorithm == "HS256" else ""
     token = jwt.encode(_claims(), key, algorithm=algorithm, headers={"kid": kid})
 
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(token)
 
     assert calls == 0
@@ -213,7 +185,7 @@ def test_rejects_algorithms_other_than_es256_or_rs256(signing_key, algorithm):
 @pytest.mark.parametrize(
     "changes",
     [
-        {"iss": "https://wrong-project.supabase.co/auth/v1"},
+        {"iss": "https://untrusted.invalid"},
         {"aud": "anon"},
         {"role": "anon"},
         {"exp": int(datetime.now(UTC).timestamp()) - 1},
@@ -227,7 +199,7 @@ def test_rejects_invalid_registered_or_role_claims(signing_key, changes):
         lambda _request: httpx.Response(200, json={"keys": [_jwk(signing_key, kid, "ES256")]})
     )
 
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(_token(signing_key, kid, "ES256", **changes))
 
 
@@ -241,7 +213,7 @@ def test_rejects_each_missing_required_claim(signing_key, claim):
     )
     token = jwt.encode(claims, signing_key, algorithm="ES256", headers={"kid": kid})
 
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(token)
 
 
@@ -252,14 +224,14 @@ def test_rejects_an_invalid_uuid_subject(signing_key, subject):
         lambda _request: httpx.Response(200, json={"keys": [_jwk(signing_key, kid, "ES256")]})
     )
 
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(_token(signing_key, kid, "ES256", sub=subject))
 
 
 def test_rejects_an_unavailable_jwks(signing_key):
     verifier = _verifier(lambda _request: httpx.Response(503))
 
-    with pytest.raises(SupabaseTokenError):
+    with pytest.raises(InvalidAccessToken):
         verifier.verify(_token(signing_key, "test-key", "ES256"))
 
 

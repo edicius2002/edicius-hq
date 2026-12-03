@@ -50,9 +50,7 @@ def test_retired_finance_documents_are_hidden_from_authenticated_requests(
     document.parent.mkdir(parents=True)
     document.write_text('{"private": true}', encoding="utf-8")
 
-    response = client.get(
-        f"/api/kv/{key}", headers={"Authorization": "Bearer test-supabase-access-token"}
-    )
+    response = client.get(f"/api/kv/{key}", headers={"Authorization": "Bearer test-access-token"})
 
     assert response.status_code == 404
 

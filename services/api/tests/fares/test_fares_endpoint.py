@@ -798,7 +798,7 @@ def test_a_completed_board_pass_persists_and_publishes_before_one_incremental_sy
 
     A sync worker may be slow or unavailable, but it must only see a ledger line
     and a terminal pass document. The fake facade has no remote client, so the
-    test cannot make a Google Flights or Supabase request.
+    test cannot make a Google Flights or Neon request.
     """
     _, fake = stub_pass(results=[successful_board_result()])
     calls: list[tuple[str, bool, bool]] = []

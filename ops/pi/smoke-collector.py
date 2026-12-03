@@ -11,23 +11,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
+from collector_env import validate
 
-ENV_FILE = Path("/etc/edicius-hq/collectors.env")
 REPO_ROOT = Path(__file__).resolve().parents[2]
-ALLOWED_ENV_NAMES = frozenset(
-    {
-        "SUPABASE_URL",
-        "SUPABASE_SECRET_KEY",
-        "EDICIUS_OWNER_ID",
-        "COLLECTOR_SUPABASE_TIMEOUT_SECONDS",
-        "AIRFARE_DATA_BACKEND",
-        "AIRFARE_SYNC_ENABLED",
-        "COLLECTOR_DATA_BACKEND",
-        "DATABASE_URL",
-        "AIRFARE_SYNC_BACKEND",
-    }
-)
 
 
 def _timestamp(value: object) -> datetime:
@@ -94,45 +80,6 @@ def validate_airfare_requests_state(
     if not healthy:
         raise ValueError("Airfare request worker did not reconcile after cutoff")
     return {"runs": len(healthy)}
-
-
-def load_env() -> None:
-    required = {
-        "EDICIUS_OWNER_ID",
-        "AIRFARE_DATA_BACKEND",
-        "AIRFARE_SYNC_ENABLED",
-        "COLLECTOR_DATA_BACKEND",
-        "AIRFARE_SYNC_BACKEND",
-    }
-    missing = sorted(name for name in required if not os.environ.get(name))
-    if missing:
-        raise ValueError(f"collector environment is missing {', '.join(missing)}")
-    backend = os.environ["COLLECTOR_DATA_BACKEND"]
-    sync_backend = os.environ["AIRFARE_SYNC_BACKEND"]
-    if backend not in {"supabase", "neon"} or sync_backend not in {"supabase", "neon"}:
-        raise ValueError("collector backend must be explicitly supabase or neon")
-    if (backend == "neon" or sync_backend == "neon") and not os.getenv("DATABASE_URL"):
-        raise ValueError("Neon collector environment requires DATABASE_URL")
-    needs_supabase = backend == "supabase" or (
-        sync_backend == "supabase"
-        and os.environ["AIRFARE_SYNC_ENABLED"].strip().casefold() in {"1", "true", "yes", "on"}
-    )
-    if needs_supabase and any(
-        not os.environ.get(name)
-        for name in ("SUPABASE_URL", "SUPABASE_SECRET_KEY", "COLLECTOR_SUPABASE_TIMEOUT_SECONDS")
-    ):
-        raise ValueError("Supabase collector environment is incomplete")
-
-
-def _rows(
-    client: httpx.Client, table: str, params: dict[str, str]
-) -> list[dict[str, Any]]:
-    response = client.get(table, params=params)
-    response.raise_for_status()
-    body = response.json()
-    if not isinstance(body, list) or any(not isinstance(row, dict) for row in body):
-        raise ValueError("Supabase returned invalid smoke state")
-    return body
 
 
 def _run(script: str, *arguments: str) -> None:
@@ -211,102 +158,9 @@ def main() -> int:
     parser.add_argument("--cutoff", required=True)
     args = parser.parse_args()
     cutoff = _timestamp(args.cutoff)
-    load_env()
+    validate(os.environ)
     owner = os.environ["EDICIUS_OWNER_ID"]
-    if os.environ["COLLECTOR_DATA_BACKEND"] == "neon":
-        counts = _neon_smoke(args.collector, owner, cutoff)
-        print("smoke complete " + " ".join(f"{key}={value}" for key, value in counts.items()))
-        return 0
-    url = os.environ["SUPABASE_URL"].rstrip("/")
-    secret = os.environ["SUPABASE_SECRET_KEY"]
-    timeout = float(os.environ["COLLECTOR_SUPABASE_TIMEOUT_SECONDS"])
-    headers = {
-        "apikey": secret,
-        "Authorization": f"Bearer {secret}",
-        "Content-Type": "application/json",
-    }
-    with httpx.Client(
-        base_url=f"{url}/rest/v1/",
-        headers=headers,
-        timeout=timeout,
-        trust_env=False,
-        follow_redirects=False,
-    ) as client:
-        if args.collector == "x-posts":
-            _run("tweets-watch.py", "--handle", "thsottiaux")
-            runs = _rows(
-                client,
-                "collector_runs",
-                {
-                    "select": "owner_id,status,heartbeat_at",
-                    "owner_id": f"eq.{owner}",
-                    "collector": "eq.x-posts",
-                    "heartbeat_at": f"gte.{cutoff.isoformat()}",
-                },
-            )
-            posts = _rows(
-                client,
-                "tweet_posts",
-                {
-                    "select": "post_id",
-                    "owner_id": f"eq.{owner}",
-                    "handle": "eq.thsottiaux",
-                    "limit": "1",
-                },
-            )
-            counts = validate_x_state(owner, cutoff, runs, posts)
-        elif args.collector == "market":
-            payload = [
-                {
-                    "owner_id": owner,
-                    "operation": "market-bars",
-                    "payload": {"symbol": "AAPL", "timeframe": "1d", "extended": False},
-                },
-                {
-                    "owner_id": owner,
-                    "operation": "market-search",
-                    "payload": {"query": "Apple"},
-                },
-            ]
-            queued = client.post(
-                "collector_requests",
-                json=payload,
-                headers={"Prefer": "return=representation"},
-            )
-            queued.raise_for_status()
-            request_ids = [row["request_id"] for row in queued.json()]
-            _run("market-worker.py")
-            requests = _rows(
-                client,
-                "collector_requests",
-                {
-                    "select": "owner_id,operation,status,result",
-                    "request_id": f"in.({','.join(request_ids)})",
-                },
-            )
-            quotes = _rows(
-                client,
-                "market_quotes",
-                {
-                    "select": "symbol,fetched_at",
-                    "owner_id": f"eq.{owner}",
-                    "fetched_at": f"gte.{cutoff.isoformat()}",
-                },
-            )
-            counts = validate_market_state(owner, cutoff, requests, quotes)
-        else:
-            _run("airfare-request-worker.py")
-            runs = _rows(
-                client,
-                "collector_runs",
-                {
-                    "select": "owner_id,status,heartbeat_at",
-                    "owner_id": f"eq.{owner}",
-                    "collector": "eq.airfare-requests",
-                    "heartbeat_at": f"gte.{cutoff.isoformat()}",
-                },
-            )
-            counts = validate_airfare_requests_state(owner, cutoff, runs)
+    counts = _neon_smoke(args.collector, owner, cutoff)
     print(
         "smoke complete " + " ".join(f"{key}={value}" for key, value in counts.items())
     )
@@ -318,6 +172,6 @@ if __name__ == "__main__":
 
     try:
         raise SystemExit(main())
-    except (OSError, ValueError, httpx.HTTPError, psycopg.Error, subprocess.SubprocessError):
+    except (OSError, ValueError, psycopg.Error, subprocess.SubprocessError):
         print("collector smoke failed", file=sys.stderr)
         raise SystemExit(1) from None

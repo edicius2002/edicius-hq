@@ -36,16 +36,16 @@ Board snapshots, checks and baseline points use the pair and departure date. Cal
 [[adr-0003]]
 == ADR 0003 — Indexed Airfare read replica
 
-Accepted with amendments. ADR 0004 supersedes sections 1 and 3 on the collection host, watch authority and browser access. Neon now serves the indexed production replica originally implemented in Supabase. ADR 0005 adds departure retention.
+Accepted with amendments. ADR 0004 supersedes sections 1 and 3 on the collection host, watch authority and browser access. Neon serves the indexed production replica. ADR 0005 adds departure retention.
 
 The archive supplies the replica. A hash of record kind, normalized pair and canonical original row makes replays idempotent and preserves distinct observations at the same timestamp. A provider may revise a baseline point under its natural key. Original wire documents and indexed pair/date columns support bounded reads. Repeated `snapshotMonth` filters limit snapshot detail, omitted filters preserve whole-pair reads, and pair reference always covers the whole pair.
 
-`AirfareData` selects local or remote storage for the API and logs a fallback to the journal on a failed remote read. For rollback, set `AIRFARE_DATA_BACKEND=local` and restart the API. Set `AIRFARE_SYNC_ENABLED=false` independently to pause replication. Both copies survive rollback. See the link:../services/api/app/services/airfare_data.py[read boundary] and link:../services/api/app/services/airfare_sync.py[synchronizer].
+`AirfareData` reads the local journal for FastAPI. The web reads the Neon replica. Set `AIRFARE_SYNC_ENABLED=false` to pause replication while retaining both copies. See the link:../services/api/app/services/airfare_data.py[read boundary] and link:../services/api/app/services/airfare_sync.py[synchronizer].
 
 [[adr-0004]]
 == ADR 0004 — Pi collection and data authority
 
-Accepted. The Pi runs the provider collectors and exposes no public HTTP API. Its server-side Postgres connection writes to Neon. Browser reads use owner-gated access through the Neon Data API with Better Auth JWTs. These production choices supersede Supabase storage and browser authentication in the original decision. Collector credentials and the X browser profile stay private. A Pi worker claims owner-scoped market requests atomically. See the link:../services/api/app/services/neon_collector_cloud.py[collector boundary] and link:../neon/migrations/20261111_public_compat.sql[owner-scoped reads].
+Accepted. The Pi runs the provider collectors and exposes no public HTTP API. Its server-side Postgres connection writes to Neon. Browser reads use owner-gated access through the Neon Data API with Better Auth JWTs. Collector credentials and the X browser profile stay private. A Pi worker claims owner-scoped market requests atomically. See the link:../services/api/app/services/neon_collector_cloud.py[collector boundary] and link:../neon/migrations/20261111_public_compat.sql[owner-scoped reads].
 
 [cols="1,2,2",options="header"]
 |===

@@ -6,7 +6,7 @@ from datetime import date
 from math import isfinite
 from typing import Any, NoReturn
 
-from app.services.airfare_supabase import (
+from app.services.airfare_errors import (
     AirfareHistoryRevisionChanged,
     AirfareRemoteRejected,
     AirfareRemoteUnavailable,
@@ -22,7 +22,7 @@ _SUMMARY_FIELDS = ("origin", "destination", "health", "airports", "pairReference
 
 
 def _reject() -> NoReturn:
-    raise AirfareRemoteRejected("Supabase returned an invalid history protocol response")
+    raise AirfareRemoteRejected("the replica returned an invalid history protocol response")
 
 
 def _object(value: Any) -> dict[str, Any]:
@@ -48,7 +48,7 @@ def _number(value: Any, *, integral: bool = False) -> None:
     try:
         finite = isfinite(value)
     except OverflowError:
-        raise AirfareRemoteRejected("Supabase returned an invalid history number") from None
+        raise AirfareRemoteRejected("the replica returned an invalid history number") from None
     if not finite:
         _reject()
 
@@ -127,7 +127,7 @@ def _position(value: Any, dataset: str) -> tuple[str, int | str, str]:
         try:
             date.fromisoformat(part)
         except ValueError:
-            raise AirfareRemoteRejected("Supabase returned an invalid history date") from None
+            raise AirfareRemoteRejected("the replica returned an invalid history date") from None
     return value[0], value[1], value[2]
 
 

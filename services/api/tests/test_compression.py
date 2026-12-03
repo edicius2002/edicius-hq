@@ -86,7 +86,7 @@ async def first_frames(path: str, count: int) -> list[dict]:
         "headers": [
             (b"host", b"testserver"),
             (b"accept-encoding", b"gzip"),
-            (b"authorization", b"Bearer test-supabase-access-token"),
+            (b"authorization", b"Bearer test-access-token"),
         ],
         "client": ("127.0.0.1", 51234),
         "server": ("testserver", 80),

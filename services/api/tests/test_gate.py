@@ -1,4 +1,4 @@
-"""Every private route shares the same header-only Supabase JWT gate."""
+"""Every private route shares the same header-only Better Auth JWT gate."""
 
 import re
 from uuid import UUID
@@ -11,13 +11,13 @@ from starlette.requests import Request
 
 from app import auth
 from app.main import app
-from app.services.supabase_jwt import AuthenticatedUser, SupabaseTokenError
+from app.services.access_token import AuthenticatedUser, InvalidAccessToken
 
 client = TestClient(app)
 
 pytestmark = pytest.mark.unauthenticated
 
-TOKEN = "test-supabase-access-token"
+TOKEN = "test-access-token"
 
 
 @pytest.fixture
@@ -31,7 +31,7 @@ def configured_gate(monkeypatch, verified_user):
         def verify(self, token: str) -> AuthenticatedUser:
             if token == TOKEN:
                 return verified_user
-            raise SupabaseTokenError()
+            raise InvalidAccessToken()
 
     monkeypatch.setattr(auth, "configured_verifier", lambda: TestVerifier())
 
@@ -68,7 +68,7 @@ def test_no_local_auth_routes_are_registered():
     assert not any(path.startswith("/api/auth/") for path in paths)
 
 
-def test_every_api_route_uses_the_same_header_only_supabase_dependency():
+def test_every_api_route_uses_the_same_header_only_jwt_dependency():
     checked = 0
     for route in _api_routes():
         calls = {dependency.call for dependency in route.dependant.dependencies}

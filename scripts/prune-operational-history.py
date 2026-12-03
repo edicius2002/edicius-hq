@@ -1,4 +1,4 @@
-"""Bounded Supabase operational retention. Dry-run unless --apply is explicit."""
+"""Bounded Neon operational retention. Dry-run unless --apply is explicit."""
 
 from __future__ import annotations
 
@@ -11,8 +11,7 @@ from typing import Any, Protocol, cast
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "services" / "api"))
 
-from app.config import collector_config, collector_data_backend  # noqa: E402
-from app.services.airfare_supabase import SupabaseAirfare  # noqa: E402
+from app.config import collector_data_backend  # noqa: E402
 from app.services.neon_collector_cloud import NeonCollectorCloud  # noqa: E402
 
 RPC = "prune_operational_history"
@@ -81,17 +80,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true", help="delete eligible rows")
     args = parser.parse_args(argv)
-    backend = collector_data_backend()
-    client: RetentionClient
-    if backend == "neon":
-        client = NeonRetention(NeonCollectorCloud.from_environment())
-    elif backend == "supabase":
-        config = collector_config()
-        client = SupabaseAirfare(
-            config.url, config.secret_key, timeout_seconds=config.timeout_seconds
-        )
-    else:
-        raise ValueError("invalid collector backend")
+    collector_data_backend()
+    client = NeonRetention(NeonCollectorCloud.from_environment())
     try:
         result = prune(client, apply=args.apply)
     finally:

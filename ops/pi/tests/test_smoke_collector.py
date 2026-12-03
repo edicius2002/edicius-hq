@@ -5,6 +5,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import patch
 
 import pytest
 
@@ -18,7 +19,8 @@ def load_script() -> ModuleType:
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
+    with patch.object(sys, "path", [str(SCRIPT.parent), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -114,47 +116,34 @@ def test_airfare_request_worker_smoke_uses_the_bounded_once_mode() -> None:
     assert '_run("airfare-request-worker.py")' in text
 
 
-def test_smoke_uses_injected_environment_without_reopening_root_secret_file(
-    monkeypatch, tmp_path
-) -> None:
-    module = load_script()
-    module.ENV_FILE = tmp_path / "unreadable-and-absent.env"
+@pytest.fixture
+def collector_env(monkeypatch):
     values = {
-        "SUPABASE_URL": "https://abndifkxpfppmllgxfnu.supabase.co",
-        "SUPABASE_SECRET_KEY": "test-secret",
+        "DATABASE_URL": "postgresql://example.neon.tech/db",
         "EDICIUS_OWNER_ID": OWNER,
-        "COLLECTOR_SUPABASE_TIMEOUT_SECONDS": "15",
-        "AIRFARE_DATA_BACKEND": "supabase",
+        "AIRFARE_DATA_BACKEND": "local",
         "AIRFARE_SYNC_ENABLED": "true",
-        "COLLECTOR_DATA_BACKEND": "supabase",
-        "AIRFARE_SYNC_BACKEND": "supabase",
+        "COLLECTOR_DATA_BACKEND": "neon",
+        "AIRFARE_SYNC_BACKEND": "neon",
     }
     for name, value in values.items():
         monkeypatch.setenv(name, value)
 
-    module.load_env()
 
+@pytest.mark.parametrize("name", ["DATABASE_URL", "COLLECTOR_DATA_BACKEND"])
+def test_smoke_rejects_missing_configuration(monkeypatch, collector_env, name) -> None:
+    import os
 
-def test_smoke_rejects_a_missing_collector_backend(monkeypatch) -> None:
     module = load_script()
-    for name in module.ALLOWED_ENV_NAMES - {"DATABASE_URL", "COLLECTOR_DATA_BACKEND"}:
-        monkeypatch.setenv(name, OWNER if name == "EDICIUS_OWNER_ID" else "test-value")
-    monkeypatch.delenv("COLLECTOR_DATA_BACKEND", raising=False)
-
-    with pytest.raises(ValueError, match="COLLECTOR_DATA_BACKEND"):
-        module.load_env()
+    monkeypatch.delenv(name)
+    with pytest.raises(ValueError, match=name):
+        module.validate(os.environ)
 
 
-def test_neon_smoke_selects_database_path_without_using_supabase_secret(monkeypatch, capsys) -> None:
+def test_smoke_uses_injected_environment_for_neon_check(monkeypatch, capsys, collector_env) -> None:
     module = load_script()
-    monkeypatch.setenv("COLLECTOR_DATA_BACKEND", "neon")
-    monkeypatch.setenv("DATABASE_URL", "postgresql://example.neon.tech/db")
-    monkeypatch.setenv("AIRFARE_SYNC_BACKEND", "neon")
-    for name in module.ALLOWED_ENV_NAMES - {"COLLECTOR_DATA_BACKEND", "DATABASE_URL", "AIRFARE_SYNC_BACKEND"}:
-        monkeypatch.setenv(name, OWNER if name == "EDICIUS_OWNER_ID" else "test-value")
     monkeypatch.setattr(sys, "argv", [str(SCRIPT), "market", "--cutoff", CUTOFF.isoformat()])
     monkeypatch.setattr(module, "_neon_smoke", lambda collector, owner, cutoff: {"requests": 2})
-    monkeypatch.setattr(module.httpx, "Client", lambda **kwargs: pytest.fail("Supabase client opened"))
 
     assert module.main() == 0
     assert "requests=2" in capsys.readouterr().out

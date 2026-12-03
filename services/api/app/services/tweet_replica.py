@@ -24,7 +24,7 @@ class TweetReplica:
         self.archive_path = archive_path
         self.cloud = cloud
         self.batch_size = batch_size
-        self.cursor_path = archive_path.parent / f"{archive_path.stem}.supabase-cursor.json"
+        self.cursor_path = archive_path.parent / f"{archive_path.stem}.neon-cursor.json"
 
     def replay(self, handle: str) -> int:
         """Upsert complete, unacknowledged archive lines and persist each ack."""

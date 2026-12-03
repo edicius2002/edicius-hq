@@ -185,9 +185,7 @@ def test_verify_uses_fixed_state_and_active_release_working_directory() -> None:
 
 def test_verify_validates_then_loads_a_non_symlink_root_owned_secret_file() -> None:
     text = VERIFY.read_text(encoding="utf-8")
-    assert '[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]' in text
-    assert 'stat -c \'%u\' -- "$ENV_FILE"' in text
-    assert 'stat -c \'%a\' -- "$ENV_FILE"' in text
+    assert '"$PYTHON" "$SCRIPT_DIR/collector_env.py"' in text
     assert "validate_env" in text and "load_env" in text
     assert text.index("validate_env") < text.index("load_env")
     assert 'export "$name=$value"' in text
@@ -306,12 +304,10 @@ def test_installer_accepts_debian_native_python_313_without_dropping_312_compati
 
 def test_installer_rejects_symlinked_or_non_root_secret_files() -> None:
     text = INSTALL.read_text(encoding="utf-8")
-    assert '[[ -f "$ENV_FILE" && ! -L "$ENV_FILE" ]]' in text
-    assert 'stat -c \'%u\' -- "$ENV_FILE"' in text
+    assert '"$PYTHON" "$SCRIPT_DIR/collector_env.py"' in text
 
 
 def test_scripts_do_not_embed_or_print_secret_values() -> None:
     text = INSTALL.read_text(encoding="utf-8") + VERIFY.read_text(encoding="utf-8")
-    assert "sb_secret_" not in text
-    assert "SUPABASE_SECRET_KEY=" not in text
+    assert "postgresql://" not in text
     assert "printenv" not in text

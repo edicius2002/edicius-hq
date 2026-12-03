@@ -5,10 +5,10 @@ from __future__ import annotations
 import pytest
 from psycopg.types.json import Jsonb
 
-from app.config import airfare_supabase_config, airfare_sync_backend
+from app.config import airfare_sync_backend
 from app.services import neon_airfare
 from app.services.airfare_data import _configured_airfare_data
-from app.services.airfare_supabase import AirfareRemoteUnavailable
+from app.services.airfare_errors import AirfareRemoteUnavailable
 from app.services.neon_airfare import NeonAirfare
 
 
@@ -81,16 +81,13 @@ def test_neon_retention_uses_typed_postgres_rpc_and_summary_verification(monkeyp
         client.rpc("prune_airfare_departure", {"p_run_id": "missing-route"})
 
 
-def test_local_airfare_can_select_neon_sync_without_supabase_credentials(monkeypatch):
+def test_local_airfare_can_select_neon_sync(monkeypatch):
     monkeypatch.setenv("AIRFARE_DATA_BACKEND", "local")
     monkeypatch.setenv("AIRFARE_SYNC_ENABLED", "true")
     monkeypatch.setenv("AIRFARE_SYNC_BACKEND", "neon")
     monkeypatch.setenv("DATABASE_URL", "postgresql://test:example@ep-test.neon.tech/db")
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
-    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
 
     assert airfare_sync_backend() == "neon"
-    assert airfare_supabase_config() is None
     data = _configured_airfare_data()
     assert isinstance(data._remote, NeonAirfare)
     assert data._sync.baseline_batch_size == 500 and data._sync.batch_size == 250
@@ -139,7 +136,11 @@ def test_neon_writer_reuses_one_autocommit_connection_across_batches(monkeypatch
     writer._query("SELECT 2")
     assert len(connections) == 1
     assert len(statements) == 2
+    writer.disconnect()
+    assert connections[0].closed
+    writer._query("SELECT 3")
+    assert len(connections) == 2
     writer.close()
-    assert writer.is_closed and connections[0].closed
+    assert writer.is_closed and connections[1].closed
     with pytest.raises(AirfareRemoteUnavailable):
         writer._query("SELECT 3")

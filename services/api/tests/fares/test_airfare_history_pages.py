@@ -6,10 +6,10 @@ import os
 from pathlib import Path
 
 import pytest
+from history_pages import assemble_history
 from history_replica import FILTERS, LocalReplica, Session, clear_fixtures, seed, wait_blocked
 
-from app.services.airfare_history_pages import assemble_history
-from app.services.airfare_supabase import (
+from app.services.airfare_errors import (
     AirfareHistoryRevisionChanged,
     AirfareRemoteRejected,
     AirfareRemoteUnavailable,
@@ -473,18 +473,16 @@ def test_local_replica_importer_replay_preserves_ids_and_files(local_replica_ses
     )
     first = sync.apply("full")
     assert first.status == "complete"
-    assert first.uploaded == dict.fromkeys(
-        (
-            "snapshots",
-            "baseline",
-            "calendar",
-            "board_checks",
-            "calendar_checks",
-            "airports",
-            "documents",
-        ),
-        1,
-    )
+    assert first.uploaded == {
+        "snapshots": 1,
+        "baseline": 1,
+        "calendar": 1,
+        "board_checks": 1,
+        "calendar_checks": 1,
+        "airports": 1,
+        "documents": 1,
+        "summaries": 0,
+    }
     assert sync.verify(first.source).matches
     revision = LocalReplica(reader).rpc("read_airfare_history_meta", FILTERS)["revision"]
     replay = sync.apply("full")

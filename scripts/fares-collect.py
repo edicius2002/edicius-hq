@@ -163,7 +163,7 @@ LOCK_WAIT_SECONDS = 180.0
 LOCK_RETRY_SECONDS = 1.0
 
 
-def load_routes(watch_source: str = "supabase") -> list[dict[str, object]]:
+def load_routes(watch_source: str = "neon") -> list[dict[str, object]]:
     """
     The cloud-owned watch, refreshed into its local last-known-good cache.
 
@@ -172,7 +172,7 @@ def load_routes(watch_source: str = "supabase") -> list[dict[str, object]]:
     configuration while restoring service.
     """
     path = kv_dir() / f"{ROUTES_KEY}.json"
-    if watch_source == "supabase":
+    if watch_source == "neon":
         document = CloudWatchDocument(configured_collector_cloud(), path).load()
         return [route for route in document["routes"] if isinstance(route, dict)]
     if not path.exists():
@@ -330,9 +330,9 @@ def collect_main() -> int:
     )
     parser.add_argument(
         "--watch-source",
-        choices=("supabase", "local"),
-        default="supabase",
-        help="Read the owner watch from Supabase (default) or use the local rollback cache.",
+        choices=("neon", "local"),
+        default="neon",
+        help="Read the owner watch from Neon (default) or use the local rollback cache.",
     )
     parser.add_argument(
         "--all",
@@ -386,9 +386,9 @@ def run_pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
     """Run a real cloud pass inside one collector-run lifecycle."""
     if args.dry_run:
         # A dry run still gives the operator the normal estimate, but it must
-        # remain usable before Supabase credentials or network are available.
+        # remain usable before Neon credentials or network are available.
         return _pass(argparse.Namespace(**{**vars(args), "watch_source": "local"}), recorder)
-    if getattr(args, "watch_source", "supabase") == "local":
+    if getattr(args, "watch_source", "neon") == "local":
         return _pass(args, recorder)
 
     cloud = configured_collector_cloud()

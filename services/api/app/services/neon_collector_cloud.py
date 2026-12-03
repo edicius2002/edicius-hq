@@ -59,7 +59,7 @@ def _value(value: object) -> object:
 
 
 class NeonCollectorCloud(CollectorCloud):
-    """Keep the collector method contract while replacing service-role HTTP."""
+    """Persist owner-scoped collector operations in Neon Postgres."""
 
     def __init__(self, database_url: str, owner_id: UUID) -> None:
         parsed = urlsplit(database_url)
@@ -69,7 +69,7 @@ class NeonCollectorCloud(CollectorCloud):
             raise ValueError("Neon collector DATABASE_URL must be a Neon Postgres URL")
         self._database_url = database_url
         self._owner_id = owner_id
-        self._project_url = f"https://{parsed.hostname}"
+        self.replica_origin = f"https://{parsed.hostname}"
 
     @classmethod
     def from_environment(cls) -> NeonCollectorCloud:
@@ -101,20 +101,11 @@ class NeonCollectorCloud(CollectorCloud):
                 f"Neon collector query was rejected ({error.sqlstate or 'unknown'})"
             ) from None
 
-    def _select(self, table: str, filters: Mapping[str, str]) -> list[dict[str, Any]]:
-        if table != "app_documents":
-            raise CollectorCloudRejected("invalid Neon collector selection")
-        selector = filters.get("document_key", "")
-        if selector.startswith("eq."):
-            keys = [selector[3:]]
-        elif selector.startswith("in.(") and selector.endswith(")"):
-            keys = selector[4:-1].split(",")
-        else:
-            raise CollectorCloudRejected("invalid Neon document filter")
+    def _document_rows(self, keys: Sequence[str]) -> list[dict[str, Any]]:
         return self._execute(
             "SELECT document_key,payload FROM public.app_documents "
             "WHERE owner_id=%s::uuid AND document_key = ANY(%s::text[])",
-            (str(self._owner_id), keys),
+            (str(self._owner_id), list(keys)),
         )
 
     def list_fx(self, *, after: FxKey | None = None, limit: int = 500) -> list[dict[str, Any]]:

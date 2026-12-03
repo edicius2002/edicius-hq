@@ -13,7 +13,7 @@ EnvironmentFile=/etc/edicius-hq/collectors.env
 Environment=HOME=/var/lib/edicius-hq
 Environment=LOCAL_DATA_DIR=/var/lib/edicius-hq
 # Give queued manual work a turn before resuming from acknowledged cursors.
-ExecStart=/usr/bin/flock -n -E 75 /var/lib/edicius-hq/locks/airfare.lock /opt/edicius-hq/current/services/api/.venv/bin/python /opt/edicius-hq/current/scripts/fares-supabase.py --yield-to-manual --apply --incremental
+ExecStart=/usr/bin/flock -n -E 75 /var/lib/edicius-hq/locks/airfare.lock /opt/edicius-hq/current/services/api/.venv/bin/python /opt/edicius-hq/current/scripts/fares-sync.py --yield-to-manual --apply --incremental
 RestartForceExitStatus=75
 RestartSec=45s
 NoNewPrivileges=true

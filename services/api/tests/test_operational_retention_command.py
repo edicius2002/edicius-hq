@@ -2,7 +2,6 @@
 
 import importlib.util
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -72,23 +71,6 @@ def test_rejects_malformed_rpc_result():
     client = Client([{"applied": True, "airfare_import_runs": -1, "collector_requests": 0}])
     with pytest.raises(ValueError, match="invalid retention response"):
         command.prune(client, apply=True)
-
-
-def test_main_defaults_to_read_only(monkeypatch, capsys):
-    command = load_command()
-    client = Client([{"applied": False, "airfare_import_runs": 2, "collector_requests": 1}])
-    monkeypatch.setattr(
-        command,
-        "collector_config",
-        lambda: SimpleNamespace(
-            url="https://testproject.supabase.co", secret_key="sb_secret_test", timeout_seconds=15
-        ),
-    )
-    monkeypatch.setattr(command, "SupabaseAirfare", lambda *args, **kwargs: client)
-    client.close = lambda: None
-    assert command.main([]) == 0
-    assert '"applied": false' in capsys.readouterr().out
-    assert client.calls[0][1]["p_apply"] is False
 
 
 def test_neon_retention_uses_database_rpc_and_stays_read_only(monkeypatch, capsys):

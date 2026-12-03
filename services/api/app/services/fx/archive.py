@@ -20,7 +20,7 @@ from .store import Store
 def _identity(store: Store, cloud: Any, operation: str) -> dict[str, Any]:
     try:
         owner = str(UUID(str(cloud.owner_id)))
-        endpoint = str(cloud._project_url)
+        endpoint = str(cloud.replica_origin)
     except (AttributeError, ValueError, TypeError) as exc:
         raise ValueError("invalid FX replica configuration") from exc
     if owner != store.owner_id or not endpoint.startswith("https://"):

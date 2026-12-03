@@ -8,16 +8,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
+from replica_transport import FixtureAirfare
 
 from app.services.airfare_baseline_ack import BaselineAcknowledgements
-from app.services.airfare_supabase import (
-    AirfareRemoteRejected,
+from app.services.airfare_errors import (
     AirfareRemoteUnavailable,
-    SupabaseAirfare,
 )
 from app.services.airfare_sync import AirfareSync, ManualRequestPending, canonical_record_id
 from app.services.fare_calendar import FareCalendar
@@ -109,8 +107,6 @@ class Destination:
         self.requests = []
         self.fail_table = None
         self.fail_after = 0
-        self.history = None
-        self.calendar = None
         self.dirty_routes = []
         self.projection_refreshes = []
 
@@ -119,7 +115,7 @@ class Destination:
         table = request.url.path.split("/")[-1]
         if table == self.fail_table:
             if self.fail_after == 0:
-                return httpx.Response(503, text="sb_secret_DO_NOT_REPORT")
+                return httpx.Response(503, text="secret-fixture-detail")
             self.fail_after -= 1
         if request.method == "GET":
             rows = list(self.tables.get(table, {}).values())
@@ -165,66 +161,6 @@ class Destination:
                     for (d, r), ids in sorted(groups.items())
                 ],
             )
-        if table in {"read_airfare_history_meta", "read_airfare_history_page"}:
-            filters = {
-                k: v
-                for k, v in body.items()
-                if k
-                in {
-                    "p_origin",
-                    "p_destination",
-                    "p_departure",
-                    "p_snapshot_months",
-                    "p_since",
-                    "p_until",
-                }
-            }
-            key = hashlib.md5(json.dumps(filters, sort_keys=True).encode()).hexdigest()
-            envelope = {"protocolVersion": 1, "queryKey": key, "revision": "1"}
-            if table == "read_airfare_history_meta":
-                return httpx.Response(
-                    200,
-                    json={
-                        **envelope,
-                        **{
-                            k: v
-                            for k, v in self.history.items()
-                            if k not in {"snapshots", "baseline"}
-                        },
-                        "counts": {k: str(len(self.history[k])) for k in ("snapshots", "baseline")},
-                    },
-                )
-            dataset = body["p_dataset"]
-            items = []
-            for n, payload in enumerate(self.history[dataset], 1):
-                record_id = canonical_record_id(
-                    "snapshot" if dataset == "snapshots" else "baseline",
-                    body["p_origin"],
-                    body["p_destination"],
-                    payload,
-                )
-                if dataset == "snapshots":
-                    stored = self.tables.get("fare_snapshots", {}).get(record_id, {})
-                    last_line = max(
-                        (
-                            row["source_line"]
-                            for row in self.tables.get("fare_snapshots", {}).values()
-                        ),
-                        default=0,
-                    )
-                    order = [
-                        payload["capturedAt"],
-                        str(stored.get("source_line", last_line + n)),
-                        record_id,
-                    ]
-                else:
-                    order = [payload["flightDate"], payload["date"], record_id]
-                items.append({"recordId": record_id, "order": order, "payload": payload})
-            return httpx.Response(
-                200, json={**envelope, "dataset": dataset, "items": items, "nextCursor": None}
-            )
-        if table == "read_airfare_calendar":
-            return httpx.Response(200, json=self.calendar)
         keys = request.url.params["on_conflict"].split(",")
 
         def identity(row):
@@ -278,12 +214,7 @@ def apply_baseline_in_process(source, state, attempted, release, ready, *, pause
 @pytest.fixture
 def remote():
     destination = Destination()
-    client = SupabaseAirfare(
-        "https://testproject.supabase.co",
-        "sb_secret_test",
-        transport=httpx.MockTransport(destination.handle),
-        history_transport=httpx.MockTransport(destination.handle),
-    )
+    client = FixtureAirfare(destination.handle)
     yield destination, client
     client.close()
 
@@ -403,17 +334,10 @@ def test_cli_manifest_policy_preserves_verification_and_dirty_recovery(
     assert AirfareSync(source, client).apply("full").status == "complete"
     server.requests.clear()
     server.dirty_routes = [{"origin": "AQP", "destination": "LIM"}]
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
+    spec = importlib.util.spec_from_file_location("fares_sync_cli", REPO / "scripts/fares-sync.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    monkeypatch.setattr(
-        module,
-        "airfare_supabase_config",
-        lambda: SimpleNamespace(url="https://testproject.supabase.co", batch_size=250),
-    )
-    monkeypatch.setattr(module, "configured_airfare_supabase", lambda: client)
+    monkeypatch.setattr(module.NeonAirfare, "from_environment", lambda: client)
 
     assert module.main([*arguments, "--source", str(source)]) == 0
 
@@ -500,15 +424,11 @@ def test_transient_finalization_failure_recovers_without_reuploading(
                 if endpoint == "complete_run":
                     server.handle(request)
                 return httpx.Response(
-                    500, json={"code": "57014", "message": "sb_secret_DO_NOT_REPORT"}
+                    500, json={"code": "57014", "message": "secret-fixture-detail"}
                 )
         return server.handle(request)
 
-    client = SupabaseAirfare(
-        "https://testproject.supabase.co",
-        "sb_secret_test",
-        transport=httpx.MockTransport(handle),
-    )
+    client = FixtureAirfare(handle)
     try:
         sync = AirfareSync(source, client)
         report = sync.apply_manual_route("AQP", "LIM") if manual else sync.apply("incremental")
@@ -537,7 +457,7 @@ def test_transient_finalization_failure_recovers_without_reuploading(
     else:
         assert run["destination_manifest"]
     assert "57014" in caplog.text
-    assert "sb_secret_DO_NOT_REPORT" not in caplog.text
+    assert "secret-fixture-detail" not in caplog.text
 
 
 @pytest.mark.parametrize("status,expected_attempts", [(500, 3), (403, 1)])
@@ -553,22 +473,18 @@ def test_finalization_failure_is_bounded_and_never_claims_success(
         if failing and request.url.path.endswith("/rpc/airfare_dataset_manifest"):
             attempts += 1
             return httpx.Response(
-                status, json={"code": "57014", "message": "sb_secret_DO_NOT_REPORT"}
+                status, json={"code": "57014", "message": "secret-fixture-detail"}
             )
         return server.handle(request)
 
-    client = SupabaseAirfare(
-        "https://testproject.supabase.co",
-        "sb_secret_test",
-        transport=httpx.MockTransport(handle),
-    )
+    client = FixtureAirfare(handle)
     try:
         sync = AirfareSync(source, client)
         report = sync.apply("incremental")
         assert report.status == "failed" and attempts == expected_attempts
         assert next(iter(server.tables["airfare_import_runs"].values()))["status"] == "failed"
         assert "57014" in caplog.text
-        assert "sb_secret_DO_NOT_REPORT" not in caplog.text + report.error
+        assert "secret-fixture-detail" not in caplog.text + report.error
         failing = False
         resumed = sync.apply("incremental")
         assert resumed.status == "complete" and resumed.uploaded["snapshots"] == 0
@@ -587,16 +503,12 @@ def test_lost_final_write_responses_never_claim_confirmed_success(source, caplog
             if run["status"] == "complete":
                 final_attempts.append(run["run_id"])
                 server.handle(request)
-                raise httpx.ReadTimeout("sb_secret_DO_NOT_REPORT", request=request)
+                raise httpx.ReadTimeout("secret-fixture-detail", request=request)
             if run["status"] == "failed":
-                return httpx.Response(503, text="sb_secret_DO_NOT_REPORT")
+                return httpx.Response(503, text="secret-fixture-detail")
         return server.handle(request)
 
-    client = SupabaseAirfare(
-        "https://testproject.supabase.co",
-        "sb_secret_test",
-        transport=httpx.MockTransport(handle),
-    )
+    client = FixtureAirfare(handle)
     try:
         report = AirfareSync(source, client).apply("incremental")
     finally:
@@ -606,7 +518,7 @@ def test_lost_final_write_responses_never_claim_confirmed_success(source, caplog
     assert len(final_attempts) == 3 and len(set(final_attempts)) == 1
     assert len(server.tables["airfare_import_runs"]) == 1
     assert sum(r.url.path.endswith("/fare_snapshots") for r in server.requests) == 1
-    assert "sb_secret_DO_NOT_REPORT" not in caplog.text + report.error
+    assert "secret-fixture-detail" not in caplog.text + report.error
 
 
 def test_manifest_timeout_exceeds_its_database_deadline(source, remote):
@@ -742,7 +654,7 @@ def test_failed_projection_refresh_logs_route_and_safe_status(source, remote, ca
     assert report.status == "failed"
     assert "AQP-LIM" in caplog.text
     assert "503" in caplog.text
-    assert "sb_secret_DO_NOT_REPORT" not in caplog.text
+    assert "secret-fixture-detail" not in caplog.text
 
 
 def test_apply_serializes_processes_before_scanning_a_rewritten_baseline(tmp_path):
@@ -808,7 +720,7 @@ def test_failed_batch_cursor_retry_partial_tail_and_replacement(tmp_path, remote
     server.fail_after = 1
     sync = AirfareSync(tmp_path, client, batch_size=1)
     report = sync.apply("incremental")
-    assert report.status == "failed" and "sb_secret" not in report.error
+    assert report.status == "failed" and "secret-fixture-detail" not in report.error
     cursor_path = tmp_path / "fares/sync/cursors.json"
     assert json.loads(cursor_path.read_text())["fares/AQP-LIM.jsonl"]["offset"] == first_end
     assert list(server.tables["airfare_import_runs"].values())[-1]["status"] == "failed"
@@ -857,7 +769,7 @@ def test_verify_detects_route_digest_and_document_drift(source, remote):
 
 def test_cli_defaults_to_credential_free_dry_run_and_rejects_mixed_modes(source, tmp_path):
     report = tmp_path / "report.json"
-    script = REPO / "scripts/fares-supabase.py"
+    script = REPO / "scripts/fares-sync.py"
     run = subprocess.run(
         [sys.executable, str(script), "--source", str(source), "--report", str(report)],
         capture_output=True,
@@ -882,7 +794,7 @@ def test_cli_report_uses_a_repo_relative_source_label_for_the_standard_archive(t
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             "services/api/.local-data",
             "--report",
@@ -898,238 +810,6 @@ def test_cli_report_uses_a_repo_relative_source_label_for_the_standard_archive(t
     assert data["source_root"] == "services/api/.local-data"
     assert str((REPO / "services/api/.local-data").resolve()) not in report.read_text()
     assert str((REPO / "services/api/.local-data").resolve()) not in run.stdout
-
-
-@pytest.mark.parametrize("duplicates", [False, True])
-def test_compare_reads_uses_real_local_readers_and_reports_differences(source, remote, duplicates):
-    server, client = remote
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    server.history = {
-        "origin": "AQP",
-        "destination": "LIM",
-        "snapshots": [SNAPSHOT],
-        "baseline": [BASELINE],
-        "airports": [AIRPORT],
-        "pairReference": {"value": 123, "dates": 1},
-        "health": {"lastCheckedAt": STAMP, "checks": 1, "changes": 1, "errors": 0},
-    }
-    server.calendar = {
-        "origin": "AQP",
-        "destination": "LIM",
-        "horizon": {
-            "capturedAt": STAMP,
-            "source": "google-flights",
-            "currency": "USD",
-            "fromDate": "2027-03-01",
-            "toDate": "2027-03-03",
-            "prices": [
-                {"departureDate": "2027-03-01", "price": None, "observedAt": STAMP},
-                {"departureDate": "2027-03-03", "price": 90, "observedAt": STAMP},
-            ],
-        },
-        "health": {"lastCheckedAt": STAMP, "checks": 1, "changes": 0, "errors": 1},
-    }
-    if duplicates:
-        for relative, row in (
-            ("fares/AQP-LIM.jsonl", SNAPSHOT),
-            ("fares/checks/AQP-LIM.jsonl", BOARD),
-            ("fares/calendar/checks/AQP-LIM.jsonl", CHECK),
-            ("fares/calendar/AQP-LIM.jsonl", CALENDAR),
-            ("fares/baseline/AQP-LIM.jsonl", BASELINE),
-        ):
-            write_lines(source, relative, [row, row])
-    sync = AirfareSync(source, client)
-    applied = sync.apply("full")
-    assert applied.status == "complete"
-    assert sync.verify(applied.source).matches
-    assert applied.source.snapshots.physical_valid == (2 if duplicates else 1)
-    assert applied.source.snapshots.logical_unique == 1
-    result = module.compare_reads(source, client)
-    assert result["matches"] and result["routes"] == 1
-    assert all(item["local_digest"] == item["remote_digest"] for item in result["comparisons"])
-    server.calendar["horizon"]["prices"][1]["price"] = "90"
-    assert module.compare_reads(source, client)["matches"]
-    server.calendar["horizon"]["prices"][0]["price"] = 0
-    result = module.compare_reads(source, client)
-    assert not result["matches"] and "AQP-LIM:calendar" in result["mismatches"]
-
-
-def test_compare_reads_bounds_snapshots_to_the_watched_months(source):
-    april_snapshot = {**SNAPSHOT, "flightDate": "2027-04-01"}
-    outside_watch = {**SNAPSHOT, "flightDate": "2027-05-01"}
-    april_baseline = {**BASELINE, "flightDate": "2027-04-01"}
-    april_board = {**BOARD, "flightDate": "2027-04-01"}
-    write_lines(source, "fares/AQP-LIM.jsonl", [SNAPSHOT, april_snapshot, outside_watch])
-    write_lines(source, "fares/baseline/AQP-LIM.jsonl", [BASELINE, april_baseline])
-    write_lines(source, "fares/checks/AQP-LIM.jsonl", [BOARD, april_board])
-    (source / "kv/airfare-routes.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "routes": [
-                    {
-                        "origin": "AQP",
-                        "destination": "LIM",
-                        "months": ["2027-04", "2027-03"],
-                        "currency": "USD",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    calls = []
-
-    class BoundedRemote:
-        def rpc(self, name, params):
-            if name == "read_airfare_calendar":
-                return {
-                    "origin": "AQP",
-                    "destination": "LIM",
-                    "horizon": {
-                        "capturedAt": STAMP,
-                        "source": "google-flights",
-                        "currency": "USD",
-                        "fromDate": "2027-03-01",
-                        "toDate": "2027-03-03",
-                        "prices": [
-                            {
-                                "departureDate": "2027-03-01",
-                                "price": None,
-                                "observedAt": STAMP,
-                            },
-                            {"departureDate": "2027-03-03", "price": 90, "observedAt": STAMP},
-                        ],
-                    },
-                    "health": {
-                        "lastCheckedAt": STAMP,
-                        "checks": 1,
-                        "changes": 0,
-                        "errors": 1,
-                    },
-                }
-
-        def read_history(self, params):
-            calls.append(params)
-            month = params["p_departure"]
-            snapshot = SNAPSHOT if month == "2027-03" else april_snapshot
-            baseline = BASELINE if month == "2027-03" else april_baseline
-            return {
-                "origin": "AQP",
-                "destination": "LIM",
-                "snapshots": [SNAPSHOT, april_snapshot]
-                if len(params["p_snapshot_months"]) == 2
-                else [snapshot],
-                "baseline": [baseline],
-                "airports": [AIRPORT],
-                # Pair reference stays pair-wide and includes the month outside the watch.
-                "pairReference": {"value": 123, "dates": 3},
-                "health": {
-                    "lastCheckedAt": STAMP,
-                    "checks": 1,
-                    "changes": 1,
-                    "errors": 0,
-                },
-            }
-
-    assert module.compare_reads(source, BoundedRemote())["matches"]
-    assert [call["p_departure"] for call in calls] == ["2027-03", "2027-03", "2027-04", "2027-04"]
-    assert [call["p_snapshot_months"] for call in calls] == [
-        ["2027-03"],
-        ["2027-03", "2027-04"],
-        ["2027-04"],
-        ["2027-03", "2027-04"],
-    ]
-    assert all(call["p_departure"] is not None for call in calls)
-
-
-def test_compare_reads_propagates_remote_unavailable_instead_of_local_parity(source):
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_strict_cli", REPO / "scripts/fares-supabase.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    class UnavailableRemote:
-        def read_history(self, params):
-            raise AirfareRemoteUnavailable("late page unavailable")
-
-    with pytest.raises(AirfareRemoteUnavailable):
-        module.compare_reads(source, UnavailableRemote())
-
-
-def test_compare_reads_rejects_more_than_twelve_months_before_remote_reads(source):
-    months = [f"{2027 + index // 12}-{index % 12 + 1:02d}" for index in range(13)]
-    (source / "kv/airfare-routes.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "routes": [
-                    {
-                        "origin": "AQP",
-                        "destination": "LIM",
-                        "months": months,
-                        "currency": "USD",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    class NoRemoteReads:
-        def rpc(self, name, params):
-            raise AssertionError(f"unexpected remote read: {name} {params}")
-
-    with pytest.raises(ValueError, match="between one and twelve months"):
-        module.compare_reads(source, NoRemoteReads())
-
-
-@pytest.mark.parametrize("month", ["2027-3", "bad", "", 2027])
-def test_compare_reads_rejects_malformed_months_before_remote_reads(source, month):
-    (source / "kv/airfare-routes.json").write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "routes": [
-                    {
-                        "origin": "AQP",
-                        "destination": "LIM",
-                        "months": [month],
-                        "currency": "USD",
-                    }
-                ],
-            }
-        ),
-        encoding="utf-8",
-    )
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-
-    class NoRemoteReads:
-        def rpc(self, name, params):
-            raise AssertionError(f"unexpected remote read: {name} {params}")
-
-    with pytest.raises(ValueError, match="YYYY-MM"):
-        module.compare_reads(source, NoRemoteReads())
 
 
 def test_verification_reads_all_server_capped_pages(tmp_path, remote):
@@ -1168,7 +848,7 @@ def test_cli_report_cannot_overwrite_an_authoritative_journal(source):
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             str(source),
             "--report",
@@ -1289,9 +969,7 @@ def test_baseline_delta_retries_source_reversion_after_lost_response(tmp_path, r
 
 
 def test_scheduled_cli_defers_only_for_live_owner_airfare_requests(source, monkeypatch, capsys):
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
+    spec = importlib.util.spec_from_file_location("fares_sync_cli", REPO / "scripts/fares-sync.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     owner = "11111111-1111-1111-1111-111111111111"
@@ -1598,7 +1276,7 @@ def test_cli_report_aliases_never_overwrite_sources(tmp_path, relative, target_s
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             str(source),
             "--report",
@@ -1622,7 +1300,7 @@ def test_cli_report_existing_external_directory_alias_is_refused(tmp_path):
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             str(source),
             "--report",
@@ -1666,40 +1344,6 @@ def test_source_positions_replay_shifts_swaps_and_failed_batch_retry(
     assert sync.verify(sync.scan("full")).matches
 
 
-def test_compare_logical_snapshots_retain_final_occurrence_and_detect_content_order(
-    tmp_path, remote
-):
-    server, client = remote
-    second = {**SNAPSHOT, "currency": "PEN"}
-    write_lines(tmp_path, "fares/AQP-LIM.jsonl", [SNAPSHOT, second, SNAPSHOT])
-    write_lines(tmp_path, "kv/airfare-routes.json", [WATCH])
-    no_checks = {"lastCheckedAt": None, "checks": 0, "changes": 0, "errors": 0}
-    server.history = {
-        "origin": "AQP",
-        "destination": "LIM",
-        "snapshots": [second, SNAPSHOT],
-        "baseline": [],
-        "airports": [],
-        "health": no_checks,
-        "pairReference": {"value": 123, "dates": 1},
-    }
-    server.calendar = {"origin": "AQP", "destination": "LIM", "horizon": None, "health": no_checks}
-    spec = importlib.util.spec_from_file_location(
-        "fares_supabase_cli", REPO / "scripts/fares-supabase.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    sync = AirfareSync(tmp_path, client, batch_size=1)
-    assert sync.apply("full").status == "complete"
-    assert sync.verify(sync.scan("full")).matches
-    assert module.compare_reads(tmp_path, client)["matches"]
-    server.history["snapshots"] = [SNAPSHOT, second]
-    with pytest.raises(AirfareRemoteRejected):
-        module.compare_reads(tmp_path, client)
-    server.history["snapshots"] = [second, {**SNAPSHOT, "extra": "changed"}]
-    assert not module.compare_reads(tmp_path, client)["matches"]
-
-
 def test_cli_report_cannot_create_a_journal_through_an_empty_nested_alias(tmp_path):
     source, actual = tmp_path / "source", tmp_path / "actual"
     actual.mkdir()
@@ -1708,7 +1352,7 @@ def test_cli_report_cannot_create_a_journal_through_an_empty_nested_alias(tmp_pa
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             str(source),
             "--report",
@@ -1741,7 +1385,7 @@ def test_dangling_source_file_alias_cannot_be_populated_by_report(tmp_path, rela
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             str(source),
             "--report",
@@ -1771,7 +1415,7 @@ def test_dangling_source_alias_does_not_block_an_unrelated_report(tmp_path, exis
     run = subprocess.run(
         [
             sys.executable,
-            str(REPO / "scripts/fares-supabase.py"),
+            str(REPO / "scripts/fares-sync.py"),
             "--source",
             str(source),
             "--report",

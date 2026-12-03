@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping, Sequence
-from threading import Event
 from typing import Any
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -14,10 +13,9 @@ from psycopg import sql
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 
-from app.services.airfare_supabase import (
+from app.services.airfare_errors import (
     AirfareRemoteRejected,
     AirfareRemoteUnavailable,
-    SupabaseAirfare,
 )
 
 _CONFLICT = {
@@ -64,7 +62,7 @@ _RETENTION_RPC: dict[str, tuple[str, tuple[str, ...]]] = {
 }
 
 
-class NeonAirfare(SupabaseAirfare):
+class NeonAirfare:
     """Implement the existing AirfareSync boundary through protected Postgres."""
 
     def __init__(self, database_url: str) -> None:
@@ -114,7 +112,7 @@ class NeonAirfare(SupabaseAirfare):
                 cursor.execute(statement, tuple(values))
                 return list(cursor.fetchall()) if cursor.description else []
         except (psycopg.OperationalError, psycopg.InterfaceError):
-            self._discard_connection()
+            self.disconnect()
             raise AirfareRemoteUnavailable("Neon Airfare connection is unavailable") from None
         except psycopg.Error as error:
             raise AirfareRemoteRejected(
@@ -233,12 +231,8 @@ class NeonAirfare(SupabaseAirfare):
         )
         return self._query(statement)
 
-    def read_history(
-        self, params: Mapping[str, object], *, cancel_event: Event | None = None
-    ) -> dict[str, Any]:
-        raise AirfareRemoteRejected("Neon Airfare direct history reads are not configured")
-
-    def _discard_connection(self) -> None:
+    def disconnect(self) -> None:
+        """Release the current session and reconnect lazily on the next operation."""
         connection = self._connection
         self._connection = None
         if connection is not None:
@@ -246,4 +240,4 @@ class NeonAirfare(SupabaseAirfare):
 
     def close(self) -> None:
         self._closed = True
-        self._discard_connection()
+        self.disconnect()

@@ -10,7 +10,7 @@ def test_health_returns_ok_without_a_jwks_network_call(monkeypatch) -> None:
     original_get = httpx.Client.get
 
     def refuse_hosted_jwks(client, url, *args, **kwargs):
-        if str(url) == "https://abndifkxpfppmllgxfnu.supabase.co/auth/v1/.well-known/jwks.json":
+        if str(url) == "https://edicius-hq-web.vercel.app/api/auth/jwks":
             raise AssertionError("the general API test path must not fetch JWKS")
         return original_get(client, url, *args, **kwargs)
 

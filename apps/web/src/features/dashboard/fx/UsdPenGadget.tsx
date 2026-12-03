@@ -33,28 +33,27 @@ export function UsdPenGadget({ now }: { now: Date }) {
   );
   return (
     <section className={styles.card} aria-labelledby="fx-title">
-      <header className={styles.header}>
-        <h2 id="fx-title">
-          USD <span>/</span> PEN
-        </h2>
-      </header>
       <div className={styles.body}>
         <div className={styles.tableArea}>
-          {latest.isPending ? <p role="status">Loading quotes…</p> : null}
-          {latest.isError ? (
-            <p role="alert">
-              {latest.data
-                ? 'Could not refresh quotes. Showing saved captures.'
-                : 'Could not load quotes.'}
-            </p>
-          ) : null}
-          {latest.isSuccess && rows.length === 0 ? <p>No quotes captured yet.</p> : null}
-          <table className={styles.table} aria-label="USD/PEN source quotes">
+          <header className={styles.header}>
+            <h2 id="fx-title">
+              USD <span>/</span> PEN
+            </h2>
+          </header>
+          <table
+            className={styles.table}
+            aria-label="USD/PEN source quotes"
+            aria-busy={latest.isPending}
+          >
             <thead>
               <tr>
                 <th>Source</th>
-                <th title="The source buys your dollars">Buy</th>
-                <th title="The source sells you dollars">Sell</th>
+                <th className={styles.buy} title="The source buys your dollars">
+                  Buy
+                </th>
+                <th className={styles.sell} title="The source sells you dollars">
+                  Sell
+                </th>
               </tr>
             </thead>
             <tbody>
@@ -95,9 +94,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
                         <span data-testid="fx-quote-skeleton">
                           <Skeleton width="70%" height={12} />
                         </span>
-                      ) : (
-                        '—'
-                      )}
+                      ) : null}
                     </td>
                     <td className={styles.sell}>
                       {row ? (
@@ -106,9 +103,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
                         <span data-testid="fx-quote-skeleton">
                           <Skeleton width="70%" height={12} />
                         </span>
-                      ) : (
-                        '—'
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -117,22 +112,19 @@ export function UsdPenGadget({ now }: { now: Date }) {
           </table>
         </div>
         <div className={styles.history}>
-          <div className={styles.chartHeader}>
-            <nav className={styles.ranges} aria-label="History range">
-              {ranges.map((range) => (
-                <button
-                  key={range}
-                  aria-pressed={preferences.range === range}
-                  onClick={() => setPreferences((previous) => ({ ...previous, range }))}
-                >
-                  {range === 'ALL' ? 'All' : range}
-                </button>
-              ))}
-            </nav>
-          </div>
+          <nav className={styles.ranges} aria-label="History range">
+            {ranges.map((range) => (
+              <button
+                key={range}
+                aria-pressed={preferences.range === range}
+                onClick={() => setPreferences((previous) => ({ ...previous, range }))}
+              >
+                {range === 'ALL' ? 'All' : range}
+              </button>
+            ))}
+          </nav>
           {history.isPending ? (
-            <div className={styles.placeholder} role="status">
-              Loading history…
+            <div className={styles.placeholder} role="status" aria-label="Loading history">
               <div className={styles.historySkeleton} aria-hidden="true">
                 <span className={styles.historyLine} data-skeleton-line>
                   <Skeleton width="100%" height="100%" radius={0} />
@@ -145,13 +137,6 @@ export function UsdPenGadget({ now }: { now: Date }) {
                 </span>
               </div>
             </div>
-          ) : null}
-          {history.isError ? (
-            <p role="alert">
-              {history.data
-                ? 'Could not refresh history. Showing saved captures.'
-                : 'Could not load history.'}
-            </p>
           ) : null}
           {history.data ? (
             <FxChart

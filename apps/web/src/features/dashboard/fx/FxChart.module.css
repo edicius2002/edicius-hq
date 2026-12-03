@@ -7,31 +7,8 @@
 }
 .plot {
   flex: 1;
-  min-height: 150px;
+  min-height: 5.25rem;
   min-width: 0;
-}
-.legend {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  color: #b4a99c;
-  font-size: 9px;
-  line-height: 1.4;
-}
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.legend i {
-  width: 12px;
-  border-top: 2px solid;
-}
-.buyKey {
-  border-color: #9bcba6;
-}
-.sellKey {
-  border-color: #e9ab88;
 }
 .chart svg {
   width: 100%;
@@ -51,11 +28,6 @@
 .axis {
   font-variant-numeric: tabular-nums;
 }
-.chart .axisTitle {
-  fill: #b4a99c;
-  font-size: 10px;
-  font-weight: 700;
-}
 .axisLine {
   stroke: #e9ded04a;
   stroke-width: 1;
@@ -72,52 +44,40 @@
   vector-effect: non-scaling-stroke;
 }
 .buy {
-  stroke: #9bcba6;
+  stroke: var(--fx-buy);
 }
 .sell {
-  stroke: #e9ab88;
+  stroke-dasharray: 6 4;
+  stroke: var(--fx-sell);
 }
-.cursorGroup,
-.cursorPoint {
+.crosshair {
   pointer-events: none;
-  transition: transform 150ms ease-out;
+  font-size: 10px;
 }
 .cursor {
-  stroke: #e9ded05a;
+  stroke: var(--color-crosshair-border);
+  stroke-width: 1;
   stroke-dasharray: 3 3;
 }
-.detail {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  min-height: 2rem;
-  font-size: 10px;
-  padding: 4px 0 2px;
-  border-top: 1px solid #e9ded024;
+.buyGuide,
+.sellGuide {
+  stroke: var(--color-crosshair-border);
+  stroke-opacity: 0.65;
 }
-.detail strong {
-  margin-left: auto;
+.buyReadout {
+  --color-crosshair-border: var(--fx-buy);
+  --color-crosshair-text: var(--fx-buy);
 }
-.empty {
-  display: grid;
-  place-content: center;
-  flex: 1;
-  min-height: 120px;
-  padding: 8px;
-  color: var(--color-muted);
-  font-size: 10px;
-  text-align: center;
-  line-height: 1.7;
+.sellReadout {
+  --color-crosshair-border: var(--fx-sell);
+  --color-crosshair-text: var(--fx-sell);
+}
+.sellGuide {
+  stroke-dasharray: 4 3;
 }
 @media (max-width: 44rem) {
   .plot {
     flex: none;
     height: 160px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cursorGroup,
-  .cursorPoint {
-    transition: none;
   }
 }

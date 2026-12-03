@@ -9,11 +9,14 @@ import styles from './AppShell.module.css';
 
 export function AppShell() {
   const pathname = useLocation().pathname;
+  const dashboard = useMatch('/dashboard');
   const finance = useMatch('/finance');
   const isSeace = pathname.startsWith('/seace');
   const prices = /^\/precios-pe\/?$/.test(pathname);
   return (
-    <div className={`${styles.shell} ${finance ? styles.financeShell : ''}`}>
+    <div
+      className={`${styles.shell} ${finance ? styles.financeShell : ''} ${dashboard ? styles.dashboardShell : ''}`}
+    >
       <TopNav />
       <main
         className={`${styles.main} ${isSeace ? styles.fullBleed : ''} ${prices ? styles.prices : ''}`}

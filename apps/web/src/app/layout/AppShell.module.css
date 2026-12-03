@@ -75,3 +75,16 @@
     padding-inline: var(--space-3);
   }
 }
+
+.dashboardShell {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+.dashboardShell > .main {
+  min-height: 0;
+  padding: clamp(4px, 1dvh, 12px) clamp(8px, 1.6vw, 32px);
+  overflow: auto;
+  scrollbar-width: none;
+}

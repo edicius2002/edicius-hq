@@ -27,6 +27,12 @@
   letter-spacing: 0.08em;
 }
 
+@media (max-width: 704px) {
+  .clock {
+    min-width: min(100%, calc(4.5rem * var(--clock-scale)));
+  }
+}
+
 .colon {
   display: flex;
   flex-direction: column;

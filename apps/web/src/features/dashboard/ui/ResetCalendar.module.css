@@ -15,7 +15,7 @@
 
 .headingRow h2 {
   margin: 0;
-  font-size: 1rem;
+  font-size: 0.8rem;
 }
 
 .legend {
@@ -38,17 +38,19 @@
   height: 0.65rem;
   border: 1px solid var(--color-text);
   border-radius: 0.18rem;
-  background: #4b4339;
+  background: #46494d;
 }
 
 .legend .regular,
 .cell[data-reset-type='regular']::before {
-  background: #f45d2c;
+  border-radius: 50%;
+  background: #69c5ff;
 }
 
 .legend .banked,
 .cell[data-reset-type='banked']::before {
-  background: #f7a676;
+  border-radius: 1px;
+  background: repeating-linear-gradient(135deg, #ffda63 0 3px, #675319 3px 5px);
 }
 
 .card {
@@ -104,7 +106,7 @@
   min-width: 0;
   overflow-x: auto;
   direction: rtl;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding: 0.15rem 0.15rem 0.55rem;
 }
 
@@ -138,7 +140,7 @@
   position: absolute;
   inset: calc(var(--gap) * 0.5);
   border-radius: calc(var(--cell) * 0.28);
-  background: #4b4339;
+  background: #46494d;
   outline: 1.5px solid transparent;
   outline-offset: 0;
   pointer-events: none;
@@ -168,6 +170,7 @@
   flex: none;
   max-height: 3rem;
   overflow-y: auto;
+  scrollbar-width: none;
   margin-top: 0.2rem;
   padding-top: 0.25rem;
   border-top: 1px dashed #5c5146;
@@ -234,5 +237,24 @@
 @media (prefers-reduced-motion: reduce) {
   .cell::before {
     transition: none;
+  }
+}
+
+@media (min-width: 60rem) and (max-height: 40rem) {
+  .section {
+    gap: 0.15rem;
+  }
+
+  .card {
+    padding: 0.2rem 0.5rem;
+  }
+
+  .chart {
+    --gap: 1px;
+    --cell: 8px;
+  }
+
+  .detailFrame {
+    max-height: 1.5rem;
   }
 }

@@ -1,27 +1,35 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useElementSize } from '@/shared/lib/useElementSize';
 import type { History } from './types';
+import { FxCrosshair } from './FxCrosshair';
 import { price, time } from './model';
 import styles from './FxChart.module.css';
 export function FxChart({ history, sourceName }: { history: History; sourceName: string }) {
   const [selected, setSelected] = useState<number | null>(null);
   const [hoverActive, setHoverActive] = useState(false);
   const [keyboardActive, setKeyboardActive] = useState(false);
-  const active = hoverActive || keyboardActive;
-  const [container, size] = useElementSize<HTMLDivElement>();
+  const [touchActive, setTouchActive] = useState(false);
+  const active = hoverActive || keyboardActive || touchActive;
+  const [container, size] = useElementSize<HTMLDivElement>(history.points.length > 0);
+  useEffect(() => {
+    if (!touchActive) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!container.current?.contains(event.target as Node)) setTouchActive(false);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [touchActive, container]);
   const width = size.width || 320;
   const height = size.height || 160;
-  const plotLeft = 64;
+  const plotLeft = 52;
   const plotRight = width - 12;
-  const plotTop = 12;
-  const plotBottom = height - 38;
+  const plotTop = 36; // The range controls sit above the data inside the plot.
+  const plotBottom = height - 22;
   const plotWidth = Math.max(1, plotRight - plotLeft);
   const points = history.points;
   if (!points.length)
     return (
-      <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`}>
-        <div className={styles.empty}>No history for this range.</div>
-      </div>
+      <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`} />
     );
   const index = Math.min(selected ?? points.length - 1, points.length - 1),
     point = points[index];
@@ -105,16 +113,6 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   }
   return (
     <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`}>
-      <div className={styles.legend} aria-label="Chart series">
-        <span>
-          <i className={styles.buyKey} aria-hidden="true" />
-          Buy
-        </span>
-        <span>
-          <i className={styles.sellKey} aria-hidden="true" />
-          Sell
-        </span>
-      </div>
       <div ref={container} className={styles.plot}>
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -128,8 +126,13 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
           onPointerMove={(e) => select(e.clientX, e.currentTarget)}
           onPointerDown={(e) => {
             setKeyboardActive(false);
+            setTouchActive(false);
             select(e.clientX, e.currentTarget);
           }}
+          onPointerUp={(e) => {
+            if (e.pointerType === 'touch') setTouchActive(true);
+          }}
+          onPointerCancel={() => setHoverActive(false)}
           onPointerLeave={() => setHoverActive(false)}
           onFocus={(e) => setKeyboardActive(e.currentTarget.matches(':focus-visible'))}
           onBlur={() => setKeyboardActive(false)}
@@ -185,70 +188,41 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
               <text
                 className={styles.axis}
                 x={tickX(timestamp)}
-                y={height - 22}
+                y={plotBottom + 16}
                 textAnchor={index === 0 ? 'start' : index === xTicks.length - 1 ? 'end' : 'middle'}
               >
                 {tickLabel(timestamp, index)}
               </text>
             </g>
           ))}
-          <text
-            className={styles.axisTitle}
-            x={(plotLeft + plotRight) / 2}
-            y={height - 4}
-            textAnchor="middle"
-          >
-            {intraday ? 'Time (Lima)' : 'Date'}
-          </text>
-          <text
-            className={styles.axisTitle}
-            x="11"
-            y={(plotTop + plotBottom) / 2}
-            textAnchor="middle"
-            transform={`rotate(-90 11 ${(plotTop + plotBottom) / 2})`}
-          >
-            PEN per USD
-          </text>
           <path d={path('buy')} className={styles.buy} />
           <path d={path('sell')} className={styles.sell} />
           {isolated.map((capture) => (
             <g key={capture.effective_at}>
-              <circle cx={x(capture)} cy={y(capture.buy)} r="4" fill="#9bcba6" />
-              <circle cx={x(capture)} cy={y(capture.sell)} r="4" fill="#e9ab88" />
+              <circle cx={x(capture)} cy={y(capture.buy)} r="4" fill="var(--fx-buy)" />
+              <rect
+                x={x(capture) - 3.5}
+                y={y(capture.sell) - 3.5}
+                width="7"
+                height="7"
+                fill="var(--fx-sell)"
+              />
             </g>
           ))}
           {active ? (
-            <g className={styles.cursorGroup} style={{ transform: `translateX(${x(point)}px)` }}>
-              <line x1="0" x2="0" y1={plotTop} y2={plotBottom} className={styles.cursor} />
-              <circle
-                className={styles.cursorPoint}
-                style={{ transform: `translateY(${y(point.buy)}px)` }}
-                cx="0"
-                cy="0"
-                r="4"
-                fill="#9bcba6"
-              />
-              <circle
-                className={styles.cursorPoint}
-                style={{ transform: `translateY(${y(point.sell)}px)` }}
-                cx="0"
-                cy="0"
-                r="4"
-                fill="#e9ab88"
-              />
-            </g>
+            <FxCrosshair
+              point={point}
+              daily={history.aggregation === 'daily'}
+              x={x(point)}
+              buyY={y(point.buy)}
+              sellY={y(point.sell)}
+              left={plotLeft}
+              right={plotRight}
+              top={plotTop}
+              bottom={plotBottom}
+            />
           ) : null}
         </svg>
-      </div>
-      <div className={styles.detail} data-testid="point-detail" aria-live="polite">
-        {active ? (
-          <>
-            <span>{time(point.effective_at)}</span>
-            <strong title={`Exact quote: buy ${point.buy}; sell ${point.sell}`}>
-              Buy {price(point.buy)} · Sell {price(point.sell)}
-            </strong>
-          </>
-        ) : null}
       </div>
     </div>
   );

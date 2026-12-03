@@ -8,15 +8,12 @@ services:
     environment:
       LOCAL_DATA_DIR: /app/.local-data
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://127.0.0.1:5173}
-      API_AUTH_BACKEND: ${API_AUTH_BACKEND:?Set API_AUTH_BACKEND explicitly}
-      COLLECTOR_DATA_BACKEND: ${COLLECTOR_DATA_BACKEND:?Set COLLECTOR_DATA_BACKEND explicitly}
-      AIRFARE_SYNC_BACKEND: ${AIRFARE_SYNC_BACKEND:?Set AIRFARE_SYNC_BACKEND explicitly}
+      API_AUTH_BACKEND: ${API_AUTH_BACKEND:-neon}
+      COLLECTOR_DATA_BACKEND: ${COLLECTOR_DATA_BACKEND:-neon}
+      AIRFARE_SYNC_BACKEND: ${AIRFARE_SYNC_BACKEND:-neon}
       AIRFARE_DATA_BACKEND: ${AIRFARE_DATA_BACKEND:-local}
       AIRFARE_SYNC_ENABLED: ${AIRFARE_SYNC_ENABLED:-false}
       DATABASE_URL: ${DATABASE_URL:-}
-      SUPABASE_URL: ${SUPABASE_URL:-}
-      SUPABASE_SECRET_KEY: ${SUPABASE_SECRET_KEY:-}
-      COLLECTOR_SUPABASE_TIMEOUT_SECONDS: ${COLLECTOR_SUPABASE_TIMEOUT_SECONDS:-15}
       EDICIUS_OWNER_ID: ${EDICIUS_OWNER_ID:?Set EDICIUS_OWNER_ID}
       # Opt-in only; supplements Google H2 nulls with the SKY booking API.
       SKY_OFFICIAL_LOOKUP_ENABLED: ${SKY_OFFICIAL_LOOKUP_ENABLED:-false}
@@ -31,7 +28,7 @@ services:
           'CMD',
           'python',
           '-c',
-          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health')",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/', timeout=2).close()",
         ]
       interval: 5s
       timeout: 3s
@@ -46,13 +43,12 @@ services:
       - '${WEB_PORT:-5173}:5173'
     environment:
       VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
-      VITE_DATA_BACKEND: ${VITE_DATA_BACKEND:?Set VITE_DATA_BACKEND explicitly}
       VITE_NEON_DATA_API_URL: ${VITE_NEON_DATA_API_URL:-}
-      VITE_SUPABASE_URL: ${VITE_SUPABASE_URL:-}
-      VITE_SUPABASE_PUBLISHABLE_KEY: ${VITE_SUPABASE_PUBLISHABLE_KEY:-}
       CHOKIDAR_USEPOLLING: 'true'
     volumes:
       - ./apps/web:/app/apps/web
+      - ./scripts:/app/scripts:ro
+      - ./services/api/app/data/subdivisions:/app/services/api/app/data/subdivisions:ro
       - ./package.json:/app/package.json
       - ./package-lock.json:/app/package-lock.json
       - web_node_modules:/app/node_modules

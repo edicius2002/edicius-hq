@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { FinancePage } from '@/features/finance/FinancePage';
@@ -212,11 +212,21 @@ describe('FinancePage', () => {
       expect([...waiting.keys()].sort()).toEqual(['finance', 'finance-camera-views']),
     );
     waiting.get('finance')?.(remoteDocument(createEmptyDocument('default'), 7));
+    expect(await screen.findByRole('status', { name: 'Restoring diagram view' })).toBeVisible();
     waiting.get('finance-camera-views')?.(null);
-    await screen.findByRole('button', { name: 'Add account' });
+    await waitFor(() =>
+      expect(screen.queryByRole('status', { name: 'Restoring diagram view' })).toBeNull(),
+    );
+    expect(screen.getByRole('button', { name: 'Add account' })).toBeEnabled();
   });
 
-  it('keeps the page blocked when the initial camera document read fails', async () => {
+  it('blocks editing until the initial camera read recovers automatically', async ({
+    onTestFinished,
+  }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     remote.read.mockImplementation(async (key: string) => {
       if (key === 'finance') return remoteDocument(createEmptyDocument('default'), 7);
       if (key === 'finance-camera-views') throw new Error('Supabase is unavailable');
@@ -226,8 +236,11 @@ describe('FinancePage', () => {
     renderPage();
 
     expect(await screen.findByText('Could not load the diagram view from Supabase.')).toBeVisible();
-    expect(screen.getByRole('status')).toHaveTextContent('Reload to save');
+    expect(screen.getByRole('status')).toHaveTextContent('Saving unavailable');
     expect(screen.getByRole('button', { name: 'Add account' })).toBeDisabled();
+    stubPageDocuments();
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add account' })).toBeEnabled());
     expect(remote.write).not.toHaveBeenCalled();
   });
 

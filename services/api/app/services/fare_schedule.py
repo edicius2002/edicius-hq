@@ -78,6 +78,8 @@ def days_until(departure: str, today: date) -> int | None:
 def poll_minutes(
     days_out: int,
     cadence: tuple[tuple[int, int], ...] = DEFAULT_CADENCE_MINUTES,
+    *,
+    route: tuple[str, str] | None = None,
 ) -> int:
     """
     How long to wait between looks at a departure this far away.
@@ -89,6 +91,13 @@ def poll_minutes(
     """
     for limit, minutes in cadence:
         if days_out <= limit:
+            if (
+                AIRFARE_CADENCE_STAGE in {"2", "3"}
+                and route == ("LIM", "AQP")
+                and 0 <= days_out <= 14
+                and minutes == 10
+            ):
+                return 5
             return clamp_minutes(minutes)
     return clamp_minutes(cadence[-1][1] if cadence else MAX_POLL_MINUTES)
 
@@ -246,18 +255,22 @@ def due_now(
             continue
 
         key = (origin, destination, flight_date)
-        every = HORIZON_RETRY_MINUTES if key in horizon_pending else poll_minutes(days_out, cadence)
+        every = (
+            HORIZON_RETRY_MINUTES
+            if key in horizon_pending
+            else poll_minutes(days_out, cadence, route=(origin, destination))
+        )
         seen = last_checked.get(key)
         previous = _parse_stamp(seen)
         threshold = now - timedelta(minutes=every)
         accelerated = (
-            (every == 10 and days_out <= 14)
+            (every in {5, 10} and days_out <= 14)
             or (AIRFARE_CADENCE_STAGE in {"2", "3"} and 15 <= days_out <= 45 and every == 30)
             or (AIRFARE_CADENCE_STAGE == "3" and 46 <= days_out <= 120 and every == 120)
         )
         if accelerated:
             if key in failed_checks:
-                every = {10: 30, 30: 60, 120: 240}[every]
+                every = {5: 30, 10: 30, 30: 60, 120: 240}[every]
                 threshold = now - timedelta(minutes=every)
             else:
                 # A successful read can finish shortly after its scheduled

@@ -48,6 +48,13 @@ export type PairReference = {
   asOf: string;
 };
 
+export type ChartReference =
+  | PairReference
+  | {
+      value: number;
+      month: string;
+    };
+
 /**
  * Turn the whole-pair summary supplied by the server into the dated display
  * model the chart uses.
@@ -139,14 +146,16 @@ export function referenceY(value: number, span: PriceBand, rails: Rails): number
  * of, or it is a number with an authority nobody granted it.
  */
 export function referenceSentence(
-  reference: PairReference,
+  reference: ChartReference,
   fall: ReferenceFall,
   currency: string,
 ): string {
   const said =
-    `This pair usually costs ${formatMoney(reference.value, currency)} — the median cheapest ` +
-    `fare across ${reference.dates} departure date${reference.dates === 1 ? '' : 's'} of its ` +
-    `archive, worked out on ${shortDay(reference.asOf)}.`;
+    'month' in reference
+      ? `For ${reference.month}, the usual fare for All flights is ${formatMoney(reference.value, currency)}.`
+      : `This pair usually costs ${formatMoney(reference.value, currency)} — the median cheapest ` +
+        `fare across ${reference.dates} departure date${reference.dates === 1 ? '' : 's'} of its ` +
+        `archive, worked out on ${shortDay(reference.asOf)}.`;
 
   if (fall === 'below') {
     return `${said} Every fare in this frame is above it, so the line sits on the plot floor.`;

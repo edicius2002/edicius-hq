@@ -1,8 +1,6 @@
 /*
-  Berkeley Mono is a commercial typeface.
-  Place licensed files in apps/web/public/fonts/ (see that folder's README),
-  then restore url(...) entries below. Until then, only local() is used so
-  missing /fonts/*.woff2 files do not 404 on every boot.
+  Berkeley Mono is commercially licensed. Local font sources avoid requests
+  for missing binaries. The root README describes licensed web installations.
 */
 
 @font-face {

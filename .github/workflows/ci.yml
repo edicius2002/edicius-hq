@@ -20,9 +20,6 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
-          # Read from .nvmrc rather than repeated here. Two places to write the
-          # same version is one place for them to disagree, silently, until a
-          # local build passes something CI does not.
           node-version-file: .nvmrc
           cache: npm
 
@@ -38,14 +35,14 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Typecheck SEACE preview API
-        run: npx tsc --noEmit --skipLibCheck --module nodenext --moduleResolution nodenext --target es2022 --types node api/seace/preview.ts api/seace/preview-file.ts api/seace/preview-worker.ts api/seace/previewAdapters.ts api/seace/previewCore.ts
+      - name: Typecheck Node APIs
+        run: npm run typecheck:node
 
       - name: Test
         run: npm run test
 
-      - name: Test SEACE preview API
-        run: node --test api/seace/previewCore.test.mjs
+      - name: Test Node APIs and scripts
+        run: npm run test:node
 
       - name: Build
         run: npm run build
@@ -65,10 +62,10 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
-          cache-dependency-path: services/api/requirements.txt
+          cache-dependency-path: services/api/requirements.in
 
       - name: Install dependencies
-        run: python -m pip install --upgrade pip && python -m pip install -r requirements.txt
+        run: python -m pip install --upgrade pip && python -m pip install -r requirements.in
 
       - name: Format check
         run: python -m ruff format --check . ../../scripts
@@ -95,15 +92,6 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      # The API ships as a container — docker-compose.yml builds this exact
-      # Dockerfile — and until now nothing built it outside a developer's
-      # machine. A base image that stops resolving, a dependency that no longer
-      # installs, or the playwright chromium step failing would all have shown
-      # up as a broken `docker compose up` rather than as a red check.
-      # Decision 10.7: anything not in CI rots.
-      #
-      # Build only. Publishing waits for step 7 to pick a deploy target; this
-      # job answers the narrower question of whether the image still assembles.
       - name: Set up Buildx
         uses: docker/setup-buildx-action@v4
 

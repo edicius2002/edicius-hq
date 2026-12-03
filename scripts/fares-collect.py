@@ -317,7 +317,7 @@ def per_day(watch: FareWatch, today: date) -> tuple[int, int]:
         if days_out is None or days_out < 0 or days_out > MAX_DEPARTURE_HORIZON_DAYS:
             continue
         collectable += 1
-        requests += 24 * 60 // poll_minutes(days_out)
+        requests += 24 * 60 // poll_minutes(days_out, route=(watch.origin, watch.destination))
     return collectable, requests
 
 

@@ -162,52 +162,13 @@ it('dispose stops successors but preserves an already-shared visible request', a
   expect(started).toHaveLength(2);
 });
 
-it('queues the default flight page after opening charts, before secondary months, in the same limit', async () => {
-  remote.month.mockImplementation((origin, destination, month) =>
-    hold(`${origin}-${destination}:${month}`, {
-      origin,
-      destination,
-      month,
-      revision: 'r1',
-      availabilityKnown: true,
-      latestCapture: '2026-11-23T12:00:00Z',
-    }),
-  );
+it('prepares secondary months without fetching flight table pages', async () => {
   loader.update(routes, today, null);
   await finishWave(4);
   await finishWave(6);
-  expect(started.slice(4)).toEqual(['AQP-LIM:page', 'LIM-AQP:page']);
-  expect(remote.page.mock.calls[0].slice(2, 8)).toEqual([
-    '2027-01',
-    '2026-11-01',
-    '2026-11-30',
-    {
-      minPrice: null,
-      maxPrice: null,
-      airline: null,
-      band: null,
-      stops: null,
-      maxDuration: null,
-      change: null,
-    },
-    { column: 'departs', direction: 'asc' },
-    1,
-  ]);
-  await finishWave(8);
-  expect(started.slice(6)).toEqual(['AQP-LIM:2027-02', 'LIM-AQP:2027-02']);
-  expect(peak).toBe(2);
-});
-
-it.each([
-  { revision: 'archive', availabilityKnown: true, latestCapture: '2026-11-23T12:00:00Z' },
-  { revision: 'r1', availabilityKnown: false, latestCapture: '2026-11-23T12:00:00Z' },
-  { revision: 'r1', availabilityKnown: true, latestCapture: null },
-])('does not preload flights without compatible current detail: %o', async (detail) => {
-  remote.month.mockResolvedValue(detail);
-  remote.calendar.mockResolvedValue({ horizon: null });
-  loader.update(routes, today, null);
-  await vi.waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(started.slice(4)).toEqual(['AQP-LIM:2027-02', 'LIM-AQP:2027-02']);
   expect(remote.page).not.toHaveBeenCalled();
+  expect(peak).toBe(2);
 });
 
 it('a new pass reuses fresh entries and refreshes stale entries without losing their data', async () => {

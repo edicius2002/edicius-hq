@@ -80,6 +80,7 @@ export function useGreenlightData() {
   const store = useStoredDocument<GreenlightState>({
     key: 'greenlight',
     normalize: normalizeState,
+    recoverRead: true,
     placeholder: EMPTY_GREENLIGHT_STATE,
   });
 
@@ -151,8 +152,6 @@ export function useGreenlightData() {
     hasLoaded: queryClient.getQueryData(['storage', 'greenlight']) !== undefined,
     isFetching: store.isFetching,
     isError: store.isError,
-    retryLoad: () =>
-      queryClient.refetchQueries({ queryKey: ['storage', 'greenlight'], type: 'active' }),
     saveState: store.saveState,
     retrySave: store.retrySave,
     importCsv: importMutation.mutateAsync,

@@ -44,13 +44,13 @@ describe('Airfare mobile layout contracts', () => {
     expect(page).toContain('env(safe-area-inset-left');
     expect(page).toContain('env(safe-area-inset-right');
     expect(page).toContain('var(--space-3)');
-    expect(rule('AirfarePage', '.page .visualPanel')).toMatch(/padding-inline:\s*0/);
   });
 
-  it('keeps chart metadata at the right edge without reserving an empty row', () => {
-    expect(rule('AnalysisPanel', '.chartMeta')).toMatch(/justify-content:\s*end/);
-    expect(rule('AnalysisPanel', '.chartMeta')).not.toMatch(/min-height/);
-    expect(mobile('AnalysisPanel')).not.toMatch(/44\.99cqw/);
+  it('reserves the same header rows for both charts in narrow panels', () => {
+    const css = sources['./AnalysisPanel.module.css'];
+    expect(css).toMatch(
+      /@container \(max-width: 480px\)\s*\{\s*\.head\s*\{[^}]*grid-template-rows:\s*repeat\(2, 32px\)/,
+    );
   });
 
   it.each([
@@ -75,6 +75,7 @@ describe('Airfare mobile layout contracts', () => {
     );
     expect(rule('RouteList', '.routeCell .months')).toMatch(/grid-column:\s*2/);
     expect(rule('RouteList', '.routeCell .months')).toMatch(/overflow-x:\s*auto/);
+    expect(rule('RouteList', '.routeCell .months')).toMatch(/overflow-y:\s*hidden/);
     expect(rule('RouteList', '.actions')).toMatch(/grid-column:\s*2/);
   });
 
@@ -92,10 +93,8 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('PriceBandChart', '.readout')).not.toMatch(/position:\s*static/);
     expect(rule('PriceBandChart', '.readout')).not.toMatch(/min-height/);
   });
-  it('keeps airport labels beside their fields and flight filters on compact inline tracks', () => {
-    expect(rule('RouteEditor', '.airports > div')).toMatch(
-      /grid-template-columns:\s*auto minmax\(0, 1fr\)/,
-    );
+  it('keeps airport fields tappable and flight filters on compact inline tracks', () => {
+    expect(rule('RouteEditor', '.form input')).toMatch(/min-height:\s*32px/);
     expect(rule('FlightTable', '.filter')).toMatch(
       /grid-template-columns:\s*auto minmax\(0, 1fr\)/,
     );
@@ -107,10 +106,5 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('RouteMap', '.switch')).toMatch(/padding:\s*1px/);
     expect(rule('RouteMap', '.switch')).toMatch(/top:\s*8px/);
     expect(rule('RouteMap', '.switch')).toMatch(/right:\s*8px/);
-  });
-  it('reserves one phone detail height and steps its type down', () => {
-    expect(rule('RouteDetail', '.detail')).toMatch(/height:\s*405px/);
-    expect(rule('RouteDetail', '.price')).toMatch(/font-size:\s*1\.35rem/);
-    expect(rule('RouteDetail', '.tile')).toMatch(/min-height:\s*58px/);
   });
 });

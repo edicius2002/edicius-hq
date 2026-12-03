@@ -93,7 +93,7 @@ def tick(state: Path, now: int, run: Callable[[int], int], review: Callable = re
         os.utime(start, (now, now))
         print(f"Airfare near pilot started at {now}, ends at {now + DURATION_SECONDS}", flush=True)
     stage = profile(state, now, int(start.stat().st_mtime), review)
-    interval = (10 if stage else 15) * 60
+    interval = (15, 10, 5, 5)[stage] * 60
     slot = now // interval * interval
     attempted = state / "airfare-scheduler-slot"
     if attempted.exists() and int(attempted.stat().st_mtime) >= slot:

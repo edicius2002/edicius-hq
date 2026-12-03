@@ -1,6 +1,6 @@
 import { preloadRoute } from '@/app/router/routeModules';
 import { useEffect, useId, useRef, useState } from 'react';
-import { NavLink, useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
 import { AccountControls } from '@/features/auth/AccountControls';
@@ -15,6 +15,7 @@ const navItems = [
   { to: '/airfare', label: 'Airfare' },
   { to: '/seace/recent', label: 'SEACE' },
   { to: '/sentiment', label: 'Sentiment' },
+  { to: '/precios-pe', label: 'Precios PE' },
 ] as const;
 
 /**
@@ -50,12 +51,10 @@ export function TopNav() {
   const menuId = useId();
   const location = useLocation();
   const narrow = useIsNarrow();
+  const pathname = location.pathname.replace(/\/+$/, '').toLowerCase();
   const activeItem = navItems.find(
-    (item) =>
-      item.to === location.pathname ||
-      (item.label === 'SEACE' && location.pathname.startsWith('/seace/')),
+    (item) => item.to === pathname || (item.label === 'SEACE' && pathname.startsWith('/seace/')),
   );
-  const topbarRef = useRef<HTMLElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
 
   // Closes the menu on navigation. Adjusted during render, like the React docs'
@@ -67,8 +66,7 @@ export function TopNav() {
     setOpen(false);
   }
 
-  // Crossing the threshold with the panel open would otherwise leave the other
-  // branch's control expanded against a menu that is no longer rendered.
+  // Reset the drawer when switching layouts.
   const [shownNarrow, setShownNarrow] = useState(narrow);
   if (shownNarrow !== narrow) {
     setShownNarrow(narrow);
@@ -78,27 +76,15 @@ export function TopNav() {
   useEffect(() => {
     if (!open) return;
 
-    function onMouseDown(event: MouseEvent) {
-      if (!topbarRef.current?.contains(event.target as Node)) setOpen(false);
-    }
-
     function onKeyDown(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       setOpen(false);
       triggerRef.current?.focus();
     }
 
-    // The drawer has a scrim of its own to close it, and the scrim covers the
-    // page — so the wide branch's press-outside rule is the only one that
-    // needs the document, and applying it to the drawer would close it on the
-    // press that opened it.
-    if (!narrow) document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('keydown', onKeyDown);
-    return () => {
-      document.removeEventListener('mousedown', onMouseDown);
-      document.removeEventListener('keydown', onKeyDown);
-    };
-  }, [narrow, open]);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   /*
    * The edge swipe. Bound to the window rather than to a strip of the page,
@@ -165,16 +151,17 @@ export function TopNav() {
     <ul className={styles.navList}>
       {navItems.map((item) => (
         <li key={item.to}>
-          <NavLink
+          <Link
             to={item.to}
             onPointerEnter={() => void preloadRoute(item.to)}
             onFocus={() => void preloadRoute(item.to)}
-            className={({ isActive }) =>
-              isActive ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
+            aria-current={item === activeItem ? 'page' : undefined}
+            className={
+              item === activeItem ? `${styles.navLink} ${styles.navLinkActive}` : styles.navLink
             }
           >
             {item.label}
-          </NavLink>
+          </Link>
         </li>
       ))}
     </ul>
@@ -195,49 +182,18 @@ export function TopNav() {
     <div className={styles.brand}>Edicius HQ</div>
   );
 
+  const navigation = <nav aria-label="Primary">{links}</nav>;
+
   return (
-    <header ref={topbarRef} className={styles.topbar}>
+    <header className={styles.topbar}>
       {brand}
       {activeItem ? (
-        /*
-         * Hidden from the narrow row, never from the tree: Dashboard, Finance
-         * and Greenlight name their main section with
-         * `aria-labelledby="page-title"`, so removing it would leave three
-         * pages with no accessible name at exactly the width where a screen
-         * reader is most likely to be what is reading them.
-         */
-        <h1
-          id="page-title"
-          className={narrow ? `${styles.pageTitle} ${styles.pageTitleHidden}` : styles.pageTitle}
-        >
+        <h1 id="page-title" className={styles.pageTitleHidden}>
           {activeItem.label}
         </h1>
       ) : null}
-
-      {narrow ? null : (
-        <button
-          ref={triggerRef}
-          className={styles.menuButton}
-          type="button"
-          aria-expanded={open}
-          aria-controls={menuId}
-          onClick={() => setOpen((isOpen) => !isOpen)}
-        >
-          Menu
-        </button>
-      )}
-
-      {open ? (
-        /*
-         * The `nav` landmark wraps the links and stops there, so the account
-         * controls below are not announced as navigation — they go nowhere. The
-         * panel itself is a plain box, which is also what `aria-controls` on
-         * the trigger has to name.
-         *
-         * Both branches carry the same account controls because neither action
-         * has a screen of its own.
-         */
-        narrow ? (
+      {narrow ? (
+        open && (
           <>
             <div
               className={styles.scrim}
@@ -245,24 +201,19 @@ export function TopNav() {
               onClick={() => setOpen(false)}
             />
             <div id={menuId} className={styles.drawer}>
-              <nav aria-label="Primary">{links}</nav>
+              {navigation}
               <div className={styles.account}>
                 <AccountControls />
               </div>
             </div>
           </>
-        ) : (
-          <div id={menuId} className={styles.menu}>
-            <nav aria-label="Primary">{links}</nav>
-            {/* The app has no account or settings screen, and this is the only
-                surface that is on every page. It sits under a rule because it is
-                not a sixth place to go. */}
-            <div className={styles.account}>
-              <AccountControls />
-            </div>
-          </div>
         )
-      ) : null}
+      ) : (
+        <>
+          {navigation}
+          <AccountControls inline />
+        </>
+      )}
     </header>
   );
 }

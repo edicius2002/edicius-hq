@@ -9,7 +9,9 @@ pilot = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pilot)
 
 
-def test_live_entrypoint_and_preflight_use_the_service_writable_directory(tmp_path, monkeypatch):
+def test_live_entrypoint_and_preflight_use_the_service_writable_directory(
+    tmp_path, monkeypatch
+):
     monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
     state = tmp_path / "airfare-scheduler"
     state.mkdir()
@@ -21,8 +23,12 @@ def test_live_entrypoint_and_preflight_use_the_service_writable_directory(tmp_pa
     monkeypatch.setattr(pilot, "run_collector", lambda stage: stages.append(stage) or 0)
     assert pilot.main() == 0
     assert stages == [1]
-    assert set(p.name for p in state.iterdir()) == {"airfare-near-pilot-start", "airfare-scheduler-slot"}
+    assert set(p.name for p in state.iterdir()) == {
+        "airfare-near-pilot-start",
+        "airfare-scheduler-slot",
+    }
     assert list(tmp_path.iterdir()) == [state]
+
 
 def test_48h_then_restore_quarter_hour_without_extending_on_restart(tmp_path):
     start = 1800000000
@@ -53,6 +59,21 @@ def test_busy_manual_pass_retries_next_minute_but_provider_failure_does_not(tmp_
     assert pilot.tick(tmp_path, start + 60, run) == 1
     assert pilot.tick(tmp_path, start + 120, lambda _: 99) == 0
     assert pilot.tick(tmp_path, start + 600, run) == 0
+
+
+def test_stage_two_schedules_five_minute_slots_and_keeps_the_claim_on_restart(tmp_path):
+    start = 1800000000
+    assert pilot.tick(tmp_path, start, lambda stage: 0) == 0
+    reviewed = start + pilot.DURATION_SECONDS
+    passes = []
+    for minute in (0, 1, 4, 5, 5, 9, 10):
+        pilot.tick(
+            tmp_path,
+            reviewed + minute * 60,
+            lambda stage: passes.append((minute, stage)) or 0,
+            lambda *_: (True, "passed"),
+        )
+    assert passes == [(0, 2), (5, 2), (10, 2)]
 
 
 def test_promotes_only_after_each_measured_window_and_survives_restart(tmp_path):
@@ -89,7 +110,10 @@ def test_unavailable_review_runs_baseline_then_retries_the_original_window(tmp_p
     assert pilot.profile(tmp_path, end + 900, start, lambda *_: (True, "")) == 2
     second_end = end + 900 + pilot.DURATION_SECONDS
     assert pilot.profile(tmp_path, second_end, start, offline) == 1
-    assert pilot.profile(tmp_path, second_end + 900, start, lambda *_: (False, "slow")) == 1
+    assert (
+        pilot.profile(tmp_path, second_end + 900, start, lambda *_: (False, "slow"))
+        == 1
+    )
     assert pilot.profile(tmp_path, second_end + 2000, start, lambda *_: (True, "")) == 1
 
 

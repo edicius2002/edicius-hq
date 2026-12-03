@@ -9,7 +9,7 @@ import { PriceAlertsWatcher } from '@/features/investing/PriceAlertsWatcher';
 import { useSupabaseSession } from '@/shared/auth/useSupabaseSession';
 import { AuthenticatedOwnerContext } from '@/shared/auth/AuthenticatedOwnerContext';
 import { ToastHost } from '@/shared/ui/ToastHost';
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
+import { PageLoader } from '@/shared/ui/PageLoader';
 
 const router = createAppBrowserRouter();
 
@@ -46,7 +46,7 @@ function MainApp() {
             Could not check your session. <button onClick={retry}>Retry</button>
           </div>
         ) : null}
-        {status === 'checking' ? <PageSkeleton page="login" /> : null}
+        {status === 'checking' ? <PageLoader label="Loading sign in" /> : null}
       </AppProviders>
     </AppErrorBoundary>
   );

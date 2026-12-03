@@ -80,11 +80,6 @@
  * The scroller. The fields above it stay put: they are what the panel is for,
  * and a watchlist long enough to scroll is exactly when you least want the way
  * to add to it scrolled away.
- *
- * The scrollbar is drawn thin rather than hidden, and is the second half of
- * the answer to "is there more below" — the platform's own, which cannot be
- * out of step with the box it belongs to. The shadow above is the half that
- * survives an overlay scrollbar that has faded out.
  */
 .list {
   list-style: none;
@@ -96,8 +91,6 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-border) transparent;
 }
 
 /* The placeholders use the same row tracks as a watched route at each width. */
@@ -127,18 +120,13 @@
 .row {
   display: grid;
   /* 86px = 56px Fetch + 26px Remove + their 4px gap. */
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1fr) 86px;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) 86px;
   align-items: start;
   gap: 4px;
   min-width: 0;
 }
 
 @media (min-width: 1351px) {
-  /* Six months need the full first track; shorter watches can sit closer. */
-  .row:has(> .routeCell:first-child .monthTab:nth-child(6)) {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 86px;
-  }
-
   .actions {
     grid-column: 3;
   }
@@ -184,6 +172,14 @@
   grid-column: 2;
   grid-row: 1;
   grid-template-columns: repeat(6, auto);
+}
+
+@media (min-width: 1351px) {
+  /* Align month tabs across rows and wrap within each route's column. */
+  .routeCell .months {
+    grid-template-columns: repeat(auto-fill, 1.55rem);
+    max-width: calc(9.3rem + 10px); /* Six tabs and five 2px gaps. */
+  }
 }
 
 .fetchProgress {
@@ -531,7 +527,7 @@
   }
   .routeCell {
     grid-template-columns: minmax(0, 100px) minmax(0, 1fr);
-    grid-template-rows: 32px;
+    grid-template-rows: minmax(32px, auto);
     min-height: 32px;
   }
   .route {
@@ -569,6 +565,7 @@
     flex-wrap: nowrap;
     gap: 4px;
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-width: thin;
   }
   .monthTab {

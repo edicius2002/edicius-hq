@@ -3,15 +3,16 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('./hooks/useFarePreload', () => ({ useFarePreload: () => {} }));
-import type { FareMonthProjection, FareFlightPage } from './data/fareProjections';
+import type { FareMonthProjection } from './data/fareProjections';
 import type { FareRoute } from './data/fareRoutes';
-import { tableRows } from './lib/flightTable';
 import type { FareSnapshot } from '@/shared/api/fares';
+import type { RouteMap } from './ui/RouteMap';
 import { AirfarePage } from './AirfarePage';
 
 const state = vi.hoisted(() => ({
   fetchPage: vi.fn(),
   fetchMonth: vi.fn(),
+  fetchHistory: vi.fn(),
   mapRenders: 0,
   routes: [
     { origin: 'ARI', destination: 'SCL', months: ['2027-03', '2027-04'], currency: 'USD' },
@@ -34,6 +35,7 @@ const state = vi.hoisted(() => ({
 vi.mock('./data/supabaseAirfare', () => ({
   fetchFareFlightPage: state.fetchPage,
   fetchFareMonthProjection: state.fetchMonth,
+  fetchFareHistory: state.fetchHistory,
 }));
 vi.mock('./hooks/useFareRoutes', () => ({
   useFareRoutes: () => ({ routes: state.routes, saveState: 'saved', retrySave: state.retry }),
@@ -54,9 +56,16 @@ vi.mock('./hooks/useFareCalendar', () => ({
 vi.mock('./hooks/useAirports', () => ({ useAirports: () => ({ data: state.airports }) }));
 // Count the map boundary without loading globe geometry; navigation and queries are real.
 vi.mock('./ui/RouteMap', () => ({
-  RouteMap: () => {
+  RouteMap: ({ flightFocus, stopRoutes, showDirect }: React.ComponentProps<typeof RouteMap>) => {
     state.mapRenders += 1;
-    return <div />;
+    return (
+      <div
+        data-testid="map"
+        data-focus={flightFocus}
+        data-direct={showDirect}
+        data-stops={JSON.stringify(stopRoutes?.map((route) => route.viaPoints))}
+      />
+    );
   },
 }));
 vi.mock('./ui/RouteList', () => ({
@@ -130,59 +139,18 @@ function projection(month: string, latestBoards: FareSnapshot[] = []): FareMonth
     pairReference: null,
   };
 }
-function flightPage(page = 1, month = '2027-03'): FareFlightPage {
-  const rows = tableRows(
-    [
-      {
-        origin: 'ARI',
-        destination: 'SCL',
-        flightDate: `${month}-01`,
-        returnDate: null,
-        capturedAt: '2026-09-20T10:00:00Z',
-        currency: 'USD',
-        source: 'google-flights',
-        insights: null,
-        offers: Array.from({ length: 20 }, (_, index) => ({
-          airline: 'JA',
-          airlineName: 'JetSMART',
-          flightNumber: String(100 + index),
-          departureAt: `${month}-01T07:15`,
-          arrivalAt: null,
-          transfers: 0,
-          durationMinutes: 80,
-          price: 100 + index,
-          currency: 'USD',
-        })),
-      },
-    ],
-    'month',
-  ).rows.slice((page - 1) * 10, page * 10);
-
-  return {
-    revision: '1',
-    latestCapture: '2026-09-20T10:00:00Z',
-    tracked: 20,
-    inPeriod: 20,
-    shown: 20,
-    page,
-    pageCount: 2,
-    rows,
-    facets: {
-      airlines: [],
-      price: { low: 90, high: 200 },
-      bands: [],
-      stops: [],
-      durations: [],
-      categories: [],
-    },
-  };
-}
 function deferred<T>() {
   let resolve!: (value: T) => void;
   const promise = new Promise<T>((done) => {
     resolve = done;
   });
   return { promise, resolve };
+}
+function openDeparture() {
+  fireEvent.click(screen.getByRole('button', { name: 'How the price moved' }));
+}
+function openHistory() {
+  fireEvent.click(screen.getByRole('button', { name: 'Flights seen' }));
 }
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -196,6 +164,8 @@ function renderPage() {
   return client;
 }
 beforeEach(() => {
+  state.airports.clear();
+  state.fetchHistory.mockReset();
   state.routes = [
     { origin: 'ARI', destination: 'SCL', months: ['2027-03', '2027-04'], currency: 'USD' },
   ];
@@ -205,7 +175,183 @@ beforeEach(() => {
   state.fetchMonth
     .mockReset()
     .mockImplementation((_from, _to, month: string) => Promise.resolve(projection(month)));
-  state.fetchPage.mockReset().mockResolvedValue(flightPage());
+  state.fetchPage.mockReset();
+});
+
+it('keeps the full price history while Flights seen and the current offer follow the filter', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const current = board('2027-03');
+  current.insights = { typical: 500, usualLow: 400, usualHigh: 600 };
+  current.offers[0].price = 120;
+  const connection = {
+    ...current,
+    flightDate: '2027-03-02',
+    insights: { typical: 100, usualLow: 85, usualHigh: 115 },
+    offers: [
+      {
+        ...current.offers[0],
+        departureAt: '2027-03-02T07:15',
+        price: 80,
+        transfers: 2,
+        flightNumber: '102',
+      },
+    ],
+  };
+  state.fetchMonth.mockResolvedValue(projection('2027-03', [current, connection]));
+  renderPage();
+  openDeparture();
+  const dots = await screen.findByTestId('flight-dots');
+  expect(dots.querySelectorAll('circle')).toHaveLength(2);
+  expect(state.fetchHistory).not.toHaveBeenCalled();
+  const cycle = (from: string) =>
+    fireEvent.click(screen.getByRole('button', { name: `Flight type: ${from}` }));
+  const detail = screen.getByRole('region', { name: 'Flight details' });
+  expect(screen.getByLabelText('Watched routes').parentElement?.lastElementChild).toBe(detail);
+  const range = screen.getByRole('group', { name: 'Usual fare range for all flights' });
+  for (const [from, to, amount, percent] of [
+    ['All', 'Direct', '$120.00', '+20.0%'],
+    ['Direct', 'Steps', '$80.00', '-20.0%'],
+  ]) {
+    cycle(from);
+    expect(detail).toHaveTextContent(`Cheapest now${amount}`);
+    expect(detail).toHaveTextContent(percent);
+    expect(range).toHaveTextContent('Usual $100.00');
+    expect(range).not.toHaveTextContent(percent);
+    expect(range.querySelector('[data-range-marker="current"]')).not.toBeInTheDocument();
+    expect(screen.getByTestId('pair-reference-price').textContent).toBe('$100.00');
+    expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(1);
+    openHistory();
+    expect(screen.queryByRole('button', { name: /Flight type:/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /Cheapest fare/ })).toHaveTextContent('09-20: $100.00');
+    openDeparture();
+    expect(screen.getByRole('button', { name: `Flight type: ${to}` })).toBeInTheDocument();
+  }
+  cycle('Steps');
+  expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(2);
+  expect(state.fetchHistory).not.toHaveBeenCalled();
+});
+
+it('compares to All with one filtered observation and clears the percentage with no matching fare', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const current = board('2027-03');
+  current.insights = { typical: 500, usualLow: 400, usualHigh: 600 };
+  state.fetchMonth.mockResolvedValue({
+    ...projection('2027-03', [current]),
+    archiveSnapshots: [current],
+  });
+  renderPage();
+  openDeparture();
+  await screen.findByTestId('flight-dots');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  const detail = screen.getByRole('region', { name: 'Flight details' });
+  expect(detail).toHaveTextContent('Usual $500.00');
+  expect(detail).toHaveTextContent('-80.0%');
+  expect(screen.getByTestId('pair-reference-price')).toHaveTextContent('$500.00');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: Direct' }));
+  expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(0);
+  expect(detail).not.toHaveTextContent('$100.00');
+  expect(detail).toHaveTextContent('Cheapest now—');
+  expect(screen.getByLabelText('Variation unavailable')).toBeInTheDocument();
+  openHistory();
+  expect(screen.getByRole('img', { name: /Cheapest fare/ })).toHaveTextContent('09-20: $100.00');
+  expect(state.fetchHistory).not.toHaveBeenCalled();
+});
+
+it('leaves the usual fare empty when All has no provider reference', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const current = board('2027-03');
+  const prior = {
+    ...current,
+    capturedAt: '2026-09-19T10:00:00Z',
+    offers: [{ ...current.offers[0], price: 140 }],
+  };
+  state.fetchMonth.mockResolvedValue({
+    ...projection('2027-03', [current]),
+    pairReference: { value: 160, dates: 3 },
+    archiveSnapshots: [prior, current],
+  });
+  renderPage();
+  openDeparture();
+  await screen.findByTestId('flight-dots');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  await waitFor(() =>
+    expect(screen.getByRole('region', { name: 'Flight details' })).toHaveTextContent('Usual —'),
+  );
+  expect(screen.getByLabelText('Variation unavailable')).toBeInTheDocument();
+  expect(screen.queryByTestId('pair-reference-price')).not.toBeInTheDocument();
+});
+
+it('maps only the right-clicked itinerary until its chart pin is released', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const march = board('2027-03');
+  march.offers.push({
+    ...march.offers[0],
+    flightNumber: '101',
+    price: 150,
+    transfers: 2,
+    viaPoints: ['LIM', 'CUZ'],
+  });
+  march.offers.push({ ...march.offers[0], flightNumber: '102', price: 200, transfers: 1 });
+  for (const code of ['ARI', 'SCL', 'LIM', 'CUZ', 'AQP']) {
+    state.airports.set(code, { code, latitude: 0, longitude: 0 });
+  }
+  state.fetchMonth.mockResolvedValue({
+    ...projection('2027-03', [march]),
+    viaSequences: [['AQP'], ['LIM', 'CUZ']],
+  });
+  renderPage();
+  openDeparture();
+  const dots = (await screen.findByTestId('flight-dots')).querySelectorAll('circle');
+  expect(dots).toHaveLength(3);
+  const svg = dots[0].ownerSVGElement!;
+  vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 760, 308));
+  const pin = (index: number) =>
+    fireEvent.contextMenu(svg, {
+      clientX: Number(dots[index].getAttribute('cx')),
+      clientY: Number(dots[index].getAttribute('cy')),
+    });
+  const map = screen.getByTestId('map');
+  pin(1);
+  expect(map).toHaveAttribute('data-focus', 'connection');
+  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+  pin(0);
+  expect(map).toHaveAttribute('data-focus', 'direct');
+  expect(map).toHaveAttribute('data-stops', '[]');
+  pin(2);
+  expect(map).toHaveAttribute('data-focus', 'connection');
+  expect(map).toHaveAttribute('data-stops', '[]');
+  expect(screen.getByText('Stop locations unavailable for this flight.')).toBeInTheDocument();
+  pin(2);
+  expect(map).not.toHaveAttribute('data-focus');
+  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+  expect(map).toHaveAttribute('data-direct', 'true');
+  pin(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  expect(map).not.toHaveAttribute('data-focus');
+  expect(map).toHaveAttribute('data-direct', 'true');
+  expect(map).toHaveAttribute('data-stops', '[]');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: Direct' }));
+  expect(map).toHaveAttribute('data-direct', 'false');
+  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+});
+
+it('does not invent a direct arc for a month with only connecting flights', async () => {
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  const march = board('2027-03');
+  march.offers[0] = { ...march.offers[0], transfers: 1, viaPoints: ['LIM'] };
+  for (const code of ['ARI', 'SCL', 'LIM']) {
+    state.airports.set(code, { code, latitude: 0, longitude: 0 });
+  }
+  state.fetchMonth.mockResolvedValue(projection('2027-03', [march]));
+  renderPage();
+  openDeparture();
+  await screen.findByTestId('flight-dots');
+  const map = screen.getByTestId('map');
+  expect(map).toHaveAttribute('data-direct', 'false');
+  expect(map).toHaveAttribute('data-stops', '[["LIM"]]');
+  fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
+  expect(map).toHaveAttribute('data-direct', 'false');
+  expect(map).toHaveAttribute('data-stops', '[]');
 });
 
 it('follows the next collected watched month into the selected tab and price history', async () => {
@@ -223,6 +369,7 @@ it('follows the next collected watched month into the selected tab and price his
   // before April's board reached the page, which is the "not collected" case.
   await waitFor(() => expect(client.isFetching()).toBe(0));
 
+  openDeparture();
   fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
   await waitFor(() =>
     expect(screen.getByRole('button', { name: 'Open April' })).toHaveAttribute(
@@ -230,6 +377,7 @@ it('follows the next collected watched month into the selected tab and price his
       'true',
     ),
   );
+  openHistory();
   expect(
     await screen.findByRole('heading', { name: 'ARI → SCL · April 2027' }),
   ).toBeInTheDocument();
@@ -266,7 +414,9 @@ it('keeps the reading month when the next watched month has no saved board', asy
     ),
   );
 
+  openDeparture();
   fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+  openHistory();
   expect(screen.getByRole('button', { name: '2027-03' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
   expect(screen.getByRole('img', { name: /Cheapest fare for/ })).toHaveAccessibleName(/March 2027/);
@@ -294,7 +444,10 @@ it('keeps confirmed empty dates blank until a later successful fetch restores cu
     ],
   });
   const client = renderPage();
-  await screen.findByText('No confirmed current offer.');
+  openDeparture();
+  await screen.findByLabelText('Variation unavailable');
+  const detail = screen.getByRole('region', { name: 'Flight details' });
+  expect(detail).toHaveTextContent('Cheapest now—');
   expect(screen.queryByRole('region', { name: 'Current fetch status' })).not.toBeInTheDocument();
   expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(0);
 
@@ -304,7 +457,7 @@ it('keeps confirmed empty dates blank until a later successful fetch restores cu
   await waitFor(() =>
     expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(1),
   );
-  expect(screen.queryByText('No confirmed current offer.')).toBeNull();
+  expect(detail).toHaveTextContent('Cheapest now$100.00');
 });
 
 it('shows an adjacent valid offer while the confirmed empty date stays historical', async () => {
@@ -335,12 +488,15 @@ it('shows an adjacent valid offer while the confirmed empty date stays historica
   ];
   state.fetchMonth.mockResolvedValue(month);
   renderPage();
+  openDeparture();
 
   await waitFor(() =>
     expect(screen.getByTestId('flight-dots').querySelectorAll('circle')).toHaveLength(1),
   );
   expect(screen.queryByRole('region', { name: 'Current fetch status' })).not.toBeInTheDocument();
-  expect(screen.queryByText('No confirmed current offer.')).toBeNull();
+  expect(screen.getByRole('region', { name: 'Flight details' })).toHaveTextContent(
+    'Cheapest now$80.00',
+  );
 });
 
 it.each(['legacy projection', 'archive fallback'])(
@@ -359,10 +515,10 @@ it.each(['legacy projection', 'archive fallback'])(
     state.fetchMonth.mockResolvedValue(month);
     renderPage();
 
-    expect(await screen.findByText(/Current flight offers are unavailable/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Historical observations last captured 2026-09-20/),
-    ).toBeInTheDocument();
+    await screen.findByLabelText('Variation unavailable');
+    expect(screen.getByRole('region', { name: 'Flight details' })).toHaveTextContent(
+      'Cheapest now—',
+    );
     expect(screen.queryByRole('table')).toBeNull();
     expect(screen.getByRole('img', { name: /Cheapest fare for/ })).toBeInTheDocument();
   },
@@ -376,7 +532,9 @@ it('does not select a watched month whose projection is still unavailable', asyn
   renderPage();
   await waitFor(() => expect(state.fetchMonth).toHaveBeenCalledTimes(2));
 
+  openDeparture();
   fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+  openHistory();
   expect(screen.getByRole('button', { name: '2027-03' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
   await act(async () => april.resolve(projection('2027-04', [board('2027-04')])));
@@ -401,10 +559,12 @@ it('uses the start of a week to choose its month when changing granularity', asy
       'true',
     ),
   );
+  openDeparture();
   fireEvent.click(screen.getByRole('button', { name: 'Week' }));
 
   // April 1 belongs to the week beginning March 29; the board on April 1
   // does not turn that week into an April reading.
+  openHistory();
   expect(screen.getByRole('button', { name: '2027-03' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
 });
@@ -415,35 +575,19 @@ it('keeps the reading month when the next frame is not watched', async () => {
     Promise.resolve(projection(month, [board(month)])),
   );
   renderPage();
-  await screen.findByRole('table');
+  openDeparture();
+  await screen.findByRole('img', { name: /What each departure/ });
 
   fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+  openHistory();
   expect(screen.getByRole('button', { name: '2027-03' })).toHaveAttribute('aria-current', 'true');
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
 });
 
-it('keeps the table, filters, focus and pager while loading the next page', async () => {
-  const pending = deferred<FareFlightPage>();
-  state.fetchPage.mockResolvedValueOnce(flightPage()).mockReturnValueOnce(pending.promise);
-  renderPage();
-  const next = await screen.findByRole('button', { name: 'Next page' });
-  const table = screen.getByRole('table');
-  const filter = screen.getByRole('spinbutton', { name: 'Min price' });
-  filter.focus();
-  fireEvent.click(next);
-  await waitFor(() => expect(state.fetchPage).toHaveBeenCalledTimes(2));
-  expect(table).toBeInTheDocument();
-  expect(filter).toHaveFocus();
-  expect(next).toBeInTheDocument();
-  expect(next).toBeDisabled();
-  await act(async () => pending.resolve(flightPage(2)));
-  expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument();
-  expect(screen.getByRole('table')).toBe(table);
-});
-
 it('chart month navigation skips the unrelated map render', async () => {
   renderPage();
-  await screen.findByRole('table');
+  openDeparture();
+  await screen.findByRole('img', { name: /What each departure/ });
   const before = state.mapRenders;
   const departure = screen.getByRole('img', { name: /What each departure date costs/ });
   const frame = departure.getAttribute('aria-label');
@@ -453,83 +597,64 @@ it('chart month navigation skips the unrelated map render', async () => {
   expect(state.mapRenders).toBe(before);
 });
 
-it('keeps the displayed month and table until both replacement requests arrive', async () => {
+it('keeps the displayed month until its replacement arrives without requesting a flight table', async () => {
   const month = deferred<FareMonthProjection>();
-  const flights = deferred<FareFlightPage>();
   state.fetchMonth.mockImplementation((_from, _to, requested: string) =>
-    requested === '2027-04' ? month.promise : Promise.resolve(projection(requested)),
+    requested === '2027-04'
+      ? month.promise
+      : Promise.resolve(projection(requested, [board(requested)])),
   );
-  state.fetchPage.mockResolvedValueOnce(flightPage()).mockReturnValueOnce(flights.promise);
   renderPage();
-  const table = await screen.findByRole('table');
+  await screen.findByRole('img', { name: /Cheapest fare for/ });
   fireEvent.click(screen.getByRole('button', { name: 'Open April' }));
-  expect(table).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
   await act(async () => month.resolve(projection('2027-04')));
-  await waitFor(() => expect(state.fetchPage).toHaveBeenCalledTimes(2));
-  expect(table).toBeInTheDocument();
-  expect(screen.getByRole('heading', { name: /Flights seen.*March 2027/ })).toBeInTheDocument();
-  await act(async () => flights.resolve(flightPage(1, '2027-04')));
   expect(
-    await screen.findByRole('heading', { name: /Flights seen.*April 2027/ }),
+    await screen.findByRole('heading', { name: 'ARI → SCL · April 2027' }),
   ).toBeInTheDocument();
-  expect(screen.getByRole('table')).toBe(table);
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(state.fetchPage).not.toHaveBeenCalled();
 });
 
-it('retains the last rows on a failed page request and retries in place', async () => {
-  state.fetchPage
-    .mockResolvedValueOnce(flightPage())
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce(flightPage(2));
-  renderPage();
-  const table = await screen.findByRole('table');
-  fireEvent.click(screen.getByRole('button', { name: 'Next page' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load saved fares');
-  expect(table).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: /retry/i }));
-  expect(await screen.findByText('Page 2 of 2')).toBeInTheDocument();
-  expect(screen.getByRole('table')).toBe(table);
-});
-
-it('keeps a price filter focused while newer requests supersede older ones', async () => {
-  const slow = deferred<FareFlightPage>();
-  const fast = deferred<FareFlightPage>();
-  state.fetchPage
-    .mockResolvedValueOnce(flightPage())
-    .mockReturnValueOnce(slow.promise)
-    .mockReturnValueOnce(fast.promise);
-  renderPage();
-  await screen.findByRole('table');
-  const input = await screen.findByRole('spinbutton', { name: 'Min price' });
-  input.focus();
-  fireEvent.change(input, { target: { value: '105' } });
-  await waitFor(() => expect(state.fetchPage).toHaveBeenCalledTimes(2));
-  fireEvent.change(input, { target: { value: '110' } });
-  await waitFor(() => expect(state.fetchPage).toHaveBeenCalledTimes(3));
-  expect(input).toHaveFocus();
-  const filtered = { ...flightPage(2), page: 1, pageCount: 1, shown: 10 };
-  await act(async () => fast.resolve(filtered));
+it('keeps skeletons for a failed first history read until the automatic retry succeeds', async () => {
+  const response = deferred<FareMonthProjection>();
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  state.fetchMonth.mockRejectedValueOnce(new Error('offline')).mockReturnValue(response.promise);
+  const client = renderPage();
   await waitFor(() =>
-    expect(
-      screen.queryByRole('navigation', { name: 'Flight table pages' }),
-    ).not.toBeInTheDocument(),
+    expect(client.getQueryState(['fares', 'projection', 'ARI', 'SCL', '2027-03'])?.status).toBe(
+      'error',
+    ),
   );
-  await act(async () => slow.resolve(flightPage()));
-  expect(input).toHaveFocus();
-  expect(input).toHaveValue(110);
-  expect(screen.queryByRole('navigation', { name: 'Flight table pages' })).not.toBeInTheDocument();
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
+  expect(screen.getByText('Loading fares')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('Current availability has not been verified yet.'),
+  ).not.toBeInTheDocument();
+
+  await waitFor(() => expect(state.fetchMonth).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  await act(async () => response.resolve(projection('2027-03', [board('2027-03')])));
+  expect(await screen.findByRole('img', { name: /Cheapest fare for/ })).toBeInTheDocument();
+  expect(screen.queryByText('Loading fares')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('analysis-plot-skeleton')).not.toBeInTheDocument();
 });
 
 it('keeps departure navigation usable after a replacement month fails', async () => {
   state.fetchMonth.mockImplementation((_from, _to, month: string) =>
     month === '2027-04' ? Promise.reject(new Error('offline')) : Promise.resolve(projection(month)),
   );
-  renderPage();
-  await screen.findByRole('table');
+  const client = renderPage();
+  openDeparture();
+  await screen.findByRole('img', { name: /What each departure/ });
   fireEvent.click(screen.getByRole('button', { name: 'Open April' }));
-  await screen.findByRole('alert');
-  const departure = screen.getByRole('img', { name: /What each departure date costs/ });
-  const before = departure.getAttribute('aria-label');
+  await waitFor(() =>
+    expect(client.getQueryState(['fares', 'projection', 'ARI', 'SCL', '2027-04'])?.status).toBe(
+      'error',
+    ),
+  );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
   const arrows = screen
     .getAllByRole('button')
     .filter(
@@ -539,7 +664,9 @@ it('keeps departure navigation usable after a replacement month fails', async ()
     );
   expect(arrows.length).toBeGreaterThan(0);
   fireEvent.click(arrows[0]);
-  await waitFor(() => expect(departure.getAttribute('aria-label')).not.toBe(before));
+  expect(
+    await screen.findByRole('img', { name: /What each departure date costs/ }),
+  ).toBeInTheDocument();
 });
 
 it('distinguishes unread departure months from confirmed empty boards', async () => {
@@ -548,16 +675,19 @@ it('distinguishes unread departure months from confirmed empty boards', async ()
     month === '2027-04' ? april.promise : Promise.resolve(projection(month)),
   );
   renderPage();
-  await screen.findByRole('table');
+  openDeparture();
+  await screen.findByRole('img', { name: /What each departure/ });
   fireEvent.click(screen.getByRole('button', { name: 'Open April' }));
-  expect(screen.getByText(/Updating saved fares for April 2027/)).toBeInTheDocument();
   expect(
-    screen.getByRole('img', { name: /Flight data not loaded for this frame/ }),
+    screen.getByRole('status', { name: /Updating saved fares for April 2027/ }),
   ).toBeInTheDocument();
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
   expect(screen.queryAllByTestId('day-unanswered')).toHaveLength(0);
   await act(async () => april.resolve(projection('2027-04')));
   await waitFor(() =>
     expect(screen.getByRole('img', { name: /0 flights departing/ })).toBeInTheDocument(),
   );
-  expect(screen.queryByText(/Updating saved fares for April 2027/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('status', { name: /Updating saved fares for April 2027/ }),
+  ).not.toBeInTheDocument();
 });

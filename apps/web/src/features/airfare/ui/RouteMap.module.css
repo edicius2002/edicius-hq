@@ -28,16 +28,8 @@
   --map-ocean-lit: color-mix(in srgb, var(--color-bg) 45%, #22303c);
   --map-land: color-mix(in srgb, #404040 94%, var(--color-surface-soft));
   --map-border: color-mix(in srgb, #171717 92%, var(--color-bg));
-  /*
-   * A subdivision border, which has to read as *inside* the country border it
-   * sits within rather than beside it. Half the separation: measured, the
-   * national line is 1.68 against the land and this one is 1.34, so the two
-   * are never mistaken for each other and neither disappears. Width does the
-   * other half of the work — see the canvas, where this is stroked at 0.55 of
-   * the national width. Colour alone was not enough at 8x, where every line on
-   * the map is at its heaviest.
-   */
-  --map-border-inner: color-mix(in srgb, var(--map-border) 50%, var(--map-land));
+  /* Regional lines are lighter than land; national outlines remain dark. */
+  --map-border-inner: color-mix(in srgb, var(--color-text) 52%, var(--map-land));
   --map-halo: color-mix(in srgb, var(--color-accent) 12%, transparent);
   /*
    * The globe's own night side, painted over land and water alike once
@@ -123,8 +115,7 @@
   user-select: none;
   -webkit-user-select: none;
   position: relative;
-  /* A 488px stage plus 15px panel gutters and borders sets a 520px row. */
-  min-height: 488px;
+  min-height: 0;
   flex: 1;
   overflow: hidden;
   border: 1px solid var(--color-border);
@@ -142,26 +133,6 @@
    * is not zooming the map at all.
    */
   touch-action: none;
-}
-
-/* A failed airport read sits along the stage's foot; the globe stays drawn. */
-.failure {
-  position: absolute;
-  inset: auto var(--space-3) var(--space-3);
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--color-border);
-  border-radius: 9px;
-  background: var(--color-surface);
-  color: var(--color-muted);
-}
-
-.failure p {
-  margin: 0;
 }
 
 .grabbable {
@@ -336,6 +307,15 @@
   stroke: transparent;
   stroke-width: 16;
   pointer-events: stroke;
+  cursor: pointer;
+}
+
+.airportTarget {
+  fill: transparent;
+}
+
+[data-airport-route] .airportTarget {
+  pointer-events: all;
   cursor: pointer;
 }
 
@@ -525,10 +505,6 @@
     font-size: 0.65rem;
   }
   .stage {
-    /* A square lets the existing 0.42-radius fit use the recovered width. */
-    min-height: 0;
-    aspect-ratio: 1;
-    flex: none;
     border-radius: 6px;
     /* Route strokes show selection; avoid the native SVG hit-area rectangle. */
     -webkit-tap-highlight-color: transparent;

@@ -47,7 +47,7 @@
 @media (max-width: 640px) {
   .switch {
     display: flex;
-    width: 100%;
+    width: fit-content;
     gap: 4px;
     padding: 0;
     border: 0;
@@ -59,5 +59,14 @@
     min-height: 32px;
     font-size: 0.65rem;
     padding: 3px 8px;
+  }
+}
+
+@container (max-width: 340px) {
+  .switch {
+    gap: 1px;
+  }
+  .switch button {
+    padding-inline: 4px;
   }
 }

@@ -215,11 +215,17 @@ beforeEach(() => {
 const ROUTE_LOAD_MS = 25_000;
 
 async function arrivesAt(name: string) {
-  return (
+  const heading = await (
     name === 'Dashboard'
       ? within(await screen.findByRole('main', {}, { timeout: ROUTE_LOAD_MS }))
       : screen
   ).findByRole('heading', { name }, { timeout: ROUTE_LOAD_MS });
+  // The shared header can name the destination before its module has loaded.
+  await waitFor(
+    () => expect(screen.queryByRole('status', { name: 'Loading page' })).not.toBeInTheDocument(),
+    { timeout: ROUTE_LOAD_MS },
+  );
+  return heading;
 }
 
 function renderAt(path: string) {
@@ -233,19 +239,6 @@ function renderAt(path: string) {
   );
 }
 
-/**
- * The links live inside a dropdown that closes on every navigation — 12.117's
- * follow-up replacing the fixed sidebar with a top-bar menu — so each hop has
- * to reopen it before the next link is reachable.
- */
-async function openMenu(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Menu' }));
-  // Named, not bare `getByRole('navigation')` — Finance's diagram canvas
-  // carries its own `nav` landmark, and a route holding both is exactly the
-  // case an unnamed query cannot tell apart.
-  return screen.getByRole('navigation', { name: 'Primary' });
-}
-
 describe('Shell navigation', () => {
   it('redirects / to Dashboard coming soon', async () => {
     renderAt('/');
@@ -253,31 +246,29 @@ describe('Shell navigation', () => {
     expect(screen.queryByText(/^API(?: online| offline|…)?$/)).not.toBeInTheDocument();
   });
 
-  it('navigates between the six top-level tabs', async () => {
+  it('navigates between pages from the shared header', async () => {
     const user = userEvent.setup();
     renderAt('/dashboard');
 
-    let nav = await openMenu(user);
+    const nav = await screen.findByRole('navigation', { name: 'Primary' });
     await user.click(within(nav).getByRole('link', { name: 'Finance' }));
     expect(await arrivesAt('Finance')).toBeInTheDocument();
 
-    nav = await openMenu(user);
     await user.click(within(nav).getByRole('link', { name: 'Greenlight' }));
     expect(await arrivesAt('Greenlight')).toBeInTheDocument();
 
-    nav = await openMenu(user);
     await user.click(within(nav).getByRole('link', { name: 'Investing' }));
     expect(await arrivesAt('Investing')).toBeInTheDocument();
 
-    nav = await openMenu(user);
     await user.click(within(nav).getByRole('link', { name: 'Airfare' }));
     expect(await arrivesAt('Airfare')).toBeInTheDocument();
 
-    nav = await openMenu(user);
     await user.click(within(nav).getByRole('link', { name: 'Sentiment' }));
     expect(await arrivesAt('Sentiment')).toBeInTheDocument();
 
-    nav = await openMenu(user);
+    await user.click(within(nav).getByRole('link', { name: 'Precios PE' }));
+    expect(await screen.findByTitle('Precios PE')).toHaveAttribute('src', '/api/precios?path=/');
+
     await user.click(within(nav).getByRole('link', { name: 'Dashboard' }));
     expect(await arrivesAt('Dashboard')).toBeInTheDocument();
   });
@@ -288,18 +279,14 @@ describe('Shell navigation', () => {
   });
 });
 
-describe('Account controls in the wide menu', () => {
+describe('Account controls in the header', () => {
   it('offers passkey registration and sign-out without leaving the current page', async () => {
-    const user = userEvent.setup();
-
     renderAt('/dashboard');
     await arrivesAt('Dashboard');
 
-    const nav = await openMenu(user);
     expect(screen.getByRole('button', { name: 'Add passkey' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
 
-    expect(nav).toBeInTheDocument();
     expect(
       within(screen.getByRole('main')).getByRole('heading', { name: 'Dashboard' }),
     ).toBeInTheDocument();
@@ -628,17 +615,14 @@ describe('AppErrorBoundary', () => {
 describe('The session gate', () => {
   it('remounts page state on owner change but preserves it on token refresh', async () => {
     auth.getAccessToken.mockReturnValue(new Promise(() => {}));
-    const user = userEvent.setup();
     render(<App />);
     emitAuth('SIGNED_IN', signedInSession);
     await arrivesAt('Dashboard');
-    await user.click(screen.getByRole('button', { name: 'Menu' }));
+    const navigation = screen.getByRole('navigation', { name: 'Primary' });
     emitAuth('TOKEN_REFRESHED', signedInSession);
-    expect(screen.getByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
+    expect(screen.getByRole('navigation', { name: 'Primary' })).toBe(navigation);
     emitAuth('SIGNED_IN', { ...signedInSession, user: { id: 'other-owner' } } as Session);
-    await waitFor(() =>
-      expect(screen.queryByRole('navigation', { name: 'Primary' })).not.toBeInTheDocument(),
-    );
+    await waitFor(() => expect(navigation).not.toBeInTheDocument());
     expect(await arrivesAt('Dashboard')).toBeInTheDocument();
   });
 
@@ -658,12 +642,10 @@ describe('The session gate', () => {
   it('opens the app from a SIGNED_IN event and closes it from SIGNED_OUT', async () => {
     const session = deferred<string | null>();
     auth.getAccessToken.mockReturnValue(session.promise);
-    const user = userEvent.setup();
     render(<App />);
 
     emitAuth('SIGNED_IN', signedInSession);
     await arrivesAt('Dashboard');
-    await user.click(await screen.findByRole('button', { name: 'Menu' }));
     expect(await screen.findByRole('navigation', { name: 'Primary' })).toBeInTheDocument();
 
     emitAuth('SIGNED_OUT', null);

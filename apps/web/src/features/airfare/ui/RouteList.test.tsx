@@ -1,6 +1,17 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
+
+import { sharedQueryWrapper } from '@/test/queryWrapper';
+
+vi.mock('@/shared/api/fares', async (original) => ({
+  ...(await original<typeof import('@/shared/api/fares')>()),
+  fetchFareCalendar: async () => ({ horizon: null }),
+  searchAirports: async (query: string) => ({
+    query,
+    matches: ['LIM', 'CUZ', 'MAD'].filter((code) => code === query).map((code) => ({ code })),
+  }),
+}));
 
 import { routeId, type FareRoute } from '@/features/airfare/data/fareRoutes';
 import type { AirfareRequestProgress } from '@/features/airfare/data/airfareRequests';
@@ -36,7 +47,7 @@ function renderList(overrides: Partial<React.ComponentProps<typeof RouteList>> =
     ...overrides,
   };
   return {
-    ...render(<RouteList {...props} />),
+    ...render(<RouteList {...props} />, { wrapper: sharedQueryWrapper() }),
     props,
   };
 }
@@ -61,12 +72,6 @@ describe('RouteList', () => {
     expect(screen.getAllByTestId('route-skeleton')).toHaveLength(10);
     expect(screen.queryByText('No routes watched yet.')).not.toBeInTheDocument();
     expect(screen.getByRole('form', { name: /add a route/i })).toBeInTheDocument();
-  });
-
-  it('keeps a failed route read distinct from a settled empty watchlist', () => {
-    renderList({ routes: [], error: true });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load watched routes');
-    expect(screen.queryByText('No routes watched yet.')).not.toBeInTheDocument();
   });
 
   it('lists the watched routes', () => {
@@ -277,14 +282,12 @@ describe('RouteList', () => {
     expect(props.onSelect).not.toHaveBeenCalled();
   });
 
-  it('shows Cancel for an unchanged route and Save changes only while its fields differ', () => {
+  it('shows Cancel for an unchanged route and Save changes only while its fields differ', async () => {
     const { props } = renderList({ editing: ROUTES[0] });
     const form = screen.getByRole('form', { name: 'Edit the watch on LIM → CUZ' });
     const cancel = () => within(form).getByRole('button', { name: 'Cancel' });
     const save = () => within(form).getByRole('button', { name: 'Save changes' });
 
-    expect(cancel()).toBeInTheDocument();
-    fireEvent.click(within(form).getByRole('button', { name: 'Next departure year' }));
     expect(cancel()).toBeInTheDocument();
 
     fireEvent.change(within(form).getByRole('combobox', { name: 'Origin' }), {
@@ -305,10 +308,9 @@ describe('RouteList', () => {
     });
     expect(cancel()).toBeInTheDocument();
 
-    fireEvent.click(within(form).getByRole('button', { name: 'Previous departure year' }));
-    fireEvent.click(within(form).getByRole('button', { name: 'October 2026' }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'October 2026' }));
     expect(save()).toBeInTheDocument();
-    fireEvent.click(within(form).getByRole('button', { name: 'October 2026' }));
+    fireEvent.click(await within(form).findByRole('button', { name: 'October 2026' }));
     expect(cancel()).toBeInTheDocument();
 
     fireEvent.click(cancel());
@@ -316,12 +318,13 @@ describe('RouteList', () => {
     expect(props.onSave).not.toHaveBeenCalled();
   });
 
-  it('discards unsaved month edits on route change or deselection and saves only on submit', () => {
+  it('discards unsaved month edits on route change or deselection and saves only on submit', async () => {
     const { props, rerender } = renderList({ editing: ROUTES[0] });
     const form = screen.getByRole('form', { name: 'Edit the watch on LIM → CUZ' });
-    const october = within(form).getByRole('button', { name: 'October 2026' });
+    const october = await within(form).findByRole('button', { name: 'October 2026' });
     fireEvent.click(october);
     expect(october).toHaveAttribute('aria-pressed', 'false');
+    expect(within(form).queryByText(/^Dropping\b/)).not.toBeInTheDocument();
     expect(props.onSave).not.toHaveBeenCalled();
 
     rerender(<RouteList {...props} editing={ROUTES[1]} />);
@@ -356,10 +359,12 @@ describe('RouteList', () => {
     );
     expect(props.onSave).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(props.onSave).toHaveBeenCalledWith('LIM|CUZ', {
-      ...ROUTES[0],
-      months: ['2026-10', '2026-11'],
-    });
+    await waitFor(() =>
+      expect(props.onSave).toHaveBeenCalledWith('LIM|CUZ', {
+        ...ROUTES[0],
+        months: ['2026-10', '2026-11'],
+      }),
+    );
   });
 
   it('does not clear the fields on the way to selecting a route', () => {
@@ -489,60 +494,45 @@ describe('RouteList', () => {
     expect(screen.getByRole('form', { name: /add a route/i })).toBeInTheDocument();
     expect(screen.getByLabelText('Origin')).toHaveValue('');
     expect(screen.getByLabelText('Destination')).toHaveValue('');
-    expect(screen.getByLabelText('Origin')).not.toHaveAttribute('placeholder');
-    expect(screen.getByLabelText('Destination')).not.toHaveAttribute('placeholder');
+    expect(screen.getByRole('combobox', { name: 'Origin' })).toHaveAttribute('placeholder', 'ORI');
+    expect(screen.getByRole('combobox', { name: 'Destination' })).toHaveAttribute(
+      'placeholder',
+      'DES',
+    );
+    expect(screen.queryByText('Origin')).not.toBeInTheDocument();
+    expect(screen.queryByText('Destination')).not.toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'Departing' })).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Departure year' })).not.toBeInTheDocument();
     expect(
-      within(screen.getByRole('form', { name: /add a route/i })).getByText('2026'),
+      within(screen.getByRole('form', { name: /add a route/i })).getByText('2026/2027'),
     ).toBeInTheDocument();
     expect(
       within(screen.getByRole('form', { name: /add a route/i })).getByRole('button', {
-        name: 'Add route',
+        name: 'Add',
       }),
     ).toBeInTheDocument();
   });
 
-  it('moves through only the departure years offered by the collection horizon', async () => {
-    const user = userEvent.setup();
-    renderList();
-    const form = screen.getByRole('form', { name: /add a route/i });
-    const previous = within(form).getByRole('button', { name: 'Previous departure year' });
-    const next = within(form).getByRole('button', { name: 'Next departure year' });
-
-    expect(previous).toBeDisabled();
-    expect(next).toBeEnabled();
-    await user.click(next);
-    expect(within(form).getByText('2027')).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'January 2027' })).toBeInTheDocument();
-    expect(previous).toBeEnabled();
-    expect(next).toBeDisabled();
-    await user.click(previous);
-    expect(within(form).getByText('2026')).toBeInTheDocument();
+  it('shows a single year when all available departures fall in that year', () => {
+    renderList({ today: '2027-01-01' });
+    expect(screen.getByLabelText('Departure year')).toHaveTextContent('2027');
+    expect(screen.queryByRole('button', { name: /departure year/i })).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole('group', { name: 'Departing' })).getAllByRole('button'),
+    ).toHaveLength(11);
   });
 
-  it('disables both year arrows when the horizon stays in one calendar year', () => {
-    renderList({ today: '2026-01-10' });
-    const form = screen.getByRole('form', { name: /add a route/i });
-    expect(within(form).getByText('2026')).toBeInTheDocument();
-    expect(within(form).getByRole('button', { name: 'Previous departure year' })).toBeDisabled();
-    expect(within(form).getByRole('button', { name: 'Next departure year' })).toBeDisabled();
-  });
-
-  it('keeps selected months while moving between years', async () => {
+  it('selects months in both years directly', async () => {
     const user = userEvent.setup();
     renderList();
     const form = screen.getByRole('form', { name: /add a route/i });
     await user.click(within(form).getByRole('button', { name: 'December 2026' }));
-    await user.click(within(form).getByRole('button', { name: 'Next departure year' }));
     expect(within(form).queryByText(/more in \d{2}/i)).not.toBeInTheDocument();
     await user.click(within(form).getByRole('button', { name: 'January 2027' }));
-    await user.click(within(form).getByRole('button', { name: 'Previous departure year' }));
     expect(within(form).getByRole('button', { name: 'December 2026' })).toHaveAttribute(
       'aria-pressed',
       'true',
     );
-    await user.click(within(form).getByRole('button', { name: 'Next departure year' }));
     expect(within(form).getByRole('button', { name: 'January 2027' })).toHaveAttribute(
       'aria-pressed',
       'true',
@@ -558,8 +548,8 @@ describe('RouteList', () => {
 
     await user.type(screen.getByLabelText('Origin'), 'LIM');
     await user.type(screen.getByLabelText('Destination'), 'MAD');
-    await user.click(within(strip).getByRole('button', { name: 'December 2026' }));
-    await user.click(screen.getByRole('button', { name: /add route/i }));
+    await user.click(await within(strip).findByRole('button', { name: 'December 2026' }));
+    await user.click(screen.getByRole('button', { name: 'Add' }));
 
     expect(within(strip).queryAllByRole('button', { pressed: true })).toHaveLength(0);
 

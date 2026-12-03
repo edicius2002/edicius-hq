@@ -98,7 +98,7 @@ def diagnose(error: BaseException) -> Failure:
         missing = getattr(error, "name", None) or text
         return Failure(
             f"Falta la dependencia '{missing}' en el entorno de la API; instala "
-            f"services/api/requirements.txt con el intérprete que corre uvicorn. ({text})",
+            f"services/api/requirements.in con el intérprete que corre uvicorn. ({text})",
             transient=False,
         )
     # Nothing about a bare `NotImplementedError` points at the reloader, and the

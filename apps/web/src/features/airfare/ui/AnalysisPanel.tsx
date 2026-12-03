@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react';
 
-import { useIsNarrow } from '@/app/layout/useIsNarrow';
 import {
   formatFlightMonth,
   routeId,
@@ -8,7 +7,6 @@ import {
   type FareRoute,
 } from '@/features/airfare/data/fareRoutes';
 import {
-  bucketKey,
   bucketBaseline,
   bucketSnapshots,
   calendarAxis,
@@ -18,30 +16,26 @@ import {
   type Granularity,
   type UnsoldPeriod,
 } from '@/features/airfare/lib/buckets';
-import {
-  anchorFor,
-  frameDays,
-  frameSource,
-  framePeriodKeys,
-  type FrameSource,
-} from '@/features/airfare/lib/departureFrame';
+import { anchorFor, framePeriodKeys } from '@/features/airfare/lib/departureFrame';
 import {
   activeKey,
   departureDays,
-  scatterWindow,
   stepKey,
+  type ScatterPoint,
   type WatchedRange,
 } from '@/features/airfare/lib/flightScatter';
-import type { PairReference } from '@/features/airfare/lib/pairReference';
+import type { ChartReference } from '@/features/airfare/lib/pairReference';
+import type { StopFilter } from '@/features/airfare/lib/stopFilter';
 import type { Viewport } from '@/features/airfare/lib/viewport';
 import { DepartureChart } from '@/features/airfare/ui/DepartureChart';
+import { PlotSkeleton } from './PlotSkeleton';
 import { PeriodSwitch } from '@/features/airfare/ui/PeriodSwitch';
 import { PriceBandChart } from '@/features/airfare/ui/PriceBandChart';
 import type { CalendarCurve, FarePricePoint, FareSnapshot } from '@/shared/api/fares';
 import { Skeleton } from '@/shared/ui/Skeleton';
 
 import styles from './AnalysisPanel.module.css';
-import { FareHistoryStatus } from './FareHistoryStatus';
+import { EmptyPlot } from './EmptyPlot';
 
 /**
  * **Two charts over one route, and one control each — 12.240, answering 12.201.**
@@ -55,33 +49,24 @@ import { FareHistoryStatus } from './FareHistoryStatus';
  * granularity. The lead-time reading is withdrawn rather than hidden (12.241),
  * and the day is the only period this chart can be honestly drawn at (12.242).
  *
- * "What each date costs" is which departure to book, and the archive that
+ * "Flights seen" shows which departure to book, and the archive that
  * answers is chosen by the date rather than by a zoom (12.243). Inside the
  * watched month the boards answer, with every itinerary at its departure hour;
  * outside it the booking horizon does, one price a date. A period straddling
  * the boundary is answered by both in one frame.
  *
- * The two charts answer different questions on different units. A wide panel
- * puts their separately labelled axes beside each other; a phone keeps the
- * switch so each plot has the width it needs to be read and touched.
  */
 type ChartView = 'moves' | 'days';
 
 /** Chart A answers to one name, because it has one reading. */
 const MOVES_NAME = 'How the price moved';
 
-/**
- * Chart B's name follows what it is drawing — 12.246.
- *
- * On phones every name it can wear is rendered in the switch, stacked in one
- * grid cell with the live one visible. That keeps the switch's width stable as
- * the frame changes. On desktop its own chart heading follows the frame month.
- */
-const DAYS_NAMES: Record<FrameSource, string> = {
-  none: 'What each date costs',
-  boards: 'Flights seen',
-  curve: 'Cheapest per date',
-  mixed: 'Flights and cheapest per date',
+const FLIGHTS_NAME = 'Flights seen';
+
+const NEXT_FILTER: Record<StopFilter, StopFilter> = {
+  All: 'Direct',
+  Direct: 'Steps',
+  Steps: 'All',
 };
 
 /** The departure controls take the same space before their frame can mount. */
@@ -93,69 +78,6 @@ function PendingFrameControls() {
       <Skeleton width={26} height={26} radius={99} />
       <Skeleton width={26} height={26} radius={99} />
     </div>
-  );
-}
-
-/** The plot slot keeps its footprint while either archive is in flight. */
-function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
-  return (
-    <div
-      className={`${styles.plotSkeleton} ${kind === 'moves' ? styles.skeletonMoves : ''}`}
-      role="status"
-      data-testid="analysis-plot-skeleton"
-    >
-      <span className={styles.srOnly}>Loading {label}</span>
-      <div className={styles.skeletonPriceAxis}>
-        {[0, 1, 2, 3].map((tick) => (
-          <Skeleton key={tick} width="75%" height={9} />
-        ))}
-      </div>
-      <div className={styles.skeletonPlot}>
-        {[0, 1, 2, 3].map((tick) => (
-          <div key={tick} className={styles.skeletonGrid}>
-            <Skeleton width="100%" height={1} />
-          </div>
-        ))}
-        {kind === 'moves' ? (
-          <div className={styles.skeletonLineArea}>
-            <Skeleton className={styles.skeletonLine} width="100%" height="100%" radius={0} />
-          </div>
-        ) : (
-          <div className={styles.skeletonBars}>
-            {[43, 66, 53, 83, 58, 72, 48, 90, 62, 77].map((height, index) => (
-              <Skeleton key={index} width="6%" height={`${height}%`} radius={3} />
-            ))}
-          </div>
-        )}
-      </div>
-      <div className={styles.skeletonTimeAxis}>
-        {[0, 1, 2, 3].map((tick) => (
-          <Skeleton key={tick} width="13%" height={9} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
-/** Chart axes stay visible before a route is chosen, without suggesting fare data. */
-function EmptyPlot({ label }: { label: string }) {
-  return (
-    <svg
-      className={styles.emptyPlot}
-      viewBox="0 0 760 308"
-      role="img"
-      aria-label={`${label}: no route selected`}
-      data-testid="analysis-empty-plot"
-    >
-      {[48, 106, 164, 222].map((y) => (
-        <line key={y} x1="66" x2="742" y1={y} y2={y} className={styles.emptyGrid} />
-      ))}
-      <line x1="66" x2="742" y1="260" y2="260" className={styles.emptyAxis} />
-      <line x1="66" x2="66" y1="20" y2="260" className={styles.emptyAxis} />
-      {[66, 201, 336, 471, 606, 742].map((x) => (
-        <line key={x} x1={x} x2={x} y1="260" y2="266" className={styles.emptyAxis} />
-      ))}
-    </svg>
   );
 }
 
@@ -185,13 +107,13 @@ function EmptyPlot({ label }: { label: string }) {
 export const ANALYSIS_PANEL_ID = 'airfare-analysis';
 
 type AnalysisPanelProps = {
+  stopFilter?: StopFilter;
+  onStopFilterChange?: (filter: StopFilter) => void;
+  onPinnedFlightChange?: (flight: ScatterPoint | null) => void;
   detailExpired?: boolean;
   updatingMonth?: string | null;
   unavailableMonths?: readonly string[];
   historyLoading?: boolean;
-  historyError?: Error | null;
-  historyAvailable?: boolean;
-  onHistoryRetry?: () => void;
   route: FareRoute | null;
   /**
    * Which of the route's months is being read.
@@ -217,8 +139,7 @@ type AnalysisPanelProps = {
   fetchedMonths: readonly string[];
   onMonthChange: (month: string) => void;
   /**
-   * The archive for the reading month — chart A's, the flight table's and the
-   * detail strip's.
+   * The price history for the selected reading month.
    *
    * Named for its scope rather than left as `snapshots`, because the pair below
    * it differs by one word and confusing them is a silent wrong-scope bug: the
@@ -237,12 +158,6 @@ type AnalysisPanelProps = {
   curve: CalendarCurve | null;
   /** True while that request is in flight, so "never collected" is not claimed early. */
   curveLoading: boolean;
-  /**
-   * Why that request failed, where it did — 12.237. Null on success and while
-   * it is still in flight; a chart handed one says so rather than reporting a
-   * fault at our end as a fact about the route.
-   */
-  curveError?: Error | null;
   granularity: Granularity;
   onGranularityChange: (granularity: Granularity) => void;
   /**
@@ -275,7 +190,7 @@ type AnalysisPanelProps = {
    * narrowed to that month, and the whole point of the reference is that it
    * comes from the pair's entire archive. See `lib/pairReference.ts`.
    */
-  reference?: PairReference | null;
+  reference?: ChartReference | null;
 };
 
 /**
@@ -294,13 +209,13 @@ type AnalysisPanelProps = {
  * switch above name the chart after the frame it is about to draw.
  */
 export function AnalysisPanel({
+  stopFilter = 'All',
+  onStopFilterChange,
+  onPinnedFlightChange,
   detailExpired = false,
   updatingMonth = null,
   unavailableMonths,
   historyLoading = false,
-  historyError = null,
-  historyAvailable = true,
-  onHistoryRetry,
   route,
   month,
   watchedMonths,
@@ -315,7 +230,6 @@ export function AnalysisPanel({
   unsoldDays,
   curve,
   curveLoading,
-  curveError = null,
   granularity,
   onGranularityChange,
   anchor,
@@ -325,21 +239,7 @@ export function AnalysisPanel({
   leg = null,
   reference = null,
 }: AnalysisPanelProps) {
-  /*
-   * The phone switch opens on chart B — `the-panel-opens-on-flights-seen`.
-   *
-   * It used to open on chart A because chart A was the older reading and the
-   * one that needed no choosing. What changed is what a reader arrives to
-   * answer: chart B draws the flights themselves against the departure dates
-   * of the month they are watching, which is the question the watchlist row
-   * beside it was pressed to ask. Chart A answers what the route has cost over
-   * time, which is a second question and is one press away.
-   *
-   * On desktop both charts are visible and the switch state is only held for a
-   * later phone layout, so resizing does not reset a choice made there.
-   */
-  const [view, setView] = useState<ChartView>('days');
-  const narrow = useIsNarrow();
+  const [view, setView] = useState<ChartView>('moves');
   /*
    * Where the departure chart draws its own head — the frame arrows and pin.
    *
@@ -429,8 +329,16 @@ export function AnalysisPanel({
   // offered as a period, so fixing `isWatched` alone would have left the frame
   // unable to walk to the boards it had just learned to draw.
   const boardDays = useMemo(
-    () => [...new Set([...departureDays(watchedSnapshots), ...confirmedEmptyDates])].sort(),
-    [watchedSnapshots, confirmedEmptyDates],
+    () =>
+      [
+        ...new Set([
+          ...(stopFilter === 'All'
+            ? departureDays(watchedSnapshots)
+            : watchedSnapshots.map((board) => board.flightDate)),
+          ...confirmedEmptyDates,
+        ]),
+      ].sort(),
+    [watchedSnapshots, confirmedEmptyDates, stopFilter],
   );
   const keys = useMemo(
     () => framePeriodKeys(boardDays, curve, granularity),
@@ -438,31 +346,12 @@ export function AnalysisPanel({
   );
   const periodKey = activeKey(keys, granularity, departureAnchor ?? boardDays[0] ?? null);
 
-  /*
-   * What the frame about to be drawn is made of, so the switch can name the
-   * chart after it — 12.246. Cheap: the window is a `periodBounds` call and the
-   * days are at most thirty-one strings compared against two.
-   */
   /* A disabled query can be isPending without a route to fetch. */
   const archivePending = route !== null && historyLoading;
   const horizonPending = route !== null && curveLoading;
-  const departurePending = archivePending || horizonPending;
-  /*
-   * Before either archive yields a period, the selected month and anchor still
-   * identify the frame whose source the header should name. Once the keys are
-   * known, the actual frame keeps ownership of that decision.
-   */
-  const sourcePeriodKey =
-    periodKey ??
-    (departurePending && month ? bucketKey(departureAnchor ?? `${month}-01`, granularity) : null);
-  const source: FrameSource = useMemo(
-    () =>
-      sourcePeriodKey === null
-        ? 'none'
-        : frameSource(frameDays(scatterWindow(sourcePeriodKey, granularity), watched)),
-    [sourcePeriodKey, granularity, watched],
-  );
-
+  const departurePending =
+    (archivePending || horizonPending) &&
+    (periodKey === null || (curve === null && boardDays.length === 0));
   const step = (direction: -1 | 1) => {
     if (periodKey === null) return;
     const target = stepKey(keys, periodKey, direction);
@@ -484,12 +373,9 @@ export function AnalysisPanel({
   const whereMonth =
     route && month ? `${routeLabel(route)} departing in ${formatFlightMonth(month)}` : '';
   const currency = route?.currency ?? 'USD';
-  const daysName = route === null ? DAYS_NAMES.none : DAYS_NAMES[source];
   const departureTitleMonth =
     route === null ? null : departurePending ? month : (frameMonth ?? month);
-  // A wide heading names the selected reading; chart B has its own title and
-  // frame controls. On a phone the heading still follows the visible chart.
-  const titleMonth = narrow && view === 'days' ? departureTitleMonth : month;
+  const titleMonth = view === 'days' ? departureTitleMonth : month;
   const priceMonths = watchedMonths.filter((watchedMonth) => fetchedMonths.includes(watchedMonth));
   const previousPriceMonth = month ? [...priceMonths].reverse().find((item) => item < month) : null;
   const nextPriceMonth = month ? priceMonths.find((item) => item > month) : null;
@@ -519,11 +405,12 @@ export function AnalysisPanel({
 
   const priceChart =
     route === null ? (
-      <EmptyPlot label={MOVES_NAME} />
+      <EmptyPlot label={`${MOVES_NAME}: no route selected`} />
     ) : archivePending ? (
       <PlotSkeleton label="saved fare history" kind="moves" />
-    ) : historyError && !historyAvailable ? null : (
+    ) : (
       <PriceBandChart
+        key={`${routeKey}:${month}`}
         ours={ours}
         baseline={theirs}
         unsold={oursUnsold}
@@ -534,11 +421,12 @@ export function AnalysisPanel({
     );
   const departureChart =
     route === null ? (
-      <EmptyPlot label={daysName} />
+      <EmptyPlot label={`${FLIGHTS_NAME}: no route selected`} />
     ) : departurePending ? (
       <PlotSkeleton label="departure prices" kind="days" />
-    ) : historyError && !historyAvailable && curve === null ? null : (
+    ) : (
       <DepartureChart
+        onPinnedFlightChange={onPinnedFlightChange}
         unavailableMonths={unavailableMonths}
         key={routeKey ?? 'none'}
         snapshots={watchedSnapshots}
@@ -555,7 +443,6 @@ export function AnalysisPanel({
         viewport={viewport}
         onViewportChange={onViewportChange}
         horizonLoading={curveLoading}
-        horizonError={curveError}
         leg={leg}
         reference={reference}
         label={
@@ -566,128 +453,72 @@ export function AnalysisPanel({
       />
     );
 
-  const historyNotice =
-    historyError || updatingMonth ? (
-      <div className={styles.plotNotice}>
-        <FareHistoryStatus error={historyError} onRetry={onHistoryRetry} />
-        {updatingMonth && !historyError ? (
-          <p role="status">Updating saved fares for {formatFlightMonth(updatingMonth)}…</p>
-        ) : null}
-      </div>
-    ) : null;
+  const historyNotice = updatingMonth ? (
+    <div
+      className={styles.plotNotice}
+      role="status"
+      aria-label={`Updating saved fares for ${formatFlightMonth(updatingMonth)}`}
+    >
+      <Skeleton width={100} height={12} />
+    </div>
+  ) : null;
   const expiredNotice = detailExpired ? (
     <p role="status">Flight details have expired. Price history is still available.</p>
   ) : null;
 
   return (
     <>
+      <h2 className={styles.srOnly}>
+        {route && titleMonth
+          ? `${routeLabel(route)} · ${formatFlightMonth(titleMonth)}`
+          : 'Price analysis'}
+      </h2>
       <div className={styles.head}>
-        <h2 className={styles.title}>
-          {/*
-            The visible chart, not the watch that contains it. Price history is
-            always the reading month, while departure costs reports its visible
-            frame month here; the largest label must never name March over an
-            April frame. One singular month says what is actually on screen.
-          */}
-          {route && titleMonth
-            ? `${routeLabel(route)} · ${formatFlightMonth(titleMonth)}`
-            : 'Price analysis'}
-        </h2>
-        {narrow && (
-          <div className={styles.switches}>
-            <div className={styles.switch} role="group" aria-label="Chart">
+        <h3 className={styles.chartTitle}>
+          <button
+            type="button"
+            className={styles.chartToggle}
+            aria-controls="airfare-chart-plot"
+            aria-description={`Switch to ${view === 'moves' ? FLIGHTS_NAME : MOVES_NAME}`}
+            onClick={() => setView(view === 'moves' ? 'days' : 'moves')}
+          >
+            {view === 'moves' ? MOVES_NAME : FLIGHTS_NAME}
+          </button>
+        </h3>
+        {view === 'days' && (
+          <div className={styles.filters}>
+            {onStopFilterChange && (
               <button
                 type="button"
-                aria-pressed={view === 'moves'}
-                onClick={() => setView('moves')}
+                className={styles.chartToggle}
+                aria-label={`Flight type: ${stopFilter}`}
+                aria-description={`Switch to ${NEXT_FILTER[stopFilter]}`}
+                aria-controls="airfare-chart-plot"
+                onClick={() => onStopFilterChange(NEXT_FILTER[stopFilter])}
               >
-                {MOVES_NAME}
+                {stopFilter}
               </button>
-              {/*
-              Chart B's button holds every name it can wear at once. Only the
-              live one is visible; the rest are `visibility: hidden` in the same
-              grid cell, so the button is as wide as its widest name and the
-              name can change without the switch beside it moving a pixel.
-              `aria-hidden` on the understudies, or a screen reader would read
-              four names for one control.
-            */}
-              <button
-                type="button"
-                aria-pressed={view === 'days'}
-                aria-expanded={view === 'days'}
-                aria-label={daysName}
-                onClick={() => setView('days')}
-                data-testid="days-chart-button"
-              >
-                <span className={styles.names}>
-                  {Object.entries(DAYS_NAMES).map(([kind, name]) => (
-                    <span
-                      key={kind}
-                      className={kind === source ? styles.nameLive : styles.nameGhost}
-                      aria-hidden={kind === source ? undefined : true}
-                      {...(kind === source ? { 'data-testid': 'days-chart-name' } : {})}
-                    >
-                      {name}
-                    </span>
-                  ))}
-                </span>
-              </button>
-            </div>
-          </div>
-        )}
-        {narrow && view === 'days' && (
-          <div className={`${styles.chartMeta} ${styles.chartMetaEnter}`}>
+            )}
             <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-            <div ref={setChartMeta} className={styles.chartReading}>
-              {departurePending ? <PendingFrameControls /> : null}
-            </div>
           </div>
         )}
-        {narrow && view === 'moves' && priceMonthSteps && (
-          <div className={styles.movesNavigation}>{priceMonthSteps}</div>
+        {view === 'days' ? (
+          <div ref={setChartMeta} className={styles.chartReading}>
+            {departurePending ? <PendingFrameControls /> : null}
+          </div>
+        ) : (
+          priceMonthSteps
         )}
       </div>
-
-      {narrow ? (
-        <div className={`${styles.body} ${view === 'moves' ? styles.movesBody : ''}`}>
-          {view === 'moves' ? priceChart : departureChart}
-          {view === 'days' ? expiredNotice : null}
-          {historyNotice}
-        </div>
-      ) : (
-        <div className={styles.columns}>
-          <section className={styles.column} aria-labelledby="price-chart-title">
-            <div className={styles.columnHead}>
-              <h3 id="price-chart-title" className={styles.chartTitle}>
-                {MOVES_NAME}
-              </h3>
-              {priceMonthSteps}
-            </div>
-            <div className={`${styles.body} ${styles.movesBody}`}>
-              {priceChart}
-              {historyNotice}
-            </div>
-          </section>
-          <section className={styles.column} aria-labelledby="departure-chart-title">
-            <div className={styles.columnHead}>
-              <h3 id="departure-chart-title" className={styles.chartTitle}>
-                {daysName}
-                {departureTitleMonth && ` · ${formatFlightMonth(departureTitleMonth)}`}
-              </h3>
-              <div className={styles.chartMeta}>
-                <PeriodSwitch granularity={granularity} onChange={onGranularityChange} />
-                <div ref={setChartMeta} className={styles.chartReading}>
-                  {departurePending ? <PendingFrameControls /> : null}
-                </div>
-              </div>
-            </div>
-            <div className={styles.body}>
-              {departureChart}
-              {expiredNotice}
-            </div>
-          </section>
-        </div>
-      )}
+      <div
+        id="airfare-chart-plot"
+        className={styles.body}
+        onContextMenu={(event) => event.preventDefault()}
+      >
+        {view === 'moves' ? priceChart : departureChart}
+        {view === 'days' ? expiredNotice : null}
+        {historyNotice}
+      </div>
     </>
   );
 }

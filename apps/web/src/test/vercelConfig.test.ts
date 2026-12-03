@@ -38,12 +38,15 @@ describe('vercel.json', () => {
     expect(readVercelConfig().outputDirectory).toBe('apps/web/dist');
   });
 
-  it('rewrites unknown paths to the SPA entry point', () => {
-    // Every route below `/` is client-side, so a deep link or a refresh has to
-    // reach `index.html` rather than a file that was never built.
-    expect(readVercelConfig().rewrites).toContainEqual({
-      source: '/(.*)',
-      destination: '/index.html',
-    });
+  it('serves the SPA on deep links and leaves missing catalog assets as HTTP errors', () => {
+    const fallback = readVercelConfig().rewrites?.find(
+      (rule) => rule.destination === '/index.html',
+    );
+    expect(fallback).toBeDefined();
+    const pattern = new RegExp('^' + fallback?.source + '$');
+    for (const page of ['/', '/precios-pe', '/seace/all-open', '/unknown']) {
+      expect(pattern.test(page)).toBe(true);
+    }
+    expect(pattern.test('/precios-assets/missing.js')).toBe(false);
   });
 });

@@ -1,12 +1,12 @@
-import { useState, type FormEvent } from 'react';
+import { useQueries } from '@tanstack/react-query';
+import { airportLookup } from '../data/airportLookup';
+import { useEffect, useEffectEvent, useRef, useState, type FormEvent } from 'react';
 
 import {
-  collectableYears,
   DEFAULT_CURRENCY,
   formatFlightMonth,
   isAirportCode,
   monthOf,
-  nextMonth,
   normalizeCode,
   routeId,
   routeLabel,
@@ -14,17 +14,19 @@ import {
 } from '@/features/airfare/data/fareRoutes';
 import {
   beyondHorizon,
-  monthChips,
+  departureMonths,
+  shortMonth,
   refusalText,
-  staleText,
 } from '@/features/airfare/lib/monthChips';
-import { describeCost, passCost } from '@/features/airfare/lib/passCost';
+import { useFareCalendar } from '@/features/airfare/hooks/useFareCalendar';
 import { AirportField } from '@/features/airfare/ui/AirportField';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { Button } from '@/shared/ui/Button';
 
 import styles from './RouteEditor.module.css';
 
 type RouteEditorProps = {
+  loadingRoutes?: boolean;
   /** Today, `YYYY-MM-DD`. Passed in rather than read, so tests do not drift. */
   today: string;
   /** The watch loaded into the form, or null while it is adding. */
@@ -36,44 +38,36 @@ type RouteEditorProps = {
   onCancel: () => void;
 };
 
-/**
- * The fields that add a route **and edit one**, always on screen at the top of
- * the watchlist.
- *
- * **One row for the pair, year and submit action, then a strip for the months.**
- *
- * **The departure is a set of months, picked as twelve chips** — superseding
- * the month-and-year dropdown pair 12.262 introduced. A watch holds several
- * months now, and a dropdown that names one at a time can neither show a
- * reader which months they are watching nor let them change their mind about
- * one. Twelve cells, six across and two down, always visible: the strip is the
- * same in both modes and only what is pressed differs.
- *
- * **One form for adding and editing**, the way `PositionForm` is one form for
- * both — `const adding = editing === null`, and everything branches off that
- * one word. There is no dialog, because this app has none: *"edited in place,
- * because a dialog for a position is a dialog too many."*
- *
- * **The airports stay live while editing.** Changing the pair is a real edit
- * and the form warns about it rather than locking it: the archive is keyed by
- * city pair, so the new pair reads a different file and the charts start empty
- * — which is a thing to be told before pressing Save, not discovered after.
- *
- * **The years still come from the horizon** — 12.263. The arrows switch the
- * calendar year shown by the strip and stop at the available years. A selection
- * can span years without changing when the strip moves.
- *
- * **Twelve are always drawn and one outside the horizon is refused by name** —
- * 12.264 and 12.184, both kept, and `monthChips` records why disabling a chip
- * does not reintroduce the hazard 12.264 refused.
- *
- * **Return is gone and is not coming back as a date** — 12.113.
- *
- * It validates before it submits rather than letting the normalizer drop a bad
- * entry silently: a route that vanishes on save looks like a broken button, and
- * the reader has no way to learn which field was the problem.
- */
+type AirportCheck = { field: 'origin' | 'destination'; code: string };
+
+function AirportVerification({
+  checks,
+  onComplete,
+}: {
+  checks: AirportCheck[];
+  onComplete: (missing?: AirportCheck) => void;
+}) {
+  const results = useQueries({ queries: checks.map(({ code }) => airportLookup(code)) });
+  // A submitted code needs a fresh catalogue answer even if suggestions are cached.
+  const answers = results.map((result) => (result.isStale ? undefined : result.data));
+  const missing = checks.find(({ code }, index) => {
+    const data = answers[index];
+    return data !== undefined && !data.matches.some((match) => match.code === code);
+  });
+  const ready = missing !== undefined || answers.every((answer) => answer !== undefined);
+  const complete = useEffectEvent(onComplete);
+  const delivered = useRef(false);
+  useEffect(() => {
+    if (ready && !delivered.current) {
+      delivered.current = true;
+      complete(missing);
+    }
+  }, [ready, missing]);
+  return <Skeleton width={64} height={12} />;
+}
+
 export function RouteEditor({
+  loadingRoutes = false,
   today,
   editing,
   watched,
@@ -85,28 +79,37 @@ export function RouteEditor({
 
   const [origin, setOrigin] = useState(editing?.origin ?? '');
   const [destination, setDestination] = useState(editing?.destination ?? '');
-  /*
-   * Whole `YYYY-MM` strings, never bare month numbers, and that is what lets a
-   * selection span two years while the strip shows one. It is also why moving
-   * the year cannot un-pick anything: a cell names a month outright rather than
-   * combining with a control beside it.
-   */
   const [months, setMonths] = useState<string[]>(() => (editing ? [...editing.months] : []));
-  /* View state of the strip alone. It is never submitted. */
-  const [year, setYear] = useState(() => (editing?.months[0] ?? nextMonth(today)).slice(0, 4));
   const [error, setError] = useState<string | null>(null);
 
-  const thisMonth = monthOf(today);
-  const years = collectableYears(today);
-  const visibleYear = years.includes(Number(year)) ? year : String(years[0] ?? today.slice(0, 4));
-  const yearIndex = years.indexOf(Number(visibleYear));
-  const previousYear = years[yearIndex - 1];
-  const nextYear = years[yearIndex + 1];
-  const chips = monthChips(visibleYear, months, today);
-  const cost = passCost(months, today);
-  const costMessage = describeCost(cost);
+  const selected = useRef({ origin: '', destination: '' });
+  const [checks, setChecks] = useState<AirportCheck[] | null>(null);
 
+  function draftChanged() {
+    setChecks(null);
+    setError(null);
+  }
+
+  function changeAirport(field: 'origin' | 'destination', code: string, picked = false) {
+    draftChanged();
+    selected.current[field] = picked ? code : '';
+    if (field === 'origin') setOrigin(code);
+    else setDestination(code);
+  }
+
+  const thisMonth = monthOf(today);
   const pair = { origin: normalizeCode(origin), destination: normalizeCode(destination) };
+  const calendarPair =
+    isAirportCode(pair.origin) &&
+    isAirportCode(pair.destination) &&
+    pair.origin !== pair.destination
+      ? pair
+      : null;
+  const calendar = useFareCalendar(calendarPair);
+  const calendarLoading = calendarPair !== null && calendar.data === undefined;
+  const available = departureMonths(today, calendar.data?.horizon);
+  const years = [...new Set(available.map((month) => month.slice(0, 4)))].join('/');
+  const unavailableSelection = months.filter((month) => !available.includes(month));
   const nextId = routeId(pair);
   const editingId = editing ? routeId(editing) : null;
   const pairChanged = editing !== null && nextId !== editingId;
@@ -115,8 +118,6 @@ export function RouteEditor({
     (months.length !== editing.months.length ||
       months.some((month) => !editing.months.includes(month)));
   const changed = pairChanged || monthsChanged;
-  /* Months the reader has taken off a watch that had them. */
-  const dropped = editing ? editing.months.filter((month) => !months.includes(month)) : [];
 
   function toggle(month: string) {
     setMonths((held) =>
@@ -124,12 +125,12 @@ export function RouteEditor({
         ? held.filter((candidate) => candidate !== month)
         : [...held, month].sort(),
     );
-    setError(null);
+    draftChanged();
   }
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    if (editing && !changed) return;
+    if (loadingRoutes || checks !== null || (editing && !changed)) return;
 
     if (!isAirportCode(origin) || !isAirportCode(destination)) {
       setError('Origin and destination must be three-letter IATA codes.');
@@ -195,6 +196,28 @@ export function RouteEditor({
       return;
     }
 
+    if (unavailableSelection.some((month) => pairChanged || !editing?.months.includes(month))) {
+      setError('Remove unavailable months before saving this route.');
+      return;
+    }
+
+    setError(null);
+    const fields = ['origin', 'destination'] as const;
+    setChecks(
+      fields
+        .filter((field) => selected.current[field] !== pair[field])
+        .map((field) => ({ field, code: pair[field] })),
+    );
+  }
+
+  function finishVerification(missing?: AirportCheck) {
+    setChecks(null);
+    if (missing) {
+      setError(
+        `The ${missing.field} is not in the airport catalog. Choose an airport from the list.`,
+      );
+      return;
+    }
     const next: FareRoute = {
       ...pair,
       months: [...months].sort(),
@@ -210,10 +233,10 @@ export function RouteEditor({
     }
 
     onAdd(next);
+    selected.current.destination = '';
     setDestination('');
     // A new route starts with no month selected, including after an add.
     setMonths([]);
-    setYear(nextMonth(today).slice(0, 4));
     setError(null);
   }
 
@@ -223,132 +246,94 @@ export function RouteEditor({
       onSubmit={submit}
       aria-label={editing ? `Edit the watch on ${routeLabel(editing)}` : 'Add a route to watch'}
     >
-      {/*
-        The two airports on one row, and the row is also what their suggestion
-        lists hang from — 12.268.
-
-        `subgrid` keeps the airport labels and inputs in the form's tracks;
-        the year and submit action use the space after them.
-      */}
       <div className={styles.airports}>
         <AirportField
           id="airfare-origin"
           label="Origin"
+          hideLabel
+          placeholder="ORI"
           value={origin}
-          onChange={setOrigin}
+          onChange={(code, picked) => changeAirport('origin', code, picked)}
           align="left"
           layout="inline"
         />
         <AirportField
           id="airfare-destination"
           label="Destination"
+          hideLabel
+          placeholder="DES"
           value={destination}
-          onChange={setDestination}
-          align="right"
+          onChange={(code, picked) => changeAirport('destination', code, picked)}
+          align="left"
           layout="inline"
         />
-      </div>
 
-      <div className={styles.yearAction}>
         <output className={styles.year} aria-label="Departure year">
-          {visibleYear}
+          {years || '—'}
         </output>
-        <Button
-          type={editing && !changed ? 'button' : 'submit'}
-          variant={editing && !changed ? 'secondary' : 'primary'}
-          size="small"
-          className={styles.submit}
-          onClick={editing && !changed ? onCancel : undefined}
-        >
-          {editing ? (changed ? 'Save changes' : 'Cancel') : 'Add route'}
-        </Button>
       </div>
-
-      {/*
-        The arrows flank the visible year of months. Twelve independent month
-        toggles stay in document order between them; moving the year never
-        changes which whole `YYYY-MM` values are selected.
-      */}
-      <div className={styles.monthNavigation}>
-        <button
-          type="button"
-          className={styles.yearArrow}
-          aria-label="Previous departure year"
-          disabled={previousYear === undefined}
-          onClick={() => {
-            if (previousYear !== undefined) setYear(String(previousYear));
-          }}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path d="m10 3-5 5 5 5" />
-          </svg>
-        </button>
-        <div className={styles.months} role="group" aria-label="Departing">
-          {chips.map((chip) => (
+      <div className={styles.months} role="group" aria-label="Departing">
+        {calendarLoading ? (
+          <span role="status" aria-label="Loading departure months">
+            <Skeleton width={120} height={24} />
+          </span>
+        ) : (
+          available.map((month) => (
             <button
-              key={chip.month}
+              key={month}
               type="button"
-              className={[
-                styles.monthChip,
-                chip.selected ? styles.monthChipOn : '',
-                chip.selected && chip.month < thisMonth ? styles.monthChipStale : '',
-              ]
-                .filter(Boolean)
-                .join(' ')}
-              aria-label={chip.label}
-              aria-pressed={chip.selected}
-              disabled={chip.refusal !== null}
-              title={
-                chip.refusal !== null
-                  ? refusalText(chip.refusal, today)
-                  : chip.selected && chip.month < thisMonth
-                    ? staleText(chip.month)
-                    : undefined
-              }
-              onClick={() => toggle(chip.month)}
+              className={`${styles.monthChip}${months.includes(month) ? ` ${styles.monthChipOn}` : ''}`}
+              aria-label={formatFlightMonth(month)}
+              aria-pressed={months.includes(month)}
+              onClick={() => toggle(month)}
             >
-              {chip.short}
+              {shortMonth(month)}
             </button>
-          ))}
-        </div>
-        <button
-          type="button"
-          className={styles.yearArrow}
-          aria-label="Next departure year"
-          disabled={nextYear === undefined}
-          onClick={() => {
-            if (nextYear !== undefined) setYear(String(nextYear));
-          }}
-        >
-          <svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-            <path d="m6 3 5 5-5 5" />
-          </svg>
-        </button>
+          ))
+        )}
+        {!calendarLoading && available.length === 0 && (
+          <p className={styles.note}>No upcoming months with recorded fares.</p>
+        )}
       </div>
-
+      <Button
+        type={editing && !changed ? 'button' : 'submit'}
+        variant={editing && !changed ? 'secondary' : 'primary'}
+        disabled={checks !== null || loadingRoutes}
+        aria-label={checks !== null ? 'Checking airports' : undefined}
+        size="small"
+        className={styles.submit}
+        onClick={editing && !changed ? onCancel : undefined}
+      >
+        {checks !== null ? (
+          <AirportVerification checks={checks} onComplete={finishVerification} />
+        ) : editing ? (
+          changed ? (
+            'Save changes'
+          ) : (
+            'Cancel'
+          )
+        ) : (
+          'Add'
+        )}
+      </Button>
       {/*
         Warnings use a `status` region, so
         a screen reader is not interrupted by something the reader can act on at
         leisure — the `alert` node below stays reserved for what stops a save.
-        The cost warning belongs here too, and one permanent region avoids a
-        second grid row when there is nothing to say.
       */}
       <div className={styles.notes} role="status">
-        {costMessage ? (
-          <p className={cost.overrun ? styles.costLoud : styles.cost}>{costMessage}</p>
-        ) : null}
+        {unavailableSelection.map((month) => (
+          <button
+            type="button"
+            key={month}
+            className={styles.removeMonth}
+            onClick={() => toggle(month)}
+          >
+            Remove {formatFlightMonth(month)} (unavailable)
+          </button>
+        ))}
         {pairChanged ? (
-          <p className={styles.note}>
-            Saving this changes the pair to {routeLabel(pair)}. Everything collected for{' '}
-            {routeLabel(editing)} stays on disk under that pair, but this watch stops reading it and
-            the charts start empty until {routeLabel(pair)} has collected.
-          </p>
-        ) : null}
-        {dropped.length > 0 ? (
-          <p className={styles.note}>
-            Dropping {dropped.map(formatFlightMonth).join(' and ')} stops collecting{' '}
-            {dropped.length === 1 ? 'it' : 'them'}. Everything already collected stays on disk.
-          </p>
+          <p className={styles.note}>Saved fares stay with the original route.</p>
         ) : null}
       </div>
 

@@ -38,13 +38,10 @@ import { Skeleton } from '@/shared/ui/Skeleton';
 import { formatMoney } from '@/shared/lib/money';
 
 import styles from './FlightTable.module.css';
-import { FareHistoryStatus } from './FareHistoryStatus';
 
 type FlightTableProps = {
   loading?: boolean;
   updating?: boolean;
-  error?: Error | null;
-  onRetry?: () => void;
   snapshots: FareSnapshot[];
   /**
    * The period the chart above is drawn in. Required rather than defaulted:
@@ -331,8 +328,6 @@ export function FlightTable({
   leg,
   loading = false,
   updating = false,
-  error = null,
-  onRetry,
   remote,
 }: FlightTableProps) {
   const priceLabelId = useId();
@@ -594,7 +589,7 @@ export function FlightTable({
             </tr>
           </thead>
           <tbody>
-            {loading || (!error && tracked === 0) ? (
+            {loading || tracked === 0 ? (
               Array.from({ length: PAGE_SIZE }, (_, index) => (
                 <tr
                   key={index}
@@ -611,19 +606,12 @@ export function FlightTable({
               ))
             ) : (
               <>
-                {error ? (
-                  <tr>
-                    <td colSpan={COLUMNS.length} className={styles.messageCell}>
-                      <FareHistoryStatus error={error} onRetry={onRetry} />
-                    </td>
-                  </tr>
-                ) : null}
                 {slice.rows.map((row) => (
                   <tr key={row.track.key} className={row.track.present ? undefined : styles.gone}>
                     <FlightRowCells row={row} leg={leg} />
                   </tr>
                 ))}
-                {!error && tracked > 0 && slice.rows.length === 0 ? (
+                {tracked > 0 && slice.rows.length === 0 ? (
                   <tr>
                     <td colSpan={COLUMNS.length} className={styles.messageCell}>
                       <p className={styles.empty}>

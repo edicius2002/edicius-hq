@@ -1,4 +1,13 @@
-import { geoCircle, geoMercator, geoOrthographic, geoPath, type GeoProjection } from 'd3-geo';
+import {
+  geoCentroid,
+  geoCircle,
+  geoDistance,
+  geoInterpolate,
+  geoMercator,
+  geoOrthographic,
+  geoPath,
+  type GeoProjection,
+} from 'd3-geo';
 import {
   Fragment,
   useCallback,
@@ -13,8 +22,9 @@ import { feature, mesh } from 'topojson-client';
 import versor from 'versor';
 import worldAtlas from 'world-atlas/countries-110m.json';
 
+import { useNationalZones } from '@/features/airfare/hooks/useNationalZones';
+import { zoneWindow } from '@/features/airfare/lib/nationalZones';
 import { useIsNarrow } from '@/app/layout/useIsNarrow';
-import { Button } from '@/shared/ui/Button';
 
 import { flowDelay, polylineLength } from '@/features/airfare/lib/arcFlow';
 import {
@@ -45,6 +55,7 @@ import {
   limbFade,
   nameBox,
   nudgeIntoFrame,
+  regionalBorderOpacity,
   roomFade,
   roomForName,
   screenArea,
@@ -56,6 +67,7 @@ import {
   IDENTITY_MATRIX,
   anyStale,
   forcesDegrade,
+  sameRotation,
   standInFor,
   strokesInnerBorders,
   decideReuse,
@@ -66,6 +78,13 @@ import {
   type ProjectionSnapshot,
   type ReuseDecision,
 } from '@/features/airfare/lib/reprojectionCache';
+import { nationalOverview, projectCountries } from '@/features/airfare/lib/nationalBorders';
+import {
+  globeAnchor,
+  measurePinch,
+  rotateToPoint,
+  type MapGesture,
+} from '@/features/airfare/lib/mapGesture';
 import type { Subdivisions } from '@/features/airfare/lib/subdivisions';
 import { type Cap, capped, cappedRuns, capsMeet, viewCap } from '@/features/airfare/lib/visible';
 import {
@@ -75,6 +94,7 @@ import {
 } from '@/features/airfare/hooks/useSubdivisions';
 
 import styles from './RouteMap.module.css';
+import type { StopFilter } from '../lib/stopFilter';
 
 /**
  * The selected route as an arc, with every watched endpoint marked, on a globe or flat map.
@@ -257,6 +277,10 @@ export type Projection = 'globe' | 'mercator';
 /** The three projections `fit` keeps up to date, shared by the canvas and the SVG. */
 type Places = { globe: GeoProjection; glass: GeoProjection; mercator: GeoProjection };
 
+function mercatorBaseScale(width: number, height: number): number {
+  return Math.min(width / (2 * Math.PI), Math.min(width, height) * 0.42 * 0.6);
+}
+
 /**
  * The three projections a frame is drawn through, made fresh per map.
  *
@@ -305,12 +329,12 @@ type Painted = {
 };
 
 type RouteMapProps = {
-  /** The airport read failed; its retry is owned by the page query. */
-  error?: boolean;
-  onRetry?: () => void;
   routes: RouteGeometry[];
   /** Distinct stop sequences for the selected month, already coordinate-resolved. */
   stopRoutes?: { id: string; points: LngLat[]; viaPoints: string[]; colour: string }[];
+  flightFocus?: 'direct' | 'connection' | null;
+  showDirect?: boolean;
+  stopFilter?: StopFilter;
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   /** A colour per route id, so one arc can be told from the next. */
@@ -319,15 +343,18 @@ type RouteMapProps = {
   onProjectionChange: (projection: Projection) => void;
 };
 
+const EMPTY_STOP_ROUTES: NonNullable<RouteMapProps['stopRoutes']> = [];
+
 function readToken(element: HTMLElement, name: string): string {
   return getComputedStyle(element).getPropertyValue(name).trim();
 }
 
 export function RouteMap({
-  error = false,
-  onRetry,
   routes,
-  stopRoutes = [],
+  stopRoutes = EMPTY_STOP_ROUTES,
+  flightFocus = null,
+  showDirect = true,
+  stopFilter = 'All',
   selectedId,
   onSelect,
   colours,
@@ -348,9 +375,26 @@ export function RouteMap({
    * only writes a number and the frame loop picks it up — the same path a drag
    * takes, and the reason the two now feel alike.
    */
-  const zoom = useRef(1);
+  const globeZoom = useRef(1);
+  const mercatorZoom = useRef(1);
+  const zoom = projection === 'globe' ? globeZoom : mercatorZoom;
   /** Where a gesture has asked the scale to go; `zoom` eases towards it. */
-  const zoomTarget = useRef(1);
+  const globeZoomTarget = useRef(1);
+  const mercatorZoomTarget = useRef(1);
+  const zoomTarget = projection === 'globe' ? globeZoomTarget : mercatorZoomTarget;
+  const manuallyMoved = useRef({ globe: false, mercator: false });
+  const previousView = useRef<{
+    projection: Projection;
+    selection: string;
+    width: number;
+    height: number;
+  } | null>(null);
+  const camera = useRef<{
+    move: (progress: number, zoom: number) => void;
+    startZoom: number;
+    elapsed: number;
+  } | null>(null);
+  const [focusRequest, setFocusRequest] = useState(0);
   /**
    * The screen point a zoom is pinned to, and the place that must stay under
    * it.
@@ -385,9 +429,15 @@ export function RouteMap({
   const [reached, setReached] = useState(false);
   /** Whether the index has ever been in hand, so its arrival is told from a redraw. */
   const indexed = useRef(false);
+  const primedGesture = useRef(false);
   const { data: catalogue } = useSubdivisionCatalogue(reached);
   const subdivisions = useSubdivisions(wanted);
   const settled = useSettledSubdivisionCountries(wanted);
+  const nationalPath = useRef<{
+    atlas: typeof nationalOverview;
+    snapshot: ProjectionSnapshot;
+    path: Path2D;
+  } | null>(null);
 
   /**
    * Which countries are actually being redrawn, which is not the same as which
@@ -401,7 +451,7 @@ export function RouteMap({
    * named nor detailed.
    */
   const fine = subdivisions.filter((each) => each.land);
-  const swapped = fine.map((each) => each.country).join(',');
+  const swapped = projection === 'globe' ? '' : fine.map((each) => each.country).join(',');
 
   /**
    * Which countries are drawn in detail right now, for the next plan to keep.
@@ -592,6 +642,14 @@ export function RouteMap({
   const selectedArcs = arcs.filter(({ route }) =>
     route.watches.some((watch) => watch.id === selectedId),
   );
+  const directArcs =
+    showDirect && stopFilter !== 'Steps' && flightFocus !== 'connection' ? selectedArcs : [];
+  const endpointArcs =
+    flightFocus || stopFilter !== 'All'
+      ? directArcs.length || stopRoutes.length || flightFocus
+        ? selectedArcs
+        : []
+      : arcs;
   const stops = useMemo(
     () =>
       stopRoutes.flatMap((stop) => {
@@ -648,7 +706,7 @@ export function RouteMap({
     }
 
     const fitted = Math.min(rect.width, rect.height) * 0.42;
-    const radius = fitted * zoom.current;
+    const radius = fitted * globeZoom.current;
 
     // The globe is turned, not dragged, so panning never applies to it.
     const middle: [number, number] = [rect.width / 2, rect.height / 2];
@@ -664,7 +722,7 @@ export function RouteMap({
     const mercator = places.mercator;
     mercator
       .translate([middle[0] + pan.current.x, middle[1] + pan.current.y])
-      .scale(Math.min(rect.width / (2 * Math.PI), fitted * 0.6) * zoom.current);
+      .scale(mercatorBaseScale(rect.width, rect.height) * mercatorZoom.current);
     // Clamped after the fact rather than predicted: `geoMercator` runs to
     // infinity at the poles and d3 cuts it off at a latitude of its own
     // choosing, so the only honest source for how big the map is right now is
@@ -711,6 +769,20 @@ export function RouteMap({
     fades: new Map(),
   }));
 
+  const globeRadius = Math.min(painted.size.width, painted.size.height) * 0.42 * painted.zoom;
+  // A large zoom passes dozens of countries on its way to the requested view.
+  // Plan near the target; regular dragging continues to prefetch at any detail zoom.
+  const nearZoomTarget = Math.abs(Math.log(painted.zoomTarget / painted.zoom)) < 0.1;
+  const nationalWindow =
+    projection === 'globe' && nearZoomTarget && globeRadius > 0 && painted.zoom >= SUBDIVISION_REACH
+      ? zoneWindow(
+          viewCap(places.globe, painted.size, true, painted.rotation),
+          globeRadius,
+          painted.zoom,
+        )
+      : null;
+  const nationalDetail = useNationalZones(nationalWindow);
+
   /**
    * Publish what `draw` just painted. Always called with it, never instead of
    * it — the pair is one frame.
@@ -726,54 +798,10 @@ export function RouteMap({
       places,
       fades: new Map(drawn.current.map((country) => [country, arrivalFade(country, at)])),
     });
-  }, [places, arrivalFade]);
+  }, [places, arrivalFade, zoom, zoomTarget]);
 
-  /*
-   * What a gesture is doing, and how long its aftermath lasts.
-   *
-   * Up here rather than down with the handlers that write them because `draw`
-   * reads both on every frame — `forcesDegrade` is handed `gesture.current
-   * ?.kind` and `coarseUntil.current` — and a ref a hook closes over before it
-   * has been declared is a ref nothing downstream can be shown to be allowed
-   * to write.
-   */
-  type Gesture =
-    | {
-        kind: 'rotate';
-        v0: [number, number, number];
-        q0: [number, number, number, number];
-        r0: [number, number, number];
-      }
-    | { kind: 'pan'; x: number; y: number; from: { x: number; y: number } }
-    /**
-     * Two fingers scaling the map, holding the span between them when it was
-     * last measured.
-     *
-     * A span rather than the two points: what the scale follows is the ratio
-     * between one measurement and the next, so re-measuring on every change —
-     * a finger moving, a third landing, one of three lifting — is what keeps
-     * the gesture continuous through all of them. There is nowhere for a jump
-     * to come from if the baseline is never older than the last event.
-     */
-    | { kind: 'pinch'; span: number };
-
-  const gesture = useRef<Gesture | null>(null);
-
-  /**
-   * Every finger currently down on the stage, in the stage's own coordinates.
-   *
-   * The stage used to keep one gesture and let a second `pointerdown`
-   * overwrite it, so a second finger did not make a pinch — it restarted the
-   * rotate somewhere else, and the map lurched. Keyed by `pointerId` because
-   * that is the only thing that tells two fingers apart, and an insertion-
-   * ordered `Map` because a pinch is about the *first two* down: a third
-   * finger landing must not silently re-measure the gesture against a
-   * different pair.
-   *
-   * Not restricted to `pointerType === 'touch'`. Two mice cannot both be down
-   * at once, so gating on the type would only ever exclude a pen or a
-   * touchscreen reporting itself oddly, and buy nothing.
-   */
+  const gesture = useRef<MapGesture | null>(null);
+  // Insertion order keeps a third pointer from displacing either finger in a pinch.
   const touches = useRef(new Map<number, { x: number; y: number }>());
 
   /**
@@ -861,6 +889,59 @@ export function RouteMap({
       context.fill();
     }
     paintWater();
+    if (projection === 'globe') {
+      const atlas = zoom.current >= SUBDIVISION_REACH ? nationalDetail : nationalOverview;
+      const snapshot = {
+        rotation: shown.rotate(),
+        scale: shown.scale(),
+        translate: shown.translate(),
+      };
+      let cached = nationalPath.current;
+      if (
+        !cached ||
+        cached.atlas !== atlas ||
+        cached.snapshot.scale !== snapshot.scale ||
+        !sameRotation(cached.snapshot.rotation, snapshot.rotation) ||
+        cached.snapshot.translate[0] !== snapshot.translate[0] ||
+        cached.snapshot.translate[1] !== snapshot.translate[1]
+      ) {
+        cached = { atlas, snapshot, path: projectCountries(atlas, shown, seen) };
+        nationalPath.current = cached;
+      }
+      const countryPath = cached.path;
+      context.fillStyle = readToken(stage, '--map-land');
+      context.fill(countryPath);
+
+      const opacity = regionalBorderOpacity(zoom.current);
+      if (opacity > 0 && subdivisions.length) {
+        context.save();
+        context.clip(countryPath);
+        context.strokeStyle = readToken(stage, '--map-border-inner');
+        context.lineWidth = 1.15;
+        context.lineJoin = 'round';
+        const now = performance.now();
+        for (const each of subdivisions) {
+          context.globalAlpha = opacity * arrivalFade(each.country, now);
+          if (context.globalAlpha === 0) continue;
+          context.beginPath();
+          for (const run of each.borderRuns) if (onScreen(run.cap)) path(run.shape);
+          context.stroke();
+        }
+        context.restore();
+      }
+
+      context.strokeStyle = readToken(stage, '--map-border');
+      context.lineWidth = Math.min(1.85, 1.15 + zoom.current * 0.12);
+      context.lineJoin = 'round';
+      context.stroke(countryPath);
+      const night = geoCircle().center(antisolarPoint(new Date())).radius(90)();
+      const shadow = new Path2D();
+      const intoShadow = geoPath(shown, shadow as unknown as CanvasRenderingContext2D);
+      intoShadow(night);
+      context.fillStyle = readToken(stage, '--map-night');
+      context.fill(shadow);
+      return;
+    }
 
     /*
      * Land as one flat mass, then every boundary once on top — mapcn's own
@@ -929,11 +1010,7 @@ export function RouteMap({
      * here are the countries the reader has deliberately closed in on. Peru's
      * 1:10m outline is a single ring eighteen degrees across; at 32x the frame
      * holds three degrees of it and the other fifteen are in the same ring, so
-     * there is nothing to skip. Measured, projecting the fine land and the fine
-     * internal borders of Peru, Bolivia and Chile from scratch is 16 to 20 ms a
-     * frame with everything else in the frame down to three — the United
-     * States alone, at 326 KB, is 18 to 21 ms; see
-     * `docs/airfare-map-rendering.md` for the method.
+     * there is nothing to skip. Rebuilding these paths can exceed the frame budget.
      *
      * **That cost used to be paid on every frame the camera moved at all**,
      * because the old cache was keyed on the whole camera state — scale,
@@ -950,25 +1027,16 @@ export function RouteMap({
      * country cheap enough to reproject every frame is not held back as long
      * as the heaviest one on file just because they share a constant.
      *
-     * **What a country looks like while it is held back changed once this was
-     * measured against a moving globe rather than a still one.** The first
-     * version of this throttle drew the held `Path2D` exactly where it was
-     * built — a deliberate lie about *position*, bounded in time — and
-     * measured live at a state-border zoom with the United States on screen
-     * (60°/s, `docs/airfare-map-rendering.md` §1.4), that lie cost up to ~60 px
-     * of drift between the frozen shape and where the same lon/lat point
-     * actually sits, visible as a seam on the spin's leading edge. A country
-     * held back now instead swaps in its own bundled 1:110m outline — the same
+     * A cached fine outline drifts out of place as the globe rotates. A country
+     * waiting for a rebuild uses its bundled 1:110m outline, the same
      * shape `coarse.shapes` already re-clips every frame for the resolution
      * step below, so drawing it again here costs one more cheap `geoPath` call
      * per held-back country, not another expensive one — and that shape is
      * projected fresh, this frame, from the live rotation, so it carries none
      * of the lag the fine geometry would have. The lie is now about
      * *resolution* instead of position: coarser for as long as the throttle
-     * says, but never anywhere but where the country actually is. Its internal
-     * admin borders are skipped for the same frames, rather than stroked from
-     * a shape whose outline has just moved out from under them — see `inside`
-     * further down.
+     * says, but never anywhere but where the country actually is. On the
+     * globe its visible regional boundaries follow the live projection too.
      *
      * **Per country, not per view's worth of countries**, and that is the half
      * that makes the fade a fade. A fan-out lands one country at a time, a few
@@ -1042,8 +1110,7 @@ export function RouteMap({
      * problem: each of those rebuilds is a moment where `anyStale` reads
      * `false` again, so the fine/coarse swap this file already accepts once
      * per throttle window instead flips several times over one continuous
-     * drag, and a reader watching one gesture sees the admin borders blink
-     * rather than a border that held still. `decideReuse` is not wrong on
+     * drag, making the outline jump between resolutions. `decideReuse` is not wrong on
      * any of those frames — it is answering a question about one country's
      * own geometry, and no single country's answer was ever the thing that
      * needed to hold still. This is a coarser question, asked once for the
@@ -1058,8 +1125,6 @@ export function RouteMap({
      * somewhere to ease towards — rather than anything read off `gesture`,
      * because a zoom never captures the pointer the way a drag does.
      */
-    // Both projections: a flat-map zoom redraws every internal border per
-    // frame too, and hiding them while it glides is what keeps it smooth.
     const zoomGliding = zoom.current !== zoomTarget.current;
     const forcedCoarse = forcesDegrade(
       gesture.current?.kind,
@@ -1223,32 +1288,19 @@ export function RouteMap({
      * does — 12.27 — so the borders arrive as the countries' names leave
      * rather than switching on at a threshold.
      *
-     * A country drawn from its `degradedLand` outline this frame keeps its own
-     * name's worth of admin borders out of this stroke: they are 1:10m lines
-     * held back from an older rotation, and stroking them against an outline
-     * that just moved out from under them would show state borders crossing
-     * the coast rather than following it.
      */
     const inner = subdivisionFade(zoom.current);
-    const inside =
-      inner > 0
-        ? subdivisions.filter(
-            (each): each is Subdivisions & { borders: NonNullable<Subdivisions['borders']> } =>
-              each.borders !== null &&
-              strokesInnerBorders(standInFor(degradedLand.has(each.country))),
-          )
-        : [];
+    const inside = inner > 0 ? subdivisions.filter((each) => each.borders !== null) : [];
     if (inside.length > 0) {
       const at = now;
-      const settled = inside.filter((each) => arrivalFade(each.country, at) >= 1);
-      const landing = inside.filter((each) => arrivalFade(each.country, at) < 1);
+      const cached = inside.filter((each) =>
+        strokesInnerBorders(standInFor(degradedLand.has(each.country))),
+      );
+      const settled = cached.filter((each) => arrivalFade(each.country, at) >= 1);
+      const landing = cached.filter((each) => arrivalFade(each.country, at) < 1);
       context.save();
       context.strokeStyle = readToken(stage, '--map-border-inner');
-      // Just over half the national border's width, on top of a colour with
-      // just over half its separation from the land. A subdivision line has to
-      // read as *inside* something, and matching either one of those alone was
-      // not enough to stop the two reading as the same line.
-      context.lineWidth = Math.min(1.7, 0.85 + zoom.current * 0.18) * 0.55;
+      context.lineWidth = Math.min(1.7, 0.85 + zoom.current * 0.18) * 0.72;
       context.lineJoin = 'round';
       if (settled.length > 0) {
         context.globalAlpha = inner;
@@ -1321,27 +1373,18 @@ export function RouteMap({
     for (const run of boundaries) if (onScreen(run.cap)) into(run.shape);
     if (fineLand) ink.addPath(fineLand);
     context.stroke(ink);
-
-    /*
-     * Night, over everything the frame just painted. Only the globe has a
-     * night side to show — a flat map has no "away from the sun", it has
-     * every longitude in the same picture at once.
-     *
-     * The circle itself is cheap: `geoCircle` samples a great-circle boundary
-     * into a few dozen points, nothing next to the thousands a coastline
-     * carries, so recomputing and reprojecting it fresh every frame costs
-     * nothing worth caching — unlike the subdivisions above, there is no
-     * reprojectionCache entry for it.
-     */
-    if (projection === 'globe') {
-      const night = geoCircle().center(antisolarPoint(new Date())).radius(90)();
-      const shadow = new Path2D();
-      const intoShadow = geoPath(shown, shadow as unknown as CanvasRenderingContext2D);
-      intoShadow(night);
-      context.fillStyle = readToken(stage, '--map-night');
-      context.fill(shadow);
-    }
-  }, [fit, places, projection, subdivisions, coarse, boundaries, arrivalFade]);
+  }, [
+    fit,
+    places,
+    projection,
+    subdivisions,
+    nationalDetail,
+    coarse,
+    boundaries,
+    arrivalFade,
+    zoom,
+    zoomTarget,
+  ]);
 
   // A phone may finish settling after another country's geometry arrives.
   // The final paint must use those current borders, not the gesture's snapshot.
@@ -1377,7 +1420,20 @@ export function RouteMap({
    * runs stops at the `moving` check without setting a timer.
    */
   useEffect(() => {
-    if (moving) return;
+    // Start the first regional request as the globe crosses the zoom gate.
+    // One plan per gesture keeps a continuous spin from fetching every country it crosses.
+    if (moving) {
+      if (
+        projection !== 'globe' ||
+        zoom.current < SUBDIVISION_REACH ||
+        primedGesture.current ||
+        wanted.length > 0
+      )
+        return;
+      primedGesture.current = true;
+    } else {
+      primedGesture.current = false;
+    }
     // Nothing at all until the view is close enough for the layer to be worth
     // having. This is the first and cheapest of the four: a reader who never
     // zooms in never sends a request, the catalogue included.
@@ -1427,7 +1483,7 @@ export function RouteMap({
      * as of one just fetched, and a reader panning back onto the United
      * States is not asking for the "pop" `arrivedAt`'s own comment removed.
      */
-    if (!needsSettleWait(plan.countries, resolvedEver.current)) {
+    if (moving || !needsSettleWait(plan.countries, resolvedEver.current)) {
       apply();
       return;
     }
@@ -1447,7 +1503,7 @@ export function RouteMap({
     indexed.current = catalogue !== undefined;
     const handle = setTimeout(apply, first ? 0 : SETTLE_MS);
     return () => clearTimeout(handle);
-  }, [moving, painted, places, projection, catalogue]);
+  }, [moving, painted, places, projection, catalogue, zoom, wanted.length]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -1565,7 +1621,7 @@ export function RouteMap({
    * Called from `endGesture` for a rotate or pan drag and from `stepZoom`/`endGlide`
    * for a zoom glide — the two places that ever notice one just ended.
    */
-  function scheduleSettle() {
+  const scheduleSettle = useCallback(() => {
     if (settleTimer.current) clearTimeout(settleTimer.current);
     coarseUntil.current = performance.now() + SETTLE_MS;
     settleTimer.current = setTimeout(() => {
@@ -1580,7 +1636,7 @@ export function RouteMap({
       }
       commit();
     }, SETTLE_MS);
-  }
+  }, [commit, draw, narrow]);
 
   useEffect(() => {
     return () => {
@@ -1588,41 +1644,17 @@ export function RouteMap({
     };
   }, []);
 
-  /**
-   * What was under the pointer when it went down, and where.
-   *
-   * Selection is decided on the way *up*, not with an `onClick` on the arc.
-   * The stage captures the pointer as soon as a drag starts, and a captured
-   * pointer sends its click to the capturing element rather than to the path
-   * it began on — so the arc's own click handler is unreliable exactly when
-   * the map is being used. Comparing where the press started and ended also
-   * gives the distinction that actually matters: a press that stayed put is a
-   * choice, a press that travelled is a drag.
-   */
+  // Pointer capture retargets clicks to the stage, so remember the route on pointer down.
   const pressed = useRef<{ route: string | null; x: number; y: number } | null>(null);
 
-  /**
-   * Seat a one-finger drag at a point, whichever projection is showing.
-   *
-   * Its own function because a drag now begins in two places rather than one:
-   * a finger going down on a still map, and a pinch dropping back to a single
-   * finger. The second is the reason it takes a point rather than reading the
-   * event — what has to be re-seated there is where the surviving finger *is*,
-   * which is nowhere near where it first landed.
-   *
-   * Answers `false` when the globe cannot say what is under the point, which
-   * is a press outside the disc: there is nothing to turn, and the caller must
-   * not capture the pointer or claim the map is moving.
-   */
   function beginDrag(at: [number, number]): boolean {
     if (projection === 'globe') {
       const inverted = places.globe.invert?.(at);
       if (!inverted) return false;
       gesture.current = {
         kind: 'rotate',
-        v0: versor.cartesian(inverted),
-        q0: versor(rotation.current),
-        r0: [...rotation.current] as [number, number, number],
+        rotation: [...rotation.current],
+        anchor: globeAnchor(rotation.current, inverted),
       };
       return true;
     }
@@ -1631,30 +1663,15 @@ export function RouteMap({
     return true;
   }
 
-  /** The first two fingers down, in the order they landed, or nothing. */
-  function firstTwo(): [{ x: number; y: number }, { x: number; y: number }] | null {
-    const [a, b] = [...touches.current.values()];
-    return a && b ? [a, b] : null;
-  }
-
-  /**
-   * Measure the span between the first two fingers and make that the baseline.
-   *
-   * Called whenever the set of fingers changes rather than only when the
-   * second one lands, which is what makes the count changing under a live
-   * gesture free: a third finger arriving and one of three lifting both leave
-   * the ratio at exactly 1 for the frame they happen in, so neither is a jump.
-   */
-  function measurePinch(): boolean {
-    const two = firstTwo();
-    if (!two) return false;
-    const span = Math.hypot(two[1].x - two[0].x, two[1].y - two[0].y);
-    if (!(span > 0)) return false;
-    gesture.current = { kind: 'pinch', span };
+  function beginPinch(): boolean {
+    const pinch = measurePinch(touches.current);
+    if (!pinch) return false;
+    gesture.current = { kind: 'pinch', span: pinch.span };
     return true;
   }
 
   function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
+    cancelCamera();
     const { offsetX, offsetY } = event.nativeEvent;
     touches.current.set(event.pointerId, { x: offsetX, y: offsetY });
     // A new drag starting inside a previous gesture's settle window replaces
@@ -1671,7 +1688,7 @@ export function RouteMap({
       // the reader is scaling the map now rather than choosing a route, and
       // clearing this is what stops the pinch ending in an opened route.
       pressed.current = null;
-      if (!measurePinch()) return;
+      if (!beginPinch()) return;
       event.currentTarget.setPointerCapture(event.pointerId);
       setMoving(true);
       return;
@@ -1679,7 +1696,10 @@ export function RouteMap({
 
     const target = event.target as Element | null;
     pressed.current = {
-      route: target?.getAttribute?.('data-route') ?? null,
+      route:
+        target?.closest('[data-airport-route]')?.getAttribute('data-airport-route') ??
+        target?.getAttribute?.('data-route') ??
+        null,
       x: offsetX,
       y: offsetY,
     };
@@ -1695,30 +1715,19 @@ export function RouteMap({
 
     const finger = touches.current.get(event.pointerId);
     if (finger) {
+      if (held.kind !== 'pinch' && (finger.x !== offsetX || finger.y !== offsetY)) {
+        manuallyMoved.current[projection] = true;
+      }
       finger.x = offsetX;
       finger.y = offsetY;
     }
 
     if (held.kind === 'pinch') {
-      const two = firstTwo();
-      if (!two) return;
-      const span = Math.hypot(two[1].x - two[0].x, two[1].y - two[0].y);
-      if (!(span > 0)) return;
-      /*
-       * The baseline moves whether or not the scale did. `aimZoom` refuses a
-       * factor that would leave the target where it already is — at either end
-       * of the 1x–32x range, that is every event — and a baseline left behind
-       * at the ceiling would make the whole of the reader's spread have to be
-       * un-spread before the map answered again.
-       */
-      gesture.current = { kind: 'pinch', span };
-      /*
-       * The same door the wheel goes through, aimed at the midpoint between
-       * the fingers. That is the one point on the screen a pinch genuinely
-       * holds still, and it is what makes two fingers on a country keep that
-       * country between them instead of sliding it off the frame.
-       */
-      aimZoom(span / held.span, [(two[0].x + two[1].x) / 2, (two[0].y + two[1].y) / 2]);
+      const pinch = measurePinch(touches.current);
+      if (!pinch) return;
+      // Advance the baseline even at a zoom limit so reversing direction works immediately.
+      gesture.current = { kind: 'pinch', span: pinch.span };
+      aimZoom(pinch.span / held.span, pinch.midpoint);
       return;
     }
 
@@ -1729,14 +1738,8 @@ export function RouteMap({
       return;
     }
 
-    const inverted = places.globe.rotate(held.r0).invert?.([offsetX, offsetY]);
-    if (!inverted) return;
-    const next = versor.rotation(
-      versor.multiply(held.q0, versor.delta(held.v0, versor.cartesian(inverted))),
-    );
-    // The third angle is dropped so the horizon stays level. Letting it drift
-    // makes the globe feel like it is tumbling rather than turning.
-    rotation.current = [next[0], next[1], 0];
+    const inverted = places.globe.rotate(held.rotation).invert?.([offsetX, offsetY]);
+    if (inverted) rotation.current = rotateToPoint(held.anchor, inverted);
   }
 
   /** A press that has not travelled far enough to be a drag. */
@@ -1748,44 +1751,27 @@ export function RouteMap({
     pressed.current = null;
     if (press && event.type === 'pointerup') {
       const { offsetX, offsetY } = event.nativeEvent;
-      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) onSelect(press.route);
+      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) {
+        onSelect(press.route);
+        if (press.route && press.route === selectedId) setFocusRequest((count) => count + 1);
+      }
     }
     const held = gesture.current;
     if (!held) return;
     event.currentTarget.releasePointerCapture?.(event.pointerId);
 
-    /*
-     * A finger leaving a pinch is not the gesture ending — it is the gesture
-     * becoming a different one, and the map has to carry on from where it is.
-     * Three fingers down to two re-measures the span; two down to one seats a
-     * drag on where the surviving finger is *now*, which is the whole of what
-     * keeps the globe from lurching: a rotate seated on where that finger
-     * first landed would turn the map by everything it travelled during the
-     * pinch, in the frame after the lift.
-     */
+    // Re-anchor to the fingers that remain after the lift.
     if (held.kind === 'pinch') {
-      if (touches.current.size > 1 && measurePinch()) return;
+      if (touches.current.size > 1 && beginPinch()) return;
       const [surviving] = touches.current.values();
       if (surviving && beginDrag([surviving.x, surviving.y])) return;
     }
 
     gesture.current = null;
     setMoving(false);
-    // The fingers stop where they stop, so the scale goes where they asked
-    // rather than a hair short of it — the same debt `endGlide` settles for a
-    // wheel gesture that has run out of notches.
-    // Lifting the first finger changes a pinch into a rotate/pan. The last
-    // lift must still finish its zoom on phones, or `zoomGliding` can keep
-    // the globe's internal borders suppressed after all fingers are gone.
+    // The last phone pointer may finish as a drag after its partner lifted.
     if (held.kind === 'pinch' || (narrow && touches.current.size === 0)) endGlide();
-    // A pinch turned the globe as well as scaling it: `applyZoom` re-anchors
-    // the midpoint on every frame, and on a sphere that is a rotation. So it
-    // settles for the same reason a drag does, and it settles even when
-    // `endGlide` found the scale already arrived and had nothing to snap.
-    // A flat-map pan hides the same detail while it moves, so it settles the
-    // same way: one beat before the borders come back, not inside the frame
-    // the finger lifts on.
-    if (held.kind === 'rotate' || held.kind === 'pinch' || held.kind === 'pan') scheduleSettle();
+    scheduleSettle();
     draw();
     commit();
   }
@@ -1810,18 +1796,7 @@ export function RouteMap({
     if (projection === 'globe') {
       const nowThere = places.globe.invert?.(pinned.at);
       if (!nowThere || !Number.isFinite(nowThere[0])) return;
-      const turned = versor.rotation(
-        versor.multiply(
-          versor(rotation.current),
-          // `delta(from, to)` turns the globe so `from` lands where `to` is.
-          // The pinned place has to end up where the cursor is, and what sits
-          // under the cursor right now is `nowThere`.
-          versor.delta(versor.cartesian(pinned.geo), versor.cartesian(nowThere)),
-        ),
-      );
-      // The third angle is dropped for the same reason as in a drag: letting
-      // it drift makes the globe tumble rather than turn.
-      rotation.current = [turned[0], turned[1], 0];
+      rotation.current = rotateToPoint(globeAnchor(rotation.current, pinned.geo), nowThere);
     } else {
       const where = places.mercator(pinned.geo);
       if (!where) return;
@@ -1849,6 +1824,22 @@ export function RouteMap({
    * gesture started.
    */
   function stepZoom(elapsed: number) {
+    const focus = camera.current;
+    if (focus) {
+      focus.elapsed += elapsed;
+      const t = Math.min(1, focus.elapsed / 550);
+      const progress = t * t * (3 - 2 * t);
+      zoom.current = focus.startZoom * (zoomTarget.current / focus.startZoom) ** progress;
+      focus.move(progress, zoom.current);
+      if (t === 1) {
+        zoom.current = zoomTarget.current;
+        manuallyMoved.current[projection] = false;
+        camera.current = null;
+        scheduleSettle();
+        setMoving(false);
+      }
+      return true;
+    }
     if (zoom.current === zoomTarget.current) return false;
     applyZoom(approach(zoom.current, zoomTarget.current, elapsed));
     if (zoom.current === zoomTarget.current) {
@@ -1904,8 +1895,10 @@ export function RouteMap({
 
   /** Ask for a new scale, pinned to a point, and let the easing take it there. */
   function aimZoom(factor: number, at: [number, number]) {
+    cancelCamera();
     const next = Math.min(ZOOM.max, Math.max(ZOOM.min, zoomTarget.current * factor));
     if (next === zoomTarget.current) return false;
+    manuallyMoved.current[projection] = true;
 
     const shown = projection === 'globe' ? places.globe : places.mercator;
     const geo = shown.invert?.(at);
@@ -1926,28 +1919,175 @@ export function RouteMap({
    */
   const wheelStop = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  /*
-   * The handler goes through a ref so the listener itself can be attached
-   * once. It closes over `zoomAbout`, which is rebuilt on every render — an
-   * effect with no dependency array would therefore detach and reattach a
-   * listener sixty times a second during a drag, on the one component whose
-   * whole point is that a drag stays smooth.
-   */
+  useLayoutEffect(() => {
+    const pointers = touches.current;
+    return () => {
+      if (wheelStop.current) clearTimeout(wheelStop.current);
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      pointers.clear();
+      pressed.current = null;
+      gesture.current = null;
+      anchor.current = null;
+      zoomTarget.current = zoom.current;
+      setMoving(false);
+    };
+  }, [zoom, zoomTarget]);
+
+  const cancelCamera = useCallback(() => {
+    if (!camera.current) return;
+    camera.current = null;
+    zoomTarget.current = zoom.current;
+    setMoving(false);
+  }, [zoom, zoomTarget]);
+
+  const route = selectedArcs[0]?.route;
+  const [fromLon, fromLat] = route?.from ?? [];
+  const [toLon, toLat] = route?.to ?? [];
+  const flatWidth = projection === 'mercator' ? painted.size.width : 0;
+  const flatHeight = projection === 'mercator' ? painted.size.height : 0;
+  useLayoutEffect(() => {
+    const lines = stopRoutes.map((stop) => stop.points);
+    const selection = JSON.stringify([
+      selectedId,
+      fromLon,
+      fromLat,
+      toLon,
+      toLat,
+      flightFocus,
+      lines,
+      showDirect,
+      focusRequest,
+    ]);
+    const previous = previousView.current;
+    const view = { projection, selection, width: flatWidth, height: flatHeight };
+    if (previous?.selection !== selection) manuallyMoved.current[projection] = false;
+    const switching = previous?.projection !== projection && previous?.selection === selection;
+    const resizing =
+      previous?.projection === projection &&
+      previous.selection === selection &&
+      (previous.width !== flatWidth || previous.height !== flatHeight);
+    if (fromLon == null || fromLat == null || toLon == null || toLat == null) {
+      previousView.current = view;
+      return;
+    }
+    if (resizing && manuallyMoved.current[projection]) {
+      previousView.current = view;
+      return;
+    }
+    const from: LngLat = [fromLon, fromLat];
+    const to: LngLat = [toLon, toLat];
+    if (lines.length && showDirect && flightFocus !== 'connection') lines.push([from, to]);
+    const itineraries = lines.length
+      ? { type: 'MultiLineString' as const, coordinates: lines }
+      : null;
+    const [lon, lat] = itineraries ? geoCentroid(itineraries) : geoInterpolate(from, to)(0.5);
+    let move: (progress: number, zoom: number) => void;
+    let scale: number;
+    if (projection === 'globe') {
+      const radius = itineraries
+        ? Math.min(
+            Math.PI / 2,
+            Math.max(
+              ...itineraries.coordinates.flat().map((point) => geoDistance([lon, lat], point)),
+            ),
+          )
+        : geoDistance(from, to) / 2;
+      scale = Math.min(16, Math.max(ZOOM.min, 0.9 / Math.max(0.01, Math.sin(radius))));
+      const rotate = versor.interpolate(rotation.current, [-lon, -lat, 0]);
+      move = (progress) => {
+        rotation.current = rotate(progress);
+      };
+    } else {
+      if (!flatWidth || !flatHeight) return;
+      // Put the map seam opposite the route before measuring its projected arc.
+      const target = geoMercator().rotate([-lon, 0]).scale(1).translate([0, 0]);
+      const [[left, top], [right, bottom]] = geoPath(target).bounds(
+        itineraries ?? greatCircle(from, to),
+      );
+      const base = mercatorBaseScale(flatWidth, flatHeight);
+      const fitScale = Math.min(flatWidth / (right - left), flatHeight / (bottom - top));
+      scale = Math.max(ZOOM.min, Math.min(ZOOM.max, (0.8 * fitScale) / base));
+      const targetX = -(left + right) / 2;
+      const targetY = -(top + bottom) / 2;
+      const startYaw = places.mercator.rotate()[0];
+      const yawDelta = ((-lon - startYaw + 540) % 360) - 180;
+      const startX = pan.current.x / (base * zoom.current);
+      const startY = pan.current.y / (base * zoom.current);
+      move = (progress, zoom) => {
+        places.mercator.rotate([startYaw + yawDelta * progress, 0]);
+        pan.current = {
+          x: (startX + (targetX - startX) * progress) * base * zoom,
+          y: (startY + (targetY - startY) * progress) * base * zoom,
+        };
+      };
+    }
+    previousView.current = view;
+    if (wheelStop.current) clearTimeout(wheelStop.current);
+    anchor.current = null;
+    zoomTarget.current = scale;
+    // An untouched projection is already framed on its first visible paint.
+    if (resizing || (switching && !manuallyMoved.current[projection])) {
+      zoom.current = scale;
+      move(1, scale);
+      latestDraw.current();
+      commit();
+      return;
+    }
+    if (switching) {
+      // Paint the saved manual view before starting its return on the next frame.
+      latestDraw.current();
+      commit();
+    }
+    camera.current = {
+      move,
+      startZoom: zoom.current,
+      elapsed: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 550 : 0,
+    };
+    const frame = requestAnimationFrame(() => {
+      if (camera.current) setMoving(true);
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelCamera();
+    };
+  }, [
+    selectedId,
+    flightFocus,
+    stopRoutes,
+    showDirect,
+    projection,
+    fromLon,
+    fromLat,
+    toLon,
+    toLat,
+    focusRequest,
+    flatWidth,
+    flatHeight,
+    places,
+    zoom,
+    zoomTarget,
+    commit,
+    cancelCamera,
+  ]);
+
+  // Let the last wheel or keyboard step finish easing before drawing its final scale.
+  function zoomAndSettle(factor: number, at: [number, number]) {
+    if (!aimZoom(factor, at)) return false;
+    setMoving(true);
+    if (wheelStop.current) clearTimeout(wheelStop.current);
+    wheelStop.current = setTimeout(() => {
+      latestEnd.current();
+      setMoving(false);
+    }, 320);
+    return true;
+  }
+
   function onWheel(event: WheelEvent) {
     event.preventDefault();
     // Exponential in the delta, so a trackpad's few pixels and a mouse notch's
     // hundred read as the same gesture at different speeds.
     const factor = Math.exp(-event.deltaY * WHEEL_RATE);
-    if (!aimZoom(factor, [event.offsetX, event.offsetY])) return;
-    setMoving(true);
-    if (wheelStop.current) clearTimeout(wheelStop.current);
-    // Four and a half time constants past the last notch, which is 99% of the
-    // way — and `endGlide` puts the last 1% where it was going rather than
-    // leaving it to whatever wakes the loop next.
-    wheelStop.current = setTimeout(() => {
-      latestEnd.current();
-      setMoving(false);
-    }, 320);
+    zoomAndSettle(factor, [event.offsetX, event.offsetY]);
   }
 
   /*
@@ -1980,24 +2120,10 @@ export function RouteMap({
     };
   }, []);
 
-  /**
-   * One rung of zoom about the middle of the frame, eased like a wheel notch.
-   *
-   * The middle is the only honest anchor for a key press: it says how far, not
-   * where, and picking any other point would invent a place the reader did not
-   * indicate. The 320ms grace and `endGlide` are the wheel's own ending,
-   * borrowed whole rather than reimplemented at a second size.
-   */
   function stepFromCentre(factor: number) {
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
-    if (!aimZoom(factor, [rect.width / 2, rect.height / 2])) return;
-    setMoving(true);
-    if (wheelStop.current) clearTimeout(wheelStop.current);
-    wheelStop.current = setTimeout(() => {
-      latestEnd.current();
-      setMoving(false);
-    }, 320);
+    if (!zoomAndSettle(factor, [rect.width / 2, rect.height / 2])) return;
     draw();
     commit();
   }
@@ -2132,7 +2258,7 @@ export function RouteMap({
    * covering the thing being decorated.
    */
   const claimed: Boxed[] = [];
-  for (const { route } of arcs) {
+  for (const { route } of endpointArcs) {
     for (const [point, code] of [
       [route.from, route.origin],
       [route.to, route.destination],
@@ -2246,6 +2372,7 @@ export function RouteMap({
       <div
         ref={stageRef}
         data-airfare-map
+        data-projection={projection}
         className={`${styles.stage} ${styles.grabbable}`}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -2274,27 +2401,6 @@ export function RouteMap({
           ))}
         </div>
 
-        {/*
-          The globe and its outlines are bundled with the page, so the map is
-          drawn at once and never waits behind a placeholder; only the route
-          lines arrive with the data. A failed airport read is a strip along
-          the stage's foot rather than a cover, so the globe stays usable.
-        */}
-        {error ? (
-          <div
-            className={styles.failure}
-            role="alert"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <p>Could not load map data.</p>
-            {onRetry ? (
-              <Button size="small" onClick={onRetry}>
-                Retry map
-              </Button>
-            ) : null}
-          </div>
-        ) : null}
-
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
         <svg
           className={`${styles.overlay} ${moving ? '' : styles.settled}`}
@@ -2316,7 +2422,7 @@ export function RouteMap({
             </text>
           ))}
 
-          {selectedArcs.map(({ route, line }) => {
+          {directArcs.map(({ route, line }) => {
             /*
              * `wearing`, not `leading` — the first watch in watchlist order,
              * and the one thing about this arc that nothing moves.
@@ -2530,7 +2636,7 @@ export function RouteMap({
             );
           })}
 
-          {arcs.flatMap(({ route }) =>
+          {endpointArcs.flatMap(({ route }) =>
             (
               [
                 [route.from, route.origin, true],
@@ -2554,7 +2660,22 @@ export function RouteMap({
                */
               const departure = isOrigin || route.bothWays;
               return (
-                <g key={`${route.id}-${code}`} style={{ opacity: surfaceOpacity(point) }}>
+                <g
+                  key={`${route.id}-${code}`}
+                  style={{ opacity: surfaceOpacity(point) }}
+                  data-airport-route={
+                    !isGlobe || geoDistance(point, [-centre[0], -centre[1]]) < Math.PI / 2
+                      ? nextWatch(route, selectedId)
+                      : undefined
+                  }
+                >
+                  <rect
+                    className={styles.airportTarget}
+                    x={xy[0] - 8}
+                    y={xy[1] - 9}
+                    width={20 + code.length * 7}
+                    height={18}
+                  />
                   <circle
                     cx={xy[0]}
                     cy={xy[1]}

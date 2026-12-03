@@ -7,7 +7,6 @@
 }
 
 .plotArea {
-  position: relative;
   min-width: 0;
 }
 
@@ -17,6 +16,14 @@
   height: auto;
   /* The crosshair follows a dragging finger instead of scrolling the page. */
   touch-action: none;
+}
+
+.chart[data-zoomed] {
+  cursor: grab;
+}
+
+.chart[data-zoomed]:active {
+  cursor: grabbing;
 }
 
 .chart:focus-visible {
@@ -36,17 +43,11 @@
   opacity: 0.55;
 }
 
-/*
- * The anchor is a modifier here for the same reason it is on `.tagText`: this
- * class carried `text-anchor: end`, which overrode the `textAnchor="start"` on
- * the first label of the time axis and drew it leftwards from the plot's edge,
- * on top of the price ticks. Price ticks want `end`, the opening time label
- * wants `start`, so neither can be the shared default.
- */
 .axis {
   font-family: var(--font-sans);
-  font-size: 10px;
-  fill: var(--color-muted);
+  font-size: inherit;
+  font-weight: 600;
+  fill: var(--color-text);
 }
 
 /* Our own observations: filled range, solid median. */
@@ -130,67 +131,6 @@
   opacity: 0.7;
 }
 
-.tag {
-  fill: var(--color-text);
-}
-
-/*
- * The price plate when it is reading the provider's line rather than ours.
- *
- * Same grammar as the series themselves, one step up: `.middle` is a solid
- * accent stroke and its plate is a solid fill, `.baseline` is a muted 5-4 dash
- * and its plate is an outline in that same dash on the chart's own surface.
- * The plate has room for a figure and nothing else — the margin is 76 view
- * units and `S/12,458.00` fills it — so a word beside the number was never
- * available, and treatment is the only attribution ink can carry here. Every
- * reading that does not go through ink says it in words instead: the chart's
- * accessible name, the live region, and the row under the plot.
- *
- * Declared after `.tag` deliberately. These are single-class selectors of equal
- * specificity, so source order is what decides, and the same ordering guard the
- * `.tagText` comment records applies unchanged.
- */
-.tagBaseline {
-  fill: var(--color-surface);
-  stroke: var(--color-muted);
-  stroke-width: 1.4;
-  stroke-dasharray: 5 4;
-}
-
-/*
- * Deliberately no `text-anchor` here. A CSS declaration beats a presentation
- * attribute whatever its specificity, so an anchor on this shared class
- * silently overrode the `textAnchor` the time label was drawn with, and the
- * leading `0` of `07-27` was painted nine units outside its own plate onto the
- * dark plot. The anchor is a modifier class now, picked by whichever tag is
- * being drawn, so the plate and the label are decided in one language.
- *
- * The modifiers are declared after this rule on purpose: they are single class
- * selectors of equal specificity, so source order is what decides, and a
- * `text-anchor` added back here would still lose to the one the element asked
- * for. Nothing in jsdom applies these rules, so that ordering is the guard
- * rather than a test.
- */
-.tagText {
-  font-family: var(--font-sans);
-  font-size: 10px;
-  fill: var(--color-surface);
-}
-
-/*
- * On an outlined plate the label cannot stay `--color-surface`: that is the
- * plate's own fill now, and the figure would be invisible. Muted is what the
- * provider's line and the axis ticks are already drawn in, so the plate reads
- * as one of them rather than as a broken version of ours.
- */
-.tagTextBaseline {
-  fill: var(--color-muted);
-}
-
-.tagStart {
-  text-anchor: start;
-}
-
 .tagMiddle {
   text-anchor: middle;
 }
@@ -199,11 +139,9 @@
   text-anchor: end;
 }
 
-/* The readout borrows the axis edge instead of reserving an idle row. */
 .readout {
-  position: absolute;
-  inset-inline: 0;
-  bottom: 0;
+  font-variant-numeric: tabular-nums;
+  min-height: 1.5rem;
   margin: 0;
   display: flex;
   flex-wrap: wrap;
@@ -221,17 +159,6 @@
   visibility: hidden;
 }
 
-.readout strong {
-  font-variant-numeric: tabular-nums;
-}
-
-/*
- * The figure that is currently on the price axis, marked in the row where a
- * reader checks what they just read off it. Underlined rather than coloured or
- * bolded: this row already spends colour on "muted means secondary", and both
- * figures in it are equally real — one of them is simply the one the plate is
- * showing.
- */
 .onAxis {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -248,29 +175,6 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
-}
-
-/* Only an answered but empty board needs a key beside this chart. */
-.legend {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px 20px;
-  font-size: 0.76rem;
-  color: var(--color-muted);
-}
-
-.legend span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.legend i {
-  width: 18px;
-  height: 3px;
-  border-radius: 2px;
-  flex: none;
 }
 
 /*
@@ -298,13 +202,6 @@
   fill: var(--color-muted);
 }
 
-.keyUnsold i {
-  width: 7px;
-  height: 7px;
-  border-radius: 0;
-  background: var(--color-muted);
-}
-
 /* Airfare phone layout; desktop declarations above remain unchanged. */
 @media (max-width: 640px) {
   .figure {
@@ -313,16 +210,6 @@
   .chart {
     /* This chart reads points; it has no pan/zoom gesture to claim. */
     touch-action: pan-y pinch-zoom;
-  }
-  .axis,
-  .tagText {
-    font-size: 16px;
-  }
-  .tagEnd {
-    font-size: 14px;
-  }
-  .legend {
-    display: none;
   }
   .readout {
     padding: 2px 10px;

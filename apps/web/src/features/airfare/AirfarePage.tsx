@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
-  formatFlightMonth,
   monthOf,
   openingMonth,
   readingMonth,
@@ -10,6 +9,7 @@ import {
 } from '@/features/airfare/data/fareRoutes';
 import { useAirports } from '@/features/airfare/hooks/useAirports';
 import { useFareCalendar } from '@/features/airfare/hooks/useFareCalendar';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { useFareProjections } from '@/features/airfare/hooks/useFareProjections';
 import { useFarePreload } from '@/features/airfare/hooks/useFarePreload';
 import { useFareRoutes } from '@/features/airfare/hooks/useFareRoutes';
@@ -18,8 +18,13 @@ import { useRouteCollection } from '@/features/airfare/hooks/useRouteCollection'
 import { useRouteView } from '@/features/airfare/hooks/useRouteView';
 import { bucketKey, periodBounds, type Granularity } from '@/features/airfare/lib/buckets';
 import { airportPoint, legKey, pairKey, routeGeometries } from '@/features/airfare/lib/geo';
+import {
+  flightPoints,
+  scatterWindow,
+  type ScatterPoint,
+} from '@/features/airfare/lib/flightScatter';
+import { filterBoards, matchesStops, type StopFilter } from '@/features/airfare/lib/stopFilter';
 import { routeColour } from '@/features/airfare/lib/palette';
-import { pairReference } from '@/features/airfare/lib/pairReference';
 import {
   cheapestDeparture,
   monthInsights,
@@ -27,8 +32,6 @@ import {
   snapshotsForMonths,
 } from '@/features/airfare/lib/series';
 import { AnalysisPanel, ANALYSIS_PANEL_ID } from '@/features/airfare/ui/AnalysisPanel';
-import { FlightTable } from '@/features/airfare/ui/FlightTable';
-import { ProjectedFlightTable } from '@/features/airfare/ui/ProjectedFlightTable';
 import { RouteDetail } from '@/features/airfare/ui/RouteDetail';
 import { RouteList } from '@/features/airfare/ui/RouteList';
 import { RouteMap, type Projection } from '@/features/airfare/ui/RouteMap';
@@ -57,14 +60,30 @@ function todayIso(): string {
 }
 
 export function AirfarePage() {
-  // Read once per mount rather than per render: a value that changes mid-render
-  // would make the "already departed" test flip under a route the reader is
-  // looking at, and nothing here needs the clock to be live.
-  const [today] = useState(todayIso);
+  const [today, setToday] = useState(todayIso);
+  useEffect(() => {
+    let timer: number;
+    function refreshDay() {
+      window.clearTimeout(timer);
+      const nextMidnight = new Date();
+      nextMidnight.setHours(24, 0, 0, 0);
+      setToday(todayIso());
+      timer = window.setTimeout(refreshDay, nextMidnight.getTime() - Date.now());
+    }
+    refreshDay();
+    document.addEventListener('visibilitychange', refreshDay);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', refreshDay);
+    };
+  }, []);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   /* The editor follows the selected watch; changing or clearing it discards the draft. */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [projection, setProjection] = useState<Projection>('globe');
+  const [pinnedFlight, setPinnedFlight] = useState<ScatterPoint | null>(null);
+  const [stopFilter, setStopFilter] = useState<StopFilter>('All');
+  const byStops = stopFilter !== 'All';
 
   const watchlist = useFareRoutes();
   useFarePreload(watchlist.routes, today, selectedId);
@@ -169,13 +188,7 @@ export function AirfarePage() {
    * How this route was last read: its period, its place in the archive, and its
    * zoom.
    *
-   * Here rather than in the analysis panel because the flight table under that
-   * panel is grouped by the same period — two owners would let the chart and the
-   * table disagree about what a week is. Per route rather than per page because
-   * a watch is what the reader is comparing: opening a second one and coming
-   * back should leave the first as it was, which is a thing the old single
-   * granularity and the panel's own cleared-on-change anchor together could not
-   * do.
+   * Keep these controls per route so switching back restores its last reading.
    *
    * The month goes down with the key because it is what a route that has never
    * been opened is read as — `a-watch-opens-on-its-own-month`. A watch holds
@@ -219,6 +232,7 @@ export function AirfarePage() {
   // chosen — and the panel stays a component that is handed everything it
   // draws. `useFareCalendar` records why it is not gated on the open view.
   const calendar = useFareCalendar(selected);
+  const historyLoading = selected !== null && history.data === undefined;
 
   /*
    * What this route is being read as: one of its months — 12.260.
@@ -250,12 +264,38 @@ export function AirfarePage() {
       selected && reading && history.data ? snapshotsFor(history.data.latestBoards, reading) : [],
     [history.data, selected, reading],
   );
-  const viaSequences = history.data?.viaSequences ?? EMPTY_VIA_SEQUENCES;
-  // A selected month is the only time its intermediate airports matter. The
-  // default map remains a city-pair map and requests no extra coordinates.
-  const viaCodes = useMemo(() => [...new Set(viaSequences.flat())].sort(), [viaSequences]);
+  const allBoards = history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS;
+  const currentSnapshots = useMemo(
+    () => filterBoards(allBoards, stopFilter),
+    [allBoards, stopFilter],
+  );
+  const monthFlights = useMemo(
+    () => (reading ? flightPoints(currentSnapshots, scatterWindow(reading, 'month')) : []),
+    [currentSnapshots, reading],
+  );
+  const focusedFlight =
+    pinnedFlight && matchesStops(pinnedFlight.transfers, stopFilter) ? pinnedFlight : null;
+  const mapFlights = useMemo(
+    () => (focusedFlight ? [focusedFlight] : monthFlights),
+    [focusedFlight, monthFlights],
+  );
+  const viaSequences = useMemo(() => {
+    const sequences = new Map<string, string[]>();
+    for (const { transfers, viaPoints } of mapFlights) {
+      if (transfers > 0 && Array.isArray(viaPoints) && viaPoints.length === transfers) {
+        sequences.set(viaPoints.join('>'), viaPoints);
+      }
+    }
+    return [...sequences.values()];
+  }, [mapFlights]);
+  // Keep the month's airport lookup warm as the filter changes. A pinned flight
+  // from a neighbouring month can contribute additional airports.
+  const monthSequences = history.data?.viaSequences ?? EMPTY_VIA_SEQUENCES;
+  const viaCodes = useMemo(
+    () => [...new Set([...monthSequences.flat(), ...viaSequences.flat()])].sort(),
+    [monthSequences, viaSequences],
+  );
   const airports = useAirports(viaCodes);
-  const retryAirports = airports.refetch;
 
   /*
    * The same archive narrowed to the whole watch, for chart B.
@@ -270,11 +310,14 @@ export function AirfarePage() {
    */
   const watchedSnapshots = useMemo(
     () =>
-      snapshotsForMonths(
-        [...(history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS), ...secondaryBoards],
-        watchedMonths,
+      filterBoards(
+        snapshotsForMonths(
+          [...(history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS), ...secondaryBoards],
+          watchedMonths,
+        ),
+        stopFilter,
       ),
-    [history.data, secondaryBoards, watchedMonths],
+    [history.data, secondaryBoards, watchedMonths, stopFilter],
   );
   const confirmedEmptyDates = useMemo(
     () =>
@@ -314,32 +357,18 @@ export function AirfarePage() {
       followMonth(frameMonth);
     }
   };
-  /*
-   * What this city pair usually costs — a whole-pair server summary, rather
-   * than a calculation over the bounded snapshots used by the charts.
-   *
-   * The summary stays independent of the watched snapshot months and active
-   * `departure`, so its median still describes the pair instead of the frame.
-   *
-   * Dated with `todayIso`, which is the same clock the add form's earliest
-   * departure uses: this figure is worked out afresh every time the page is
-   * read, and the date is how it admits that.
-   */
-  const reference = useMemo(
-    () => pairReference(history.data?.pairReference ?? null, today),
-    [history.data, today],
-  );
+  const allLatest = useMemo(() => cheapestDeparture(allBoards), [allBoards]);
+  const allInsights = useMemo(() => monthInsights(allBoards, allLatest), [allBoards, allLatest]);
+  const allUsual = allInsights?.typical ?? null;
+  const reference = useMemo(() => {
+    return allUsual !== null && reading ? { value: allUsual, month: reading } : null;
+  }, [allUsual, reading]);
 
   // The detail panel says "Cheapest now", so its candidate boards must be
   // confirmed current. The price-history chart still reads `snapshots`.
-  const currentSnapshots = useMemo(
-    () => history.data?.currentBoards ?? EMPTY_FARE_SNAPSHOTS,
-    [history.data],
-  );
-  const latest = useMemo(() => cheapestDeparture(currentSnapshots), [currentSnapshots]);
-  const insights = useMemo(
-    () => monthInsights(currentSnapshots, latest),
-    [currentSnapshots, latest],
+  const latest = useMemo(
+    () => (byStops ? cheapestDeparture(currentSnapshots) : allLatest),
+    [byStops, currentSnapshots, allLatest],
   );
   const health = history.data?.health ?? null;
   const stopRoutes = useMemo(() => {
@@ -433,38 +462,8 @@ export function AirfarePage() {
   }, [watchlist.routes]);
 
   /*
-   * The open route's two cities, read straight from the airports.
-   *
-   * This used to come off the drawn geometry, and it cannot any more: an arc
-   * names the leg it is currently flowing along, and only the arc holding the
-   * open watch is guaranteed to be flowing along that one. The detail panel
-   * underneath says "Santiago to Lima" about the route the reader has open, so
-   * it has to ask about that route rather than about the line drawn for its
-   * pair — a question that stays answerable while the watchlist is loading and
-   * there is no geometry at all.
-   *
-   * Asking the airport table directly is also the simpler question. The map's
-   * geometry was only ever a place these two strings happened to be sitting.
-   */
-  const cities = useMemo(() => {
-    const known = airports.data;
-    if (!selected || !known) return { from: null, to: null };
-    return {
-      from: known.get(selected.origin)?.city ?? null,
-      to: known.get(selected.destination)?.city ?? null,
-    };
-  }, [airports.data, selected]);
-
-  /*
-   * The open route as the two panels that link out to airlines need it.
-   *
-   * Assembled once here rather than twice at the two call sites, because the
-   * country is the awkward half: a `FareRoute` carries the city pair and
-   * nothing else, and which storefront a carrier's booking search opens in is
-   * decided by the origin airport's country, which lives on the airports table
-   * this page already holds for the map. Two copies of that lookup would be two
-   * places for the chart and the table to start disagreeing about whether a
-   * flight is reachable.
+   * The departure chart needs the origin airport's country to link to the
+   * airline's booking storefront.
    *
    * Memoised because the chart depends on its identity: it is a dependency of
    * the memo that builds ~899 `<circle>` elements, and a fresh literal each
@@ -486,13 +485,20 @@ export function AirfarePage() {
   );
 
   // Chart navigation must not redraw the globe when its inputs are unchanged.
+  const flightFocus = focusedFlight
+    ? focusedFlight.transfers === 0
+      ? 'direct'
+      : 'connection'
+    : null;
+  const showDirect = mapFlights.some((flight) => flight.transfers === 0);
   const map = useMemo(
     () => (
       <RouteMap
-        error={airports.isError}
-        onRetry={() => void retryAirports()}
         routes={geometries}
         stopRoutes={stopRoutes}
+        flightFocus={flightFocus}
+        showDirect={showDirect}
+        stopFilter={stopFilter}
         selectedId={selectedKey}
         onSelect={(id) => {
           if (id === null) return;
@@ -504,57 +510,21 @@ export function AirfarePage() {
         onProjectionChange={setProjection}
       />
     ),
-    [geometries, stopRoutes, selectedKey, colours, projection, airports.isError, retryAirports],
+    [geometries, stopRoutes, flightFocus, showDirect, stopFilter, selectedKey, colours, projection],
   );
 
   return (
     <section className={styles.page} aria-label="Airfare">
-      {/*
-        A title and nothing beside it.
-
-        The page-wide "Collect now" is withdrawn rather than fixed. It had been
-        wrong since 12.210 in a way that is invisible from the outside: the
-        press used to hold the connection open for the length of the pass, and
-        once the pass moved onto the server's own task the same call returned in
-        milliseconds — so the button flashed "Collecting…" for an instant, the
-        archive's queries were invalidated at the moment the pass *started* and
-        refetched exactly what was already on screen, and the "Last collection"
-        panel underneath described a pass with no results in it yet, every time.
-
-        What replaced it is per-row and was always the better shape. A press on
-        a row says which month it means; this one meant "everything", which the
-        server was going to reduce to whatever the cadence allowed anyway, and
-        the reader could not see which part of "everything" was moving. The row
-        watches its own pass to the end and draws it.
-      */}
-
-      {/*
-        The map, watchlist and flight details are grid children in a fixed row.
-        The list spends that height
-        inside its own scroller rather than making the row taller.
-      */}
       <div className={styles.top}>
         <Panel
-          className={`${styles.tall} ${styles.panel} ${styles.visualPanel} ${styles.mapPanel}`}
-        >
-          {map}
-          {undrawn > 0 ? (
-            <p className={styles.note}>
-              {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
-              route&rsquo;s first collection.
-            </p>
-          ) : null}
-        </Panel>
-
-        <Panel
-          className={`${styles.tall} ${styles.panel} ${styles.routesPanel}`}
+          className={styles.routesPanel}
           onClick={(event) => {
             if (event.target !== event.currentTarget) return;
             setSelectedId(null);
             setEditingId(null);
           }}
         >
-          {(watchlist.saveState === 'failed' || watchlist.saveState === 'blocked') && (
+          {watchlist.saveState === 'failed' && (
             <SaveStatus state={watchlist.saveState} onRetry={watchlist.retrySave} />
           )}
           <RouteList
@@ -563,8 +533,7 @@ export function AirfarePage() {
               background refetch of a watchlist already on screen keeps its
               rows rather than flashing the skeleton over them.
             */
-            loading={watchlist.isFetching && !watchlist.isError && watchlist.routes.length === 0}
-            error={watchlist.isError}
+            loading={watchlist.loading}
             routes={watchlist.routes}
             colours={colours}
             selectedId={selectedKey}
@@ -652,170 +621,86 @@ export function AirfarePage() {
             }}
             onMove={(from, to) => void watchlist.move(from, to)}
           />
+          <section aria-label="Flight details">
+            <RouteDetail
+              route={selected}
+              latest={latest}
+              insights={allInsights}
+              health={health}
+              /* A pending archive is not an empty one; keep the detail's loading copy honest. */
+              loading={historyLoading}
+            />
+          </section>
         </Panel>
 
-        <Panel className={`${styles.tall} ${styles.panel}`}>
-          <h2 className={styles.panelTitle}>Flight details</h2>
-          <RouteDetail
+        <Panel className={styles.mapPanel}>
+          {map}
+          {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.loading && (
+            <p className={styles.note} role="status">
+              Stop locations unavailable for this flight.
+            </p>
+          )}
+          {airports.loading ? (
+            <div role="status" aria-label="Loading map routes">
+              <Skeleton width="40%" height={12} />
+            </div>
+          ) : undrawn > 0 ? (
+            <p className={styles.note}>
+              {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
+              route&rsquo;s first collection.
+            </p>
+          ) : null}
+        </Panel>
+
+        <Panel
+          id={ANALYSIS_PANEL_ID}
+          className={styles.analysisPanel}
+          aria-busy={history.isPreviousData}
+        >
+          <AnalysisPanel
+            stopFilter={stopFilter}
+            onStopFilterChange={setStopFilter}
+            onPinnedFlightChange={setPinnedFlight}
+            detailExpired={history.data?.retention?.detailExpired ?? false}
+            updatingMonth={history.isPreviousData ? activeMonth : null}
+            unavailableMonths={unavailableMonths}
+            historyLoading={historyLoading}
             route={selected}
             month={reading}
-            latest={latest}
-            insights={insights}
-            health={health}
-            availabilityKnown={history.data?.availabilityKnown ?? false}
-            detailExpired={history.data?.retention?.detailExpired ?? false}
-            cities={cities}
-            /* A pending archive is not an empty one; keep the detail's loading copy honest. */
-            loading={history.isPending}
-          />
-        </Panel>
-
-        {/*
-          "Last collection" stood here and is withdrawn with the button that
-          filled it. It said what a pass looked at, changed, failed and skipped
-          — decisions 8.8 and 8.41, and none of that rule is abandoned: what a
-          press could not do still travels beside what it could, on the row that
-          pressed. What went is the panel, which since 12.210 was reporting a
-          document read at the instant the pass began and so printed "0
-          departures looked at, 0 changed, 0 failed" for every press.
-        */}
-      </div>
-
-      {/*
-        The analysis runs the full width, under all three columns. Its own component
-        since 12.170: the three views, the two switches and the period the
-        reader is on are one mechanism, and the period has to outlive the view
-        that shows it — which it cannot do if it is state inside one of them.
-      */}
-      {/*
-        The id the watchlist's month tabs point `aria-controls` at.
-
-        It was exported, imported and referenced and sat on no element at all —
-        a dangling association, which is the failure the whole "state it rather
-        than infer it from the tree" argument exists to avoid. `Panel` spreads
-        `HTMLAttributes`, so this needs no change to the component.
-      */}
-      <Panel
-        id={ANALYSIS_PANEL_ID}
-        className={`${styles.panel} ${styles.visualPanel}`}
-        aria-busy={history.isPreviousData && history.isFetching}
-      >
-        <AnalysisPanel
-          detailExpired={history.data?.retention?.detailExpired ?? false}
-          updatingMonth={history.isPreviousData && history.isFetching ? activeMonth : null}
-          unavailableMonths={unavailableMonths}
-          historyLoading={selected !== null && history.isPending}
-          historyError={history.error}
-          historyAvailable={history.data !== undefined}
-          onHistoryRetry={() => void history.refetch()}
-          route={selected}
-          month={reading}
-          watchedMonths={watchedMonths}
-          fetchedMonths={fetchedMonths}
-          onMonthChange={setMonth}
-          monthSnapshots={snapshots}
-          watchedSnapshots={watchedSnapshots}
-          confirmedEmptyDates={confirmedEmptyDates}
-          baseline={[]}
-          priceDays={history.data?.priceDays}
-          providerDays={history.data?.providerDays}
-          unsoldDays={history.data?.unsoldDays}
-          curve={calendar.data?.horizon ?? null}
-          /*
-            `isPending` is false on a failed query, so passing it alone left a
-            500 from `/api/fares/calendar` rendering as "no booking horizon
-            collected for this route yet" — a fault at our end reported as a
-            fact about the route's fares. Both halves of the query's state now
-            travel, and the chart has three branches rather than two — 12.237.
-          */
-          curveLoading={calendar.isPending}
-          curveError={calendar.error}
-          reference={reference}
-          granularity={granularity}
-          onGranularityChange={(next) => {
-            setGranularity(next);
-            followAnchorMonth(routeView.anchor, next);
-          }}
-          anchor={routeView.anchor}
-          onAnchorChange={(next) => {
-            setAnchor(next);
-            followAnchorMonth(next, granularity);
-          }}
-          viewport={routeView.viewport}
-          onViewportChange={setViewport}
-          /*
+            watchedMonths={watchedMonths}
+            fetchedMonths={fetchedMonths}
+            onMonthChange={setMonth}
+            monthSnapshots={snapshots}
+            watchedSnapshots={watchedSnapshots}
+            confirmedEmptyDates={confirmedEmptyDates}
+            baseline={[]}
+            priceDays={history.data?.priceDays}
+            providerDays={history.data?.providerDays}
+            unsoldDays={history.data?.unsoldDays}
+            curve={byStops ? null : (calendar.data?.horizon ?? null)}
+            curveLoading={!byStops && calendar.data === undefined}
+            reference={reference}
+            granularity={granularity}
+            onGranularityChange={(next) => {
+              setGranularity(next);
+              followAnchorMonth(routeView.anchor, next);
+            }}
+            anchor={routeView.anchor}
+            onAnchorChange={(next) => {
+              setAnchor(next);
+              followAnchorMonth(next, granularity);
+            }}
+            viewport={routeView.viewport}
+            onViewportChange={setViewport}
+            /*
             And the leg, which chart B needs for one thing: which of its marks
             can be reached at their own airline, and where the flight number in
             the line under the plot links to.
           */
-          leg={leg}
-        />
-      </Panel>
-
-      {/*
-        Its own panel rather than a heading inside the chart's. The chart
-        answers "is this route cheaper than usual"; the table answers "cheaper
-        on what, and which ones moved". Two questions, two boxes.
-
-        The same granularity drives both, so the switch above moves the table's
-        period with the chart's last bucket — a table of the whole archive
-        under a chart of one day would be two answers to one question.
-      */}
-      {/*
-        The heading is the table's own, and it is the only panel here where it
-        is — 12.257. The owner wants it on the filter row rather than above it,
-        and a heading in this file cannot share a line with controls rendered
-        in another. All that crosses the boundary is the departure the reader
-        picked, already formatted: `FlightTable` writes the words.
-      */}
-      <Panel className={styles.panel}>
-        {/*
-          The heading moved into the table with 12.257, onto the filter row —
-          so what this page hands over is the departure in words rather than a
-          sentence around it. `formatFlightMonth(selected.month)` where that
-          was `formatReading`: a watch names a month and nothing narrower
-          (12.260), so the table's name is `Flights seen · March 2027` and can
-          no longer be a single date over a month of rows.
-        */}
-        {/*
-          And the leg, which the table needs for one thing only: the link from
-          each row's flight number out to that airline's own booking search. A
-          row carries its carrier and its departure stamp and nothing about the
-          city pair, and the origin's country is not in the archive at all — it
-          is on the airports table this page already holds for the map. It is
-          the same object the analysis panel above is given, so the two panels
-          cannot disagree about which flights are reachable.
-        */}
-        {selected && reading && history.data && !history.data.availabilityKnown ? (
-          <p className={styles.note} role="status">
-            {history.data.latestCapture
-              ? `Historical observations last captured ${history.data.latestCapture.slice(0, 10)}. `
-              : 'No historical observations yet. '}
-            Current flight offers are unavailable until this month has confirmed date checks.
-          </p>
-        ) : selected && reading && history.data && history.data.revision !== 'archive' ? (
-          <ProjectedFlightTable
-            key={selectedKey}
-            route={selected}
-            month={reading}
-            revision={history.data.revision}
-            latestCapture={history.data.latestCapture}
-            granularity={granularity}
-            departure={formatFlightMonth(reading)}
             leg={leg}
           />
-        ) : (
-          <FlightTable
-            loading={selected !== null && history.isPending}
-            error={history.error}
-            onRetry={() => void history.refetch()}
-            snapshots={history.data?.archiveSnapshots ?? []}
-            granularity={granularity}
-            departure={reading ? formatFlightMonth(reading) : null}
-            leg={leg}
-          />
-        )}
-      </Panel>
+        </Panel>
+      </div>
 
       {rowCollection.notices.length > 0 ? (
         <div className={styles.collectAnnouncements} data-testid="collect-announcements">

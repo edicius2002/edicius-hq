@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flowDelay } from '@/features/airfare/lib/arcFlow';
 import { pairKey, type LngLat, type RouteGeometry } from '@/features/airfare/lib/geo';
 import { nameBox } from '@/features/airfare/lib/globe';
-import { RouteMap } from '@/features/airfare/ui/RouteMap';
+import { RouteMap, type Projection } from '@/features/airfare/ui/RouteMap';
 import { queryWrapper } from '@/test/queryWrapper';
 
 /*
@@ -354,14 +354,6 @@ describe('RouteMap', () => {
     expect(screen.getByRole('group', { name: 'Map projection' })).toBeInTheDocument();
   });
 
-  it('offers a retry when airport data fails while the globe stays drawn', async () => {
-    const onRetry = vi.fn();
-    renderMap({ routes: [], error: true, onRetry });
-    expect(screen.getByRole('alert')).toHaveTextContent('Could not load map data');
-    await userEvent.click(screen.getByRole('button', { name: 'Retry map' }));
-    expect(onRetry).toHaveBeenCalledOnce();
-  });
-
   it('keeps projection inside the map and leaves zoom to gestures on phones', () => {
     vi.stubGlobal('matchMedia', () => ({
       matches: true,
@@ -411,6 +403,25 @@ describe('RouteMap', () => {
   });
 
   describe('the two projections', () => {
+    it.each(['globe', 'mercator'] as const)(
+      'isolates the pinned connection in %s',
+      (projection) => {
+        const { container } = renderMap({
+          projection,
+          routes: [LIM_CUZ, LIM_MAD],
+          selectedId: LIM_CUZ.leading,
+          flightFocus: 'connection',
+          stopRoutes: [
+            { id: 'via-SCL', colour: 'orange', viaPoints: ['SCL'], points: [LIMA, SCL, CUSCO] },
+          ],
+        });
+        expect(screen.queryByLabelText('Lima to Cusco')).not.toBeInTheDocument();
+        expect(screen.queryByText('MAD')).not.toBeInTheDocument();
+        expect(screen.getByText('SCL')).toBeInTheDocument();
+        expect(container.querySelectorAll('path[class*="stop"]').length).toBeGreaterThanOrEqual(2);
+      },
+    );
+
     it.each(['globe', 'mercator'] as const)(
       'keeps city markers small on the %s projection',
       (projection) => {
@@ -1034,16 +1045,14 @@ describe('RouteMap', () => {
       ],
     };
 
-    function servingPeru() {
+    function servingPeru(arrival = Promise.resolve()) {
       vi.stubGlobal(
         'fetch',
         vi.fn((input: RequestInfo | URL) => {
           subdivisionRequests.push(String(input));
-          return Promise.resolve(
-            String(input).includes('/604')
-              ? Response.json(PERU_SUBDIVISIONS)
-              : new Response('null', { status: 404 }),
-          );
+          return String(input).includes('/604')
+            ? arrival.then(() => Response.json(PERU_SUBDIVISIONS))
+            : Promise.resolve(new Response('null', { status: 404 }));
         }),
       );
     }
@@ -1615,9 +1624,16 @@ describe('RouteMap', () => {
          * fade is a genuine cross-fade: for as long as Peru's own name is still
          * lit, its departments are dimmer than they end up.
          */
-        servingPeru();
+        let deliver!: () => void;
+        servingPeru(
+          new Promise<void>((resolve) => {
+            deliver = resolve;
+          }),
+        );
         const { container } = renderMap();
         await closeInOnPeru(container.querySelector('[class*="stage"]') as HTMLElement);
+        expect(screen.getByText('Peru')).toBeInTheDocument();
+        await act(async () => deliver());
 
         // A moment when both rungs are on the map at once, which is what a
         // cross-fade *is* and which a layer that switches on has none of.
@@ -1735,6 +1751,108 @@ describe('RouteMap', () => {
       );
       expect(strokes()).toContain(asStored('stroke', '#70b9c9'));
       expect(strokes()).not.toContain(asStored('stroke', '#d6a65d'));
+    });
+
+    it.each(['globe', 'mercator'] as const)(
+      'opens a route from its airport and frames both endpoints in %s',
+      async (projection) => {
+        const { props, container, rerender } = renderMap({
+          projection,
+          selectedId: null,
+          routes: [LIM_CUZ],
+        });
+        const stage = container.querySelector('[class*="stage"]')!;
+        const airport = screen.getByText('CUZ');
+        pointer(airport, 'pointerDown', [500, 300]);
+        pointer(stage, 'pointerUp', [500, 300]);
+        expect(props.onSelect).toHaveBeenCalledWith(LIM_CUZ.leading);
+        const initialWidth = spread(container);
+        rerender(<RouteMap {...props} selectedId={LIM_CUZ.leading} />);
+        await waitFor(
+          () => {
+            const xs = [...container.querySelectorAll('circle')].map((dot) =>
+              Number(dot.getAttribute('cx')),
+            );
+            const ys = [...container.querySelectorAll('circle')].map((dot) =>
+              Number(dot.getAttribute('cy')),
+            );
+            expect((xs[0] + xs[1]) / 2).toBeCloseTo(480, 1);
+            expect((ys[0] + ys[1]) / 2).toBeCloseTo(270, 1);
+            expect(spread(container)).toBeGreaterThan(initialWidth * 2);
+          },
+          { timeout: 3500 },
+        );
+      },
+    );
+
+    it.each(['globe', 'mercator'] as const)(
+      'opens the other projection already framed and animates back from a manual %s view',
+      async (projection) => {
+        const other = projection === 'globe' ? 'mercator' : 'globe';
+        const { props, container, rerender } = renderMap({
+          projection,
+          selectedId: null,
+          routes: [LIM_CUZ],
+        });
+        const show = (view: Projection) =>
+          rerender(<RouteMap {...props} selectedId={LIM_CUZ.leading} projection={view} />);
+        const path = () => container.querySelector('path[aria-label]')!.getAttribute('d');
+        const expectCentered = () => {
+          const dots = [...container.querySelectorAll('circle')];
+          expect(dots).toHaveLength(2);
+          for (const [axis, centre] of [
+            ['cx', 480],
+            ['cy', 270],
+          ] as const) {
+            const middle = dots.reduce((sum, dot) => sum + Number(dot.getAttribute(axis)), 0) / 2;
+            expect(middle).toBeCloseTo(centre, 1);
+          }
+        };
+        show(projection);
+        // Switch before the selection animation has finished.
+        show(other);
+        expectCentered();
+        const otherFrame = path();
+        show(projection);
+        expectCentered();
+        const framed = path();
+        const stage = container.querySelector('[class*="stage"]')!;
+        pointer(stage, 'pointerDown', [480, 270]);
+        pointer(stage, 'pointerMove', [565, 300]);
+        pointer(stage, 'pointerUp', [565, 300]);
+        const moved = path();
+        expect(moved).not.toBe(framed);
+        show(other);
+        expect(path()).toBe(otherFrame);
+        show(projection);
+        expect(path()).toBe(moved);
+        await waitFor(() => expect(path()).toBe(framed), { timeout: 3500 });
+        show(other);
+        show(projection);
+        expect(path()).toBe(framed);
+      },
+    );
+
+    it('fits a Mercator route across the original map seam as one visible arc', async () => {
+      const route = arcFor('SIN-NRT', ['SIN', 'NRT'], [103.99, 1.36], TOKYO, [
+        'Singapore',
+        'Tokyo',
+      ]);
+      const { container } = renderMap({ projection: 'mercator', routes: [route] });
+      await waitFor(
+        () => {
+          const arc = container.querySelector('path[aria-label]') as SVGPathElement;
+          expect(arc.getAttribute('d')?.match(/M/g)).toHaveLength(1);
+          const dots = [...container.querySelectorAll('circle')];
+          const heights = dots.map((dot) => Number(dot.getAttribute('cy')));
+          expect(Math.abs(heights[0] - heights[1])).toBeCloseTo(540 * 0.8, 1);
+          for (const dot of dots) {
+            expect(Number(dot.getAttribute('cx'))).toBeGreaterThan(0);
+            expect(Number(dot.getAttribute('cx'))).toBeLessThan(960);
+          }
+        },
+        { timeout: 3500 },
+      );
     });
 
     it('opens a route when its line is pressed', () => {

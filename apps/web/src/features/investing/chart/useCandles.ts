@@ -1,3 +1,4 @@
+import { useChartPolling } from '@/shared/lib/useChartPolling';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
@@ -94,6 +95,8 @@ export function useRegime(): Regime {
 
 export type Candles = {
   bars: Bar[];
+  /** The provider's live close when it is the current reading on a 24/7 chart. */
+  liveClose: LiveBarUpdate | undefined;
   provider: string;
   regime: Regime;
   /** Whether the series currently carries extended-hours bars. */
@@ -228,7 +231,7 @@ export function useCandles(
     enabled: Boolean(symbol),
     staleTime: POLL_MS[timeframe] ?? 60_000,
     gcTime: Infinity,
-    refetchInterval: candleRefetchInterval(regime, timeframe, hasSession),
+    ...useChartPolling(candleRefetchInterval(regime, timeframe, hasSession)),
   });
 
   const stored = useQuery({
@@ -331,6 +334,10 @@ export function useCandles(
 
   return {
     bars,
+    liveClose:
+      !reportedSession && authoritative && bars.at(-1) === authoritative.bar
+        ? authoritative
+        : undefined,
     provider,
     regime,
     extended: response?.extended ?? false,

@@ -109,6 +109,17 @@ export const time = (value: string) =>
     second: '2-digit',
     hour12: false,
   }).format(new Date(value)) + ' Lima';
+const referenceDate = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Lima',
+  month: 'short',
+  day: 'numeric',
+  year: 'numeric',
+});
+export function quoteTime(row: Observation) {
+  return isReference(row.source)
+    ? referenceDate.format(new Date(row.effective_at))
+    : time(row.effective_at);
+}
 export function age(value: string, now: number) {
   const minutes = Math.max(0, Math.floor((now - Date.parse(value)) / 60_000));
   return minutes < 60

@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe('useFareHistory complete reads', () => {
-  it('retries a PT409 revision conflict only three times without QueryClient retries', async () => {
+  it('bounds revision restarts to three per archive read before background recovery', async () => {
     vi.useFakeTimers();
     rpc.mockImplementation(() => ({
       abortSignal: () =>
@@ -43,11 +43,13 @@ describe('useFareHistory complete reads', () => {
     const { client, wrapper } = setup();
     const { unmount } = renderHook(() => useFareHistory(route, '2026-11'), { wrapper });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
+      await vi.advanceTimersByTimeAsync(849);
     });
     expect(client.getQueryState(key)?.status).toBe('error');
     expect(client.getQueryData(key)).toBeUndefined();
     expect(rpc).toHaveBeenCalledTimes(3);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(rpc).toHaveBeenCalledTimes(4);
     unmount();
     client.clear();
   });
@@ -69,7 +71,7 @@ describe('useFareHistory complete reads', () => {
     client.setQueryData(key, previous, { updatedAt: Date.now() - 61_000 });
     const { unmount } = renderHook(() => useFareHistory(route, '2026-11'), { wrapper });
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(2500);
+      await vi.advanceTimersByTimeAsync(499);
     });
     expect(client.getQueryState(key)?.status).toBe('error');
     expect(client.getQueryData(key)).toEqual(previous);

@@ -5,6 +5,33 @@ import type { History } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('shows only actual trading dates and never joins commercial daily closes across sessions', () => {
+  const dates = ['2026-11-26T23:59:00Z', '2026-11-27T23:59:00Z', '2026-11-30T23:59:00Z'];
+  const history: History = {
+    aggregation: 'daily',
+    points: dates.map((at) => ({
+      source: 'kambista',
+      owner_id: 'owner',
+      context: {},
+      effective_at: at,
+      observed_at: at,
+      buy: 3.45,
+      sell: 3.47,
+    })),
+  };
+  render(<FxChart history={history} sourceName="Kambista" />);
+  const chart = screen.getByRole('slider');
+  expect(chart).toHaveTextContent('Nov 27');
+  expect(chart).not.toHaveTextContent('Nov 28');
+  expect(chart).not.toHaveTextContent('Nov 29');
+  expect(chart.querySelector('path')?.getAttribute('d')?.match(/[ML]/g)).toEqual(['M', 'M', 'M']);
+  expect([...chart.querySelectorAll('circle')].map((marker) => marker.getAttribute('cx'))).toEqual([
+    '52',
+    '180',
+    '308',
+  ]);
+});
+
 it('shows six labelled Y-axis marks and five visible divisions', () => {
   const history: History = {
     aggregation: 'observations',
@@ -30,7 +57,7 @@ it('shows six labelled Y-axis marks and five visible divisions', () => {
   expect(chart).toHaveTextContent('3.732');
 });
 
-it('labels both axes and distinguishes intraday times for the USD/PEN series', () => {
+it('shows Lima time ticks without axis captions or a footer', () => {
   const history: History = {
     aggregation: 'observations',
     points: ['2026-09-29T15:00:00Z', '2026-09-29T16:00:00Z', '2026-09-29T17:00:00Z'].map(
@@ -48,13 +75,12 @@ it('labels both axes and distinguishes intraday times for the USD/PEN series', (
 
   render(<FxChart history={history} sourceName="Kambista" />);
   const chart = screen.getByRole('slider', { name: 'History point' });
-  expect(chart).toHaveTextContent('PEN per USD');
-  expect(chart).toHaveTextContent('Time (Lima)');
+  expect(chart).not.toHaveTextContent('PEN per USD');
+  expect(chart).not.toHaveTextContent('Time (Lima)');
   expect(chart).toHaveTextContent('10:00');
   expect(chart).toHaveTextContent('11:00');
   expect(chart).toHaveTextContent('12:00');
-  expect(screen.getByText('Buy')).toBeInTheDocument();
-  expect(screen.getByText('Sell')).toBeInTheDocument();
+  expect(screen.getByRole('region').lastElementChild).toBe(chart.parentElement);
 });
 
 it('includes dates on an intraday axis that crosses midnight in Lima', () => {
@@ -134,29 +160,28 @@ it('shows the chart cursor only while the pointer is over the plot', () => {
   };
   render(<FxChart history={history} sourceName="Kambista" />);
   const chart = screen.getByRole('slider', { name: 'History point' });
-  const detail = screen.getByTestId('point-detail');
 
   expect(chart.querySelector('line[class*="cursor"]')).toBeNull();
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
   fireEvent.pointerMove(chart, { clientX: 50 });
   expect(chart.querySelector('line[class*="cursor"]')).toBeInTheDocument();
-  expect(detail).toHaveTextContent('Buy 3.710');
+  expect(screen.getByTestId('fx-buy-label').textContent).toBe('3.710');
   fireEvent.pointerLeave(chart);
   expect(chart.querySelector('line[class*="cursor"]')).toBeNull();
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
   expect(chart.querySelector('line[class*="cursor"]')).toBeInTheDocument();
-  expect(detail).toHaveTextContent('Buy 3.710');
+  expect(screen.getByTestId('fx-buy-label').textContent).toBe('3.710');
   fireEvent.blur(chart);
   expect(chart.querySelector('line[class*="cursor"]')).toBeNull();
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 
   fireEvent.pointerDown(chart, { clientX: 50, pointerType: 'mouse' });
   fireEvent.focus(chart);
   fireEvent.pointerLeave(chart);
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 });
 
 it('keeps keyboard details when the pointer leaves and hover details when focus blurs', () => {
@@ -185,20 +210,77 @@ it('keeps keyboard details when the pointer leaves and hover details when focus 
   };
   render(<FxChart history={history} sourceName="Kambista" />);
   const chart = screen.getByRole('slider', { name: 'History point' });
-  const detail = screen.getByTestId('point-detail');
 
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
   fireEvent.pointerMove(chart, { clientX: 50 });
   fireEvent.pointerLeave(chart);
   fireEvent.keyDown(chart, { key: 'End' });
-  expect(detail).toHaveTextContent('Buy 3.720');
+  expect(screen.getByTestId('fx-buy-label').textContent).toBe('3.720');
 
   fireEvent.pointerMove(chart, { clientX: 50 });
   fireEvent.blur(chart);
-  expect(detail).not.toBeEmptyDOMElement();
+  expect(screen.getByTestId('fx-buy-label')).toBeInTheDocument();
   fireEvent.pointerLeave(chart);
-  expect(detail).toBeEmptyDOMElement();
+  expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
+});
+
+it('keeps the axis labels after a tap until the next press outside the plot', () => {
+  const point = {
+    source: 'kambista' as const,
+    owner_id: 'owner',
+    buy: 3.71,
+    sell: 3.73,
+    effective_at: '2026-09-29T15:00:00Z',
+    observed_at: '2026-09-29T15:00:00Z',
+    context: {},
+  };
+  render(
+    <FxChart history={{ aggregation: 'observations', points: [point] }} sourceName="Kambista" />,
+  );
+  const plot = screen.getByRole('slider');
+  fireEvent.pointerDown(plot, { pointerType: 'touch', clientX: 100 });
+  fireEvent.pointerUp(plot, { pointerType: 'touch', clientX: 100 });
+  fireEvent.pointerLeave(plot, { pointerType: 'touch' });
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent(/^3\.710$/);
+  expect(screen.getByTestId('fx-sell-label')).toHaveTextContent(/^3\.730$/);
+  fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+  expect(screen.queryByTestId('fx-time-label')).not.toBeInTheDocument();
+  fireEvent.pointerDown(plot, { pointerType: 'touch', clientX: 100 });
+  fireEvent.pointerCancel(plot, { pointerType: 'touch' });
+  expect(screen.queryByTestId('fx-time-label')).not.toBeInTheDocument();
+});
+
+it('separates equal price labels while keeping both guides on the same quote', () => {
+  const point = {
+    owner_id: 'owner',
+    source: 'kambista' as const,
+    effective_at: '2026-09-29T15:00:00Z',
+    observed_at: '2026-09-29T15:00:00Z',
+    buy: 3.7125,
+    sell: 3.7125,
+    context: {},
+  };
+  render(
+    <FxChart history={{ aggregation: 'observations', points: [point] }} sourceName="Kambista" />,
+  );
+  const chart = screen.getByRole('slider');
+  expect(screen.queryByTestId('fx-time-plate')).toBeNull();
+  fireEvent.keyDown(chart, { key: 'Home' });
+  expect(screen.getByTestId('fx-time-label')).toHaveTextContent('Sep 29, 2026, 10:00:00');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent(/^3\.7125$/);
+  expect(screen.getByTestId('fx-sell-label')).toHaveTextContent(/^3\.7125$/);
+  const buy = screen.getByTestId('fx-buy-plate');
+  const sell = screen.getByTestId('fx-sell-plate');
+  expect(Number(buy.getAttribute('y'))).toBeGreaterThanOrEqual(
+    Number(sell.getAttribute('y')) + Number(sell.getAttribute('height')),
+  );
+  const [buyGuide, sellGuide] = chart.querySelectorAll('polyline');
+  expect(buyGuide.getAttribute('points')!.split(' ').slice(1)).toEqual(
+    sellGuide.getAttribute('points')!.split(' ').slice(1),
+  );
+  fireEvent.blur(chart);
+  expect(chart.querySelectorAll('foreignObject')).toHaveLength(0);
 });
 
 it.each([
@@ -242,9 +324,10 @@ it.each([
     );
     const chart = screen.getByRole('slider', { name: 'History point' });
     // Last point is selected by default. The first isolated capture must still
-    // have both real SVG circles, while the middle pair is connected by a line.
+    // have both its buy circle and sell square, while the middle pair is connected by a line.
     expect(chart).toHaveAttribute('aria-valuenow', '4');
-    expect(chart.querySelectorAll('circle[cx="64"]')).toHaveLength(2);
+    expect(chart.querySelector('circle[cx="52"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="48.5"]')).not.toBeNull();
     for (const path of chart.querySelectorAll('path')) {
       const commands = path.getAttribute('d')!.match(/[ML]/g);
       expect(commands).toEqual(['M', 'M', 'L', 'M']);
@@ -252,7 +335,9 @@ it.each([
     // Selecting another point must not make either isolated capture disappear.
     fireEvent.keyDown(chart, { key: 'Home' });
     fireEvent.keyDown(chart, { key: 'ArrowRight' });
-    expect(chart.querySelectorAll('circle[cx="64"]')).toHaveLength(2);
-    expect(chart.querySelectorAll('circle[cx="308"]')).toHaveLength(2);
+    expect(chart.querySelector('circle[cx="52"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="48.5"]')).not.toBeNull();
+    expect(chart.querySelector('circle[cx="308"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="304.5"]')).not.toBeNull();
   },
 );

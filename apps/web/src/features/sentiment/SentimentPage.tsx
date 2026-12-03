@@ -1,11 +1,10 @@
 import type { SentimentClassification, SentimentMetric } from '@/shared/api/sentiment';
 import { NoSentimentSnapshotError } from '@/features/sentiment/data/supabaseSentiment';
-import { useSentiment } from '@/features/sentiment/hooks/useSentiment';
+import { hasSentimentHistory, useSentiment } from '@/features/sentiment/hooks/useSentiment';
 import { chartLayout, historySpansMoreThanYear } from '@/features/sentiment/lib/chart';
 import { SentimentChart } from '@/features/sentiment/ui/SentimentChart';
-import { Button } from '@/shared/ui/Button';
 import { Panel } from '@/shared/ui/Panel';
-import { PageSkeleton } from '@/shared/ui/PageSkeleton';
+import { PageLoader } from '@/shared/ui/PageLoader';
 
 import styles from './SentimentPage.module.css';
 
@@ -71,32 +70,26 @@ function MetricPanel({
 export function SentimentPage() {
   const query = useSentiment();
   const data = query.data;
-  const metrics =
-    data?.composite && Array.isArray(data.indicators) ? [data.composite, ...data.indicators] : [];
-  const hasCompleteHistory =
-    metrics.length === 8 && metrics.every((metric) => metric.series[0]?.points.length > 0);
+  const hasCompleteHistory = hasSentimentHistory(data);
   const isEmpty = query.error instanceof NoSentimentSnapshotError;
 
   return (
     <section className={styles.page} aria-label="Sentiment">
       {query.isPending ? (
-        <PageSkeleton page="sentiment" />
+        <PageLoader label="Loading sentiment" />
       ) : query.isError && !isEmpty && !hasCompleteHistory ? (
         <Panel className={styles.state} role="alert">
           <p>Sentiment is unavailable. Its data providers may be temporarily unreachable.</p>
-          <Button onClick={() => void query.refetch()}>Retry</Button>
         </Panel>
       ) : !data || !hasCompleteHistory ? (
         <Panel className={styles.state} role="status">
           <p>No sentiment history is available yet.</p>
-          <Button onClick={() => void query.refetch()}>Retry</Button>
         </Panel>
       ) : (
         <>
           {query.isError ? (
             <Panel className={styles.stale} role="alert">
               <p>Could not refresh sentiment. Showing the last available snapshot.</p>
-              <Button onClick={() => void query.refetch()}>Retry</Button>
             </Panel>
           ) : null}
           {data.stale ? (

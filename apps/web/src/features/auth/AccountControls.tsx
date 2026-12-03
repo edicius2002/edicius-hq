@@ -11,7 +11,7 @@ function describePasskeyError(error: unknown): string {
 }
 
 /** The account actions available from either branch of the navigation menu. */
-export function AccountControls() {
+export function AccountControls({ inline = false }: { inline?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +43,13 @@ export function AccountControls() {
   }
 
   return (
-    <div className={styles.controls}>
-      <Button size="small" disabled={busy} onClick={() => void addPasskey()}>
+    <div className={inline ? styles.inlineControls : styles.controls}>
+      <Button
+        size="small"
+        className={styles.addPasskey}
+        disabled={busy}
+        onClick={() => void addPasskey()}
+      >
         Add passkey
       </Button>
       <Button size="small" variant="ghost" disabled={busy} onClick={() => void runSignOut()}>

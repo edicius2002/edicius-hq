@@ -16,8 +16,3 @@ body:
       placeholder: '- [ ] ...'
     validations:
       required: true
-  - type: textarea
-    id: plan_ref
-    attributes:
-      label: Implementation Plan reference
-      placeholder: 'e.g. Delivery sequence step 0 / Initial Setup checklist'

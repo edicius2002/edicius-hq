@@ -23,6 +23,7 @@ import type {
   HoldingNode,
   JobNode,
 } from '@/features/finance/model/types';
+import { PropertyFieldsSkeleton } from '@/shared/ui/FinanceSkeletons';
 import { Button } from '@/shared/ui/Button';
 
 import styles from './PropertiesPanel.module.css';
@@ -56,28 +57,22 @@ type PropertiesPanelProps = {
 };
 
 export function PropertiesPanel({ diagram, selection, actions }: PropertiesPanelProps) {
-  if (!selection) {
-    return (
-      <div className={styles.empty}>
-        <span>Select a node, a flow or a frame to edit it.</span>
-      </div>
-    );
-  }
+  if (!selection) return <PropertyFieldsSkeleton idle />;
 
   if (selection.type === 'flow') {
     const flow = diagram.flows[selection.id];
-    if (!flow) return <div className={styles.empty}>That flow is gone.</div>;
+    if (!flow) return <PropertyFieldsSkeleton idle />;
     return <FlowFields diagram={diagram} flow={flow} actions={actions} />;
   }
 
   if (selection.type === 'frame') {
     const frame = diagram.frames[selection.id];
-    if (!frame) return <div className={styles.empty}>That frame is gone.</div>;
+    if (!frame) return <PropertyFieldsSkeleton idle />;
     return <FrameFields diagram={diagram} frame={frame} actions={actions} />;
   }
 
   const node = diagram.nodes[selection.id];
-  if (!node) return <div className={styles.empty}>That node is gone.</div>;
+  if (!node) return <PropertyFieldsSkeleton idle />;
 
   return (
     <div className={styles.panel}>
@@ -85,6 +80,7 @@ export function PropertiesPanel({ diagram, selection, actions }: PropertiesPanel
         <TextInput
           className={styles.nameInput}
           value={node.name}
+          style={{ '--name-length': Math.max(1, node.name.length) } as React.CSSProperties}
           aria-label="Name"
           placeholder="Unnamed"
           title="Edit name"
@@ -227,10 +223,8 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
  * `07/08 - USD +785.58` — entries appended over weeks to a field that showed
  * one line at a time and scrolled sideways to read any of it.
  *
- * Two lines to start and a grip to take it further: how much a note has to
- * say is the reader's business, not the layout's. The panel holds a fixed
- * height and scrolls what does not fit, so a note dragged tall costs the panel
- * a scrollbar rather than costing the canvas its width.
+ * The field fits the note by default and can also be resized vertically.
+ * The properties panel scrolls when the note exceeds the available space.
  */
 function NotesInput({ value, onChange }: { value: string; onChange: (notes: string) => void }) {
   const typed = useTypedText(value, onChange);

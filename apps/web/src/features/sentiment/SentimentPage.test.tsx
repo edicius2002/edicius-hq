@@ -1,6 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { SentimentPage } from '@/features/sentiment/SentimentPage';
@@ -70,6 +69,7 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   mockedGetLatestSentiment.mockReset();
 });
 
@@ -119,12 +119,11 @@ describe('SentimentPage', () => {
 
     renderPage();
 
-    expect(screen.getByRole('status')).toHaveTextContent('Loading sentiment');
-    expect(document.querySelectorAll('[aria-hidden="true"]').length).toBeGreaterThan(8);
+    expect(screen.getByRole('status', { name: 'Loading sentiment' })).toBeVisible();
   });
 
   it('explains an unavailable source and retries the request', async () => {
-    const user = userEvent.setup();
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     mockedGetLatestSentiment
       .mockRejectedValueOnce(new Error('Supabase unavailable'))
       .mockResolvedValueOnce(response());
@@ -133,7 +132,8 @@ describe('SentimentPage', () => {
 
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('Sentiment is unavailable');
-    await user.click(within(alert).getByRole('button', { name: 'Retry' }));
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(500));
 
     expect(await screen.findAllByRole('img')).toHaveLength(8);
     expect(mockedGetLatestSentiment).toHaveBeenCalledTimes(2);
@@ -166,19 +166,24 @@ describe('SentimentPage', () => {
     expect(screen.queryByText(/Snapshot as of/)).not.toBeInTheDocument();
   });
 
-  it('does not invent charts when the normalized snapshot has no history', async () => {
+  it('waits for a complete snapshot and automatically displays its charts', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const empty = metric('fear_and_greed', 'Fear & Greed Index');
     empty.series[0].points = [];
-    mockedGetLatestSentiment.mockResolvedValue(response({ composite: empty, indicators: [] }));
+    mockedGetLatestSentiment
+      .mockResolvedValueOnce(response({ composite: empty, indicators: [] }))
+      .mockResolvedValue(response());
 
     renderPage();
 
     expect(await screen.findByText(/No sentiment history/)).toBeInTheDocument();
     expect(screen.queryByRole('img')).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(60_000));
+    expect(await screen.findAllByRole('img')).toHaveLength(8);
   });
 
-  it('offers retry when the owner has no snapshot yet', async () => {
-    const user = userEvent.setup();
+  it('automatically recovers when the owner has no snapshot yet', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     mockedGetLatestSentiment
       .mockRejectedValueOnce(new NoSentimentSnapshotError())
       .mockResolvedValueOnce(response());
@@ -186,7 +191,8 @@ describe('SentimentPage', () => {
     renderPage();
 
     expect(await screen.findByText('No sentiment history is available yet.')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(500));
     expect(await screen.findAllByRole('img')).toHaveLength(8);
     expect(mockedGetLatestSentiment).toHaveBeenCalledTimes(2);
   });

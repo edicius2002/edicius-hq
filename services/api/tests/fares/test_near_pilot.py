@@ -44,6 +44,27 @@ def simulate():
         1440,
     ]
     near = ("LIM", "CUZ", "2026-12-08")
+    pilot_route = ("LIM", "AQP", near[2])
+    reverse = ("AQP", "LIM", near[2])
+    last = {key: (start + timedelta(seconds=50)).isoformat() for key in (pilot_route, reverse)}
+    five_later = start + timedelta(minutes=5)
+    decisions = {d.route: d for d in due_now([pilot_route, reverse], last, five_later)}
+    assert decisions["LIM-AQP"].every_minutes == (5 if stage >= 2 else 10)
+    assert decisions["LIM-AQP"].ready == (stage >= 2)
+    assert decisions["AQP-LIM"].every_minutes == 10
+    assert not decisions["AQP-LIM"].ready
+    assert not due_now([pilot_route], last, five_later, failed_checks={pilot_route})[0].ready
+    assert (
+        due_now([pilot_route], last, five_later, failed_checks={pilot_route})[0].every_minutes == 30
+    )
+    assert not due_now([pilot_route], last, five_later, horizon_pending={pilot_route})[0].ready
+    if stage >= 2:
+        checks = {}
+        for minute in range(0, 48 * 60, 5):
+            now = start + timedelta(minutes=minute)
+            assert due_now([pilot_route], checks, now)[0].ready
+            checks[pilot_route] = (now + timedelta(seconds=45)).isoformat()
+            assert not due_now([pilot_route], checks, now + timedelta(minutes=1))[0].ready
     far = ("SCL", "MAD", "2027-09-01")
     assert [d.ready for d in due_now([far, near], {}, start, budget=1)] == [True, False]
     assert due_now([far, near], {}, start, budget=1)[0].flight_date == near[2]

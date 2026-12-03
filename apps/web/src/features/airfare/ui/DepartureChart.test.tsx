@@ -250,8 +250,9 @@ describe('one dot per itinerary', () => {
     expect(frameLabel(container)).toContain('5 flights');
   });
 
-  it('says so rather than drawing an empty plane when nothing is collected', () => {
+  it('shows the empty plot and explains when nothing has been collected', () => {
     chart({ snapshots: [] });
+    expect(screen.getByRole('img', { name: /no departures collected/ })).toBeInTheDocument();
     expect(screen.getByText(/Nothing collected for this route yet/)).toBeTruthy();
   });
 
@@ -297,6 +298,57 @@ describe('the flight under the pointer', () => {
       clientY: Number(second.getAttribute('cy')),
     });
     expect(container.textContent).not.toBe(one);
+  });
+
+  it('keeps the active time plate clear of neighbouring dates and restores them on leave', () => {
+    const { container } = chart();
+    const svg = container.querySelector('svg')!;
+    const dates = () =>
+      [...svg.querySelectorAll('text')].filter((node) =>
+        /^\d{2}\/\d{2}$/.test(node.textContent ?? ''),
+      );
+    const allDates = dates().map((node) => node.textContent);
+    const [first] = dots(container);
+    fireEvent.pointerMove(svg, {
+      clientX: Number(first.getAttribute('cx')),
+      clientY: Number(first.getAttribute('cy')),
+    });
+    const plate = screen.getByTestId('departure-time-plate');
+    const left = Number(plate.getAttribute('x'));
+    const right = left + Number(plate.getAttribute('width'));
+    expect(dates().length).toBeGreaterThan(0);
+    expect(dates().length).toBeLessThan(allDates.length);
+    for (const date of dates()) {
+      const x = Number(date.getAttribute('x'));
+      expect(x + 15 <= left || x - 15 >= right).toBe(true);
+    }
+
+    fireEvent.pointerLeave(svg);
+    expect(dates().map((node) => node.textContent)).toEqual(allDates);
+  });
+
+  it('highlights the entire lowest daily fare in the detail row and on the price axis', () => {
+    const { container } = chart();
+    const svg = container.querySelector('svg')!;
+    const [lowest, higher] = dots(container);
+    for (const [dot, amount, cheapest] of [
+      [lowest, '$240.00', true],
+      [higher, '$310.00', false],
+    ] as const) {
+      fireEvent.pointerMove(svg, {
+        clientX: Number(dot.getAttribute('cx')),
+        clientY: Number(dot.getAttribute('cy')),
+      });
+      const row = screen.getByTestId('departure-readout');
+      expect(row).not.toHaveTextContent(/cheapest of the day|\d{2}[:/]\d{2}/i);
+      const detailPrice = row.querySelector('strong:last-child')!;
+      const axisPrice = screen.getByTestId('departure-price-tag');
+      expect(detailPrice).toHaveTextContent(amount);
+      expect(axisPrice).toHaveTextContent(amount);
+      expect(detailPrice.getAttribute('class')?.includes('cheapestPrice') ?? false).toBe(cheapest);
+      expect(axisPrice).toBeInstanceOf(HTMLDivElement);
+      expect(axisPrice.hasAttribute('data-cheapest')).toBe(cheapest);
+    }
   });
 
   it('takes the crosshair away with the pointer', () => {
@@ -815,22 +867,17 @@ describe('pinning the reading', () => {
     expect(fireEvent.contextMenu(svg, { clientX: at.x, clientY: 320 })).toBe(true);
   });
 
-  it('says it is pinned in ink, in a word and out loud', () => {
-    /*
-     * A reading that looked the same held as live is the trap: a reader who has
-     * forgotten they pinned it reads a stale fare as the current one. Three
-     * places, because one of them is a colour, one is a word and one is a
-     * control — and a reader who cannot see the first can hear the third.
-     */
+  it('marks the held point and button without adding a label to the reading', () => {
     const { container } = chart();
     pinTheDearest(container);
 
     expect(
       container.querySelector('[data-testid="departure-crosshair"]')?.getAttribute('data-pinned'),
     ).toBe('true');
-    expect(container.textContent).toContain('pinned');
+    expect(readout(container)).toContain('$310.00');
+    expect(container.textContent).not.toMatch(/\bpinned\b/i);
     expect(screen.getByTestId('pin-reading')).toHaveAttribute('aria-pressed', 'true');
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('Pinned');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Press Escape');
   });
 
   it('stays put when the pointer leaves the chart and when the chart loses focus', () => {
@@ -969,8 +1016,7 @@ describe('pinning the reading', () => {
     // Every mark under it is a different mark. A pin that survived would be
     // pointing at a flight that is not on screen.
     // A day frame, because that is the granularity this archive has more than
-    // one period of — a week frame of these three departures is one week, and a
-    // chart with one period draws no arrows to step with.
+    // one period of — these three departures fit within a single week.
     const { container } = chart({ granularity: 'day' });
     pinTheDearest(container);
 
@@ -1060,9 +1106,11 @@ describe('moving between periods', () => {
     expect(screen.getByLabelText('Next week').hasAttribute('disabled')).toBe(true);
   });
 
-  it('offers no arrows on a month, where a watched route has exactly one', () => {
+  it('keeps the counter and both disabled arrows for a single month', () => {
     chart({ snapshots: TWO_WEEKS, granularity: 'month' });
-    expect(screen.queryByLabelText('Next month')).toBeNull();
+    expect(screen.getByText('1 / 1')).toBeVisible();
+    expect(screen.getByLabelText('Previous month')).toBeDisabled();
+    expect(screen.getByLabelText('Next month')).toBeDisabled();
   });
 
   it('draws each granularity over the period it names', () => {
@@ -1252,7 +1300,7 @@ describe('the crosshair on a date with no time of day', () => {
       clientY: 120,
     });
     expect(screen.getByTestId('departure-time-tag')).toHaveTextContent('01/04');
-    expect(container.textContent).toContain('whole date, no departure time');
+    expect(screen.getByTestId('departure-readout')).toHaveTextContent(/^\$61\.50$/);
   });
 
   it('prints no price at all over a date that carried none', () => {
@@ -1335,10 +1383,10 @@ describe('a route whose horizon has never been collected', () => {
     // The owner's LIM-SCL: boards for one month and no curve anywhere. A run of
     // empty frames would be worse than a shorter walk.
     chart({ granularity: 'month', curve: null });
-    expect(screen.queryByLabelText('Next month')).toBeNull();
+    expect(screen.getByLabelText('Next month')).toBeDisabled();
   });
 
-  it('says the horizon is not collected yet rather than that the flights vanished', () => {
+  it('marks unanswered dates without a note when no horizon has been collected', () => {
     // A focused watch reads one date, so a week around it is mostly curve —
     // and with no curve on disk it is mostly blank. The note is the difference
     // between "no fares" and "we have not asked".
@@ -1352,23 +1400,20 @@ describe('a route whose horizon has never been collected', () => {
       granularity: 'week',
       curve: null,
     });
-    expect(screen.getByTestId('horizon-note-live')).toHaveTextContent(
-      'Booking horizon has not been collected',
-    );
+    expect(screen.queryByTestId('horizon-note')).not.toBeInTheDocument();
     expect(screen.getAllByTestId('curve-unanswered')).toHaveLength(6);
   });
 
-  it('reports a failed horizon request as a fault at our end', () => {
+  it('keeps board data visible while the horizon recovers', () => {
     chart({
       granularity: 'month',
       curve: null,
       watched: [{ from: '2027-03-10', to: '2027-03-10' }],
-      horizonError: new Error('500 Internal Server Error'),
+      horizonLoading: true,
     });
-    expect(screen.getByTestId('horizon-note-live')).toHaveTextContent(
-      'Booking horizon unavailable: 500 Internal Server Error',
-    );
-    expect(screen.getByTestId('horizon-note')).toHaveAttribute('role', 'alert');
+    expect(screen.getByRole('status', { name: 'Loading departure prices' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('curve-unanswered')).not.toBeInTheDocument();
   });
 });
 

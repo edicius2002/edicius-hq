@@ -15,14 +15,39 @@ vi.mock('@/shared/auth/supabaseAuth', () => ({
   },
 }));
 import { UsdPenGadget } from './UsdPenGadget';
-it('keeps the desktop pane split independent of table max-content width', async () => {
+import { ranges, sources } from './sources';
+
+it('compares buy and sell for each source in every range, including daily singletons', async () => {
+  data.fetchHistory.mockImplementation(async (source) => ({
+    points: [{ ...row, source }],
+    aggregation: ['bcrp', 'sbs'].includes(source) ? 'daily' : 'observations',
+  }));
+  const user = userEvent.setup();
+  mount();
+  await user.click(screen.getByRole('button', { name: 'Compare sources' }));
+  for (const range of ranges) {
+    await user.click(screen.getByRole('button', { name: range === 'ALL' ? 'All' : range }));
+    const chart = await screen.findByRole('region', { name: 'All sources USD/PEN history' });
+    await waitFor(() => {
+      for (const { id } of sources) {
+        expect(data.fetchHistory).toHaveBeenCalledWith(id, range, expect.any(AbortSignal));
+        const series = chart.querySelector(`g[data-source="${id}"]`);
+        expect(series?.querySelectorAll('path')).toHaveLength(2);
+        expect(series?.querySelector('circle')).toBeTruthy();
+        expect(series?.querySelector('rect')).toBeTruthy();
+      }
+    });
+  }
+});
+it('reserves a compact quote pane and gives remaining desktop space to the chart', async () => {
   const { readFileSync } = await vi.importActual<{
     readFileSync: (path: string, encoding: string) => string;
   }>('node:fs');
   const css = readFileSync('src/features/dashboard/fx/UsdPenGadget.module.css', 'utf8');
   const bodyRule = css.match(/\.body\s*\{([^}]*)\}/)?.[1];
-  expect(bodyRule).toMatch(/grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
-  expect(bodyRule).not.toContain('max-content');
+  expect(bodyRule).toMatch(
+    /grid-template-columns:\s*var\(--quotes-pane-width,\s*\d+px\)\s+minmax\(0,\s*1fr\)/,
+  );
 });
 const now = Date.parse('2026-09-29T15:00:00Z');
 const row = {
@@ -62,13 +87,13 @@ it('shows prices, three columns, and keyboard point details', async () => {
   expect(within(screen.getByRole('table')).getAllByRole('columnheader')).toHaveLength(3);
   expect(screen.queryByRole('columnheader', { name: 'Age' })).not.toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Kambista USD/PEN history' })).toBeVisible();
-  expect(screen.queryByRole('link', { name: /Kambista/ })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('table')).queryByRole('link')).not.toBeInTheDocument();
   const chart = await screen.findByRole('slider', { name: 'History point' });
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
-  expect(screen.getByTestId('point-detail')).toHaveTextContent('3.71');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent('3.71');
   fireEvent.keyDown(chart, { key: 'ArrowRight' });
-  expect(screen.getByTestId('point-detail')).toHaveTextContent('3.715');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent('3.715');
 });
 it('switches sources and ranges without mislabeling cached history', async () => {
   const user = userEvent.setup();
@@ -77,8 +102,7 @@ it('switches sources and ranges without mislabeling cached history', async () =>
   data.fetchHistory.mockImplementation(() => new Promise(() => {}));
   await user.click(screen.getByRole('button', { name: 'Select SBS reference' }));
   expect(screen.queryByRole('slider')).not.toBeInTheDocument();
-  expect(screen.getByText('Loading history…')).toBeVisible();
-  const pending = screen.getByText('Loading history…').closest('[role="status"]');
+  const pending = screen.getByRole('status', { name: 'Loading history' });
   expect(pending?.querySelectorAll('[data-skeleton-line]')).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: '1M' }));
   expect(JSON.parse(localStorage.getItem('edicius.fx.preferences')!)).toMatchObject({
@@ -145,7 +169,7 @@ it('keeps source order despite saved favorites and names the selected chart', as
     favorites: ['sbs'],
   });
 });
-it('distinguishes missing data and load failures; excludes stale quotes from ranking', async () => {
+it('shows the history skeleton for an empty range and excludes stale quotes from ranking', async () => {
   data.fetchLatest.mockResolvedValue([{ ...row, observed_at: '2026-09-20T00:00:00Z' }]);
   data.fetchHistory.mockResolvedValue({ points: [], aggregation: 'daily' });
   mount();
@@ -156,26 +180,92 @@ it('distinguishes missing data and load failures; excludes stale quotes from ran
   expect(screen.queryByText('Best')).not.toBeInTheDocument();
   expect(screen.queryByText('No capture')).not.toBeInTheDocument();
   for (const sourceRow of within(screen.getByRole('table')).getAllByRole('row').slice(2)) {
-    expect(within(sourceRow).getAllByText('—')).toHaveLength(2);
+    for (const cell of within(sourceRow).getAllByRole('cell').slice(1))
+      expect(cell).toBeEmptyDOMElement();
   }
-  expect(await screen.findByText(/No history for this range/)).toBeVisible();
+  expect(screen.getByRole('status', { name: 'Loading history' })).toBeVisible();
+  expect(screen.queryByText(/No observations in this range/)).not.toBeInTheDocument();
 });
-it('retains same-source data on refresh failure and provides retry', async () => {
+
+it('shows published Lima hours for all providers and identifies the two daily references', async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(screen.getByText('Source hours · Lima'));
+  const hours = screen.getByText('Source hours · Lima').closest('details')!;
+  expect(hours.open).toBe(true);
+  for (const source of sources) {
+    const link = within(hours).getByRole('link', { name: source.name });
+    expect(link).toHaveAttribute('href', source.url);
+    expect(within(link.closest('div')!).getByText(source.hours)).toBeVisible();
+  }
+});
+
+it('keeps dated prior references and failed histories distinguishable beside valid series', async () => {
+  const user = userEvent.setup();
+  data.fetchLatest.mockResolvedValue([
+    row,
+    { ...row, source: 'sbs', effective_at: '2026-09-25T05:00:00Z' },
+  ]);
+  data.fetchHistory.mockImplementation(async (source) => {
+    if (source === 'bcrp') throw new Error('offline');
+    return { points: source === 'sbs' ? [] : [{ ...row, source }], aggregation: 'observations' };
+  });
+  mount();
+  await user.click(screen.getByRole('button', { name: 'Compare sources' }));
+  await user.click(screen.getByRole('button', { name: '1D' }));
+  const chart = await screen.findByRole('region', { name: 'All sources USD/PEN history' });
+  const sbs = screen.getByRole('button', { name: 'Select SBS reference' }).closest('tr')!;
+  expect(await within(sbs).findByText('Latest · Sep 25, 2026')).toBeVisible();
+  expect(within(sbs).getByText('3.710')).toBeVisible();
+  const bcrp = screen.getByRole('button', { name: /Select BCRP/ }).closest('tr')!;
+  expect(within(bcrp).getByRole('status', { name: 'Loading history' })).toBeVisible();
+  expect(screen.queryByText(/History unavailable/i)).not.toBeInTheDocument();
+  expect(chart.querySelectorAll('g[data-source]')).toHaveLength(7);
+  await user.click(screen.getByRole('button', { name: 'Select Rextie' }));
+  expect(await screen.findByRole('slider', { name: 'Rextie history point' })).toBeVisible();
+});
+it('retains same-source data on refresh failure without a retry button', async () => {
   const client = mount();
   await screen.findByRole('slider');
   data.fetchHistory.mockRejectedValue(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'history'] });
-  expect(await screen.findByText(/Could not refresh history/)).toBeVisible();
+  expect(screen.queryByText(/Refresh failed|Could not refresh history/i)).not.toBeInTheDocument();
   expect(screen.getByRole('slider')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
 });
-it('shows initial loading and then a useful error without fake prices', async () => {
+it('keeps the history skeleton through failed reads until an automatic retry succeeds', async () => {
+  vi.useFakeTimers();
+  let client: QueryClient | undefined;
+  try {
+    data.fetchHistory
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockRejectedValueOnce(new Error('offline'));
+    client = mount();
+    for (const delay of [10, 500]) {
+      await act(() => vi.advanceTimersByTimeAsync(delay));
+      const loading = screen.getByRole('status', { name: 'Loading history' });
+      expect(loading.querySelectorAll('[data-skeleton-line]')).toHaveLength(2);
+      expect(screen.queryByText(/History unavailable/i)).not.toBeInTheDocument();
+    }
+    await act(() => vi.advanceTimersByTimeAsync(1_010));
+    expect(data.fetchHistory).toHaveBeenCalledTimes(3);
+    expect(screen.getByRole('region', { name: 'Kambista USD/PEN history' })).toBeVisible();
+    expect(screen.queryByRole('status', { name: 'Loading history' })).not.toBeInTheDocument();
+  } finally {
+    cleanup();
+    client?.clear();
+    vi.useRealTimers();
+  }
+});
+it('keeps failed reads quiet and leaves missing prices empty', async () => {
   data.fetchLatest.mockRejectedValue(new Error('offline'));
   data.fetchHistory.mockRejectedValue(new Error('offline'));
   mount();
-  expect(screen.getByText('Loading quotes…')).toBeVisible();
+  expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
   expect(screen.getAllByTestId('fx-quote-skeleton')).toHaveLength(18);
-  await waitFor(() => expect(screen.getByText('Could not load quotes.')).toBeVisible());
-  expect(screen.getByText('Could not load history.')).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'false'));
+  expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   expect(within(screen.getByRole('table')).queryByText('3.710')).not.toBeInTheDocument();
 });
 it('stays minimal: every source in one list, no category toggle or explanatory copy', async () => {
@@ -200,16 +290,23 @@ it('stays minimal: every source in one list, no category toggle or explanatory c
 });
 
 it('distinguishes an empty quote read and retries a failed refresh', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   data.fetchLatest.mockResolvedValueOnce([]);
   const client = mount();
-  expect(await screen.findByText('No quotes captured yet.')).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'false'));
   data.fetchLatest.mockRejectedValueOnce(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'latest'] });
-  expect(await screen.findByText(/Could not refresh quotes/)).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Retry quotes' })).toBeVisible();
+  await waitFor(() =>
+    expect(client.getQueryState(['fx', 'owner', 'latest'])?.status).toBe('error'),
+  );
+  expect(screen.queryByText(/Could not refresh quotes/)).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   data.fetchLatest.mockResolvedValueOnce([row]);
-  fireEvent.click(screen.getByRole('button', { name: 'Retry quotes' }));
+  await act(() => vi.advanceTimersByTimeAsync(500));
   expect(await screen.findByText('3.710')).toBeVisible();
+  cleanup();
+  client.clear();
+  vi.useRealTimers();
 });
 
 it('updates quote cells and chart paths on successive five-second polls without realtime events', async () => {

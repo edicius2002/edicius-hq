@@ -1,3 +1,4 @@
+import { useArchivePolling } from './archiveQueryOptions';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import type { FareRoute } from '@/features/airfare/data/fareRoutes';
 import type { FareMonthProjection } from '@/features/airfare/data/fareProjections';
@@ -5,8 +6,10 @@ import { fareProjectionOptions } from '@/features/airfare/data/fareQueryOptions'
 import { useRetainedData } from '@/shared/lib/useRetainedData';
 
 export function useFareProjections(route: FareRoute | null, month: string | null) {
+  const polling = useArchivePolling();
   const primary = useQuery({
     ...fareProjectionOptions(route?.origin ?? '', route?.destination ?? '', month ?? ''),
+    ...polling,
     enabled: route !== null && month !== null,
   });
 
@@ -19,6 +22,7 @@ export function useFareProjections(route: FareRoute | null, month: string | null
   const secondary = useQueries({
     queries: secondaryMonths.map((other) => ({
       ...fareProjectionOptions(route!.origin, route!.destination, other),
+      ...polling,
       enabled: primary.data !== undefined,
     })),
     combine: (results) => ({

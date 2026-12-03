@@ -1,14 +1,7 @@
 import { hashKey, isCancelledError, type QueryClient } from '@tanstack/react-query';
 
-import { formatFlightMonth, openingMonth, routeId, type FareRoute } from './fareRoutes';
-import {
-  fareCalendarOptions,
-  fareProjectionOptions,
-  fareFlightPageOptions,
-} from './fareQueryOptions';
-import { bucketKey, periodBounds } from '../lib/buckets';
-import { DEFAULT_SORT, NO_FILTERS } from '../lib/flightTable';
-import { openingView } from '../hooks/useRouteView';
+import { openingMonth, routeId, type FareRoute } from './fareRoutes';
+import { fareCalendarOptions, fareProjectionOptions } from './fareQueryOptions';
 
 type Job = { key: string; priority: number; run: () => Promise<unknown> };
 
@@ -27,45 +20,12 @@ export function createFarePreloader(client: QueryClient) {
         const opening = openingMonth(route, today);
         const priority = (rank: number) => (routeId(route) === selectedId ? -1 : rank);
         const calendar = fareCalendarOptions(route.origin, route.destination);
-        const projection = opening
-          ? client.getQueryState(
-              fareProjectionOptions(route.origin, route.destination, opening).queryKey,
-            )
-          : undefined;
-        const data =
-          projection?.status === 'success' && projection.fetchStatus === 'idle'
-            ? projection.data
-            : undefined;
-        const flights: Job[] = [];
-        if (data?.availabilityKnown && data.revision !== 'archive' && data.latestCapture) {
-          const period = periodBounds(
-            bucketKey(data.latestCapture, openingView(opening).granularity),
-            openingView(opening).granularity,
-          );
-          const options = fareFlightPageOptions(client, {
-            origin: route.origin,
-            destination: route.destination,
-            month: opening,
-            revision: data.revision,
-            from: period.from.slice(0, 10),
-            to: period.to.slice(0, 10),
-            departure: formatFlightMonth(opening),
-            filters: NO_FILTERS,
-            sort: DEFAULT_SORT,
-            page: 1,
-          });
-          flights.push({
-            key: hashKey(options.queryKey),
-            priority: priority(1),
-            run: () => client.fetchQuery(options),
-          });
-        }
         return [
           ...route.months.map((month) => {
             const options = fareProjectionOptions(route.origin, route.destination, month);
             return {
               key: hashKey(options.queryKey),
-              priority: priority(month === opening ? 0 : 2),
+              priority: priority(month === opening ? 0 : 1),
               run: () => client.fetchQuery(options),
             };
           }),
@@ -74,7 +34,6 @@ export function createFarePreloader(client: QueryClient) {
             priority: priority(0),
             run: () => client.fetchQuery(calendar),
           },
-          ...flights,
         ];
       })
       .sort((a, b) => a.priority - b.priority);

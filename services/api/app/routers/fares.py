@@ -1,22 +1,18 @@
 """
 Airfare endpoints — Path B.
 
-Prices are public data with a cache and an archive in front of them, so none of
-this is user state: the watched routes themselves live in the KV store under
-`airfare-routes`, and nothing here reads or writes them. The client sends the
-routes it wants collected; this router does not decide which they are.
+The client selects the routes to collect. Watch transfers read and update the
+watched routes in the KV store under `airfare-routes`.
 
 Wire shapes are camelCase, matching `app.routers.market` and the TypeScript
 types that mirror them.
 """
 
 import asyncio
-import gzip
-import json
 import logging
 import re
-from collections import Counter, deque
-from collections.abc import AsyncIterator, Iterator
+from collections import Counter
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated
 
@@ -35,11 +31,16 @@ from app.config import (
 )
 from app.services import airport_search, kv_store
 from app.services.airfare_data import AIRFARE_DATA, HistoryQuery
+from app.services.airfare_watch_transfer import (
+    WatchRouteModel,
+    decode_watch,
+    encode_watch,
+    parse_routes_document,
+)
 from app.services.calendar_job import CALENDAR_RUNNER, CalendarPass
 from app.services.collection_job import RUNNER, CollectionPass
 from app.services.fare_calendar import CALENDAR
 from app.services.fare_collector import FareWatch
-from app.services.fare_history import _offer_row, _snapshot_from, route_stem
 from app.services.fare_spend import read_spend
 from app.services.pass_stream import CALENDAR_STREAM, COLLECTION_STREAM
 from app.services.sse import KEEP_ALIVE, sse
@@ -485,16 +486,6 @@ def _watches_from(routes: list[RouteBody]) -> list[FareWatch]:
 
 
 FARE_ROUTES_KEY = "airfare-routes"
-WATCH_TRANSFER_APP = "edicius-hq"
-WATCH_TRANSFER_KIND = "airfare-watch"
-WATCH_TRANSFER_VERSION = 1
-
-
-class WatchRouteModel(BaseModel):
-    origin: str
-    destination: str
-    months: list[str]
-    currency: str
 
 
 class WatchImportResponse(BaseModel):
@@ -505,91 +496,6 @@ class WatchImportResponse(BaseModel):
     invalidRows: int
 
 
-def _month_is_valid(value: object) -> bool:
-    return (
-        isinstance(value, str)
-        and len(value) == 7
-        and value[4] == "-"
-        and value[:4].isdigit()
-        and value[5:] in {f"{month:02d}" for month in range(1, 13)}
-    )
-
-
-def _watch_route_from(value: object) -> WatchRouteModel:
-    if not isinstance(value, dict):
-        raise ValueError("Every route must be an object")
-    origin = value.get("origin")
-    destination = value.get("destination")
-    currency = value.get("currency")
-    months = value.get("months")
-    if (
-        not isinstance(origin, str)
-        or not isinstance(destination, str)
-        or not isinstance(currency, str)
-    ):
-        raise ValueError("Every route needs origin, destination, and currency strings")
-    origin, destination, currency = (
-        origin.strip().upper(),
-        destination.strip().upper(),
-        currency.strip().upper(),
-    )
-    if not all(len(code) == 3 and code.isalnum() for code in (origin, destination, currency)):
-        raise ValueError("Route codes and currency must be three alphanumeric characters")
-    if (
-        not isinstance(months, list)
-        or not months
-        or not all(_month_is_valid(month) for month in months)
-    ):
-        raise ValueError("Every route needs one or more YYYY-MM months")
-    return WatchRouteModel(
-        origin=origin,
-        destination=destination,
-        months=sorted(set(months)),
-        currency=currency,
-    )
-
-
-def _routes_document(value: object) -> list[WatchRouteModel]:
-    if (
-        not isinstance(value, dict)
-        or value.get("version") != 1
-        or not isinstance(value.get("routes"), list)
-    ):
-        raise ValueError("The watched-routes document is invalid")
-    return [_watch_route_from(route) for route in value["routes"]]
-
-
-def _route_row(route: WatchRouteModel) -> dict[str, object]:
-    return {
-        "origin": route.origin,
-        "destination": route.destination,
-        "months": route.months,
-        "currency": route.currency,
-    }
-
-
-def _snapshot_row(snapshot: FareSnapshot) -> dict[str, object]:
-    return {
-        "capturedAt": snapshot.captured_at,
-        "source": snapshot.source,
-        "origin": snapshot.origin,
-        "destination": snapshot.destination,
-        "flightDate": snapshot.flight_date,
-        "returnDate": snapshot.return_date,
-        "currency": snapshot.currency,
-        "insights": (
-            {
-                "typical": snapshot.insights.typical,
-                "usualLow": snapshot.insights.usual_low,
-                "usualHigh": snapshot.insights.usual_high,
-            }
-            if snapshot.insights is not None
-            else None
-        ),
-        "offers": [_offer_row(offer) for offer in snapshot.offers],
-    }
-
-
 def _current_routes() -> list[WatchRouteModel]:
     try:
         document = kv_store.get_value(FARE_ROUTES_KEY)
@@ -598,70 +504,9 @@ def _current_routes() -> list[WatchRouteModel]:
             return []
         raise
     try:
-        return _routes_document(document)
+        return parse_routes_document(document)
     except ValueError as error:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
-
-
-class _GzipSink:
-    """A tiny file object whose writes are handed to the response iterator."""
-
-    def __init__(self) -> None:
-        self.chunks: deque[bytes] = deque()
-
-    def write(self, data: bytes) -> int:
-        if data:
-            self.chunks.append(data)
-        return len(data)
-
-    def flush(self) -> None:
-        return None
-
-
-def _gzip_watch_export(routes: list[WatchRouteModel], exported_at: str) -> Iterator[bytes]:
-    sink = _GzipSink()
-
-    def write(value: str) -> Iterator[bytes]:
-        archive.write(value.encode("utf-8"))
-        while sink.chunks:
-            yield sink.chunks.popleft()
-
-    with gzip.GzipFile(fileobj=sink, mode="wb") as archive:
-        header = {
-            "app": WATCH_TRANSFER_APP,
-            "kind": WATCH_TRANSFER_KIND,
-            "version": WATCH_TRANSFER_VERSION,
-            "exportedAt": exported_at,
-            "routes": [_route_row(route) for route in routes],
-        }
-        yield from write(json.dumps(header, ensure_ascii=False, separators=(",", ":"))[:-1])
-        yield from write(',"history":{')
-        first_route = True
-        for route in routes:
-            if not first_route:
-                yield from write(",")
-            first_route = False
-            stem = route_stem(route.origin, route.destination)
-            yield from write(json.dumps(stem) + ":[")
-            first_snapshot = True
-            try:
-                for snapshot in AIRFARE_DATA.iter_snapshots(route.origin, route.destination):
-                    if not first_snapshot:
-                        yield from write(",")
-                    first_snapshot = False
-                    yield from write(
-                        json.dumps(
-                            _snapshot_row(snapshot),
-                            ensure_ascii=False,
-                            separators=(",", ":"),
-                        )
-                    )
-            except OSError:
-                logger.warning("fare watch export could not read route %s", stem)
-            yield from write("]")
-        yield from write("}}")
-    while sink.chunks:
-        yield sink.chunks.popleft()
 
 
 @router.get("/watch/export")
@@ -670,68 +515,19 @@ def export_watch() -> StreamingResponse:
     exported_at = datetime.now(UTC).isoformat().replace("+00:00", "Z")
     filename = f"airfare-watch-{exported_at[:10]}.json.gz"
     return StreamingResponse(
-        _gzip_watch_export(routes, exported_at),
+        encode_watch(routes, exported_at, AIRFARE_DATA.iter_snapshots),
         media_type="application/gzip",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 
-def _decode_watch_upload(raw: bytes) -> object:
-    try:
-        content = gzip.decompress(raw) if raw.startswith(b"\x1f\x8b") else raw
-        return json.loads(content.decode("utf-8"))
-    except (OSError, EOFError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid watch transfer file"
-        ) from error
-
-
-def _import_payload(
-    value: object,
-) -> tuple[list[WatchRouteModel], dict[str, list[FareSnapshot]], int]:
-    if not isinstance(value, dict):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid watch transfer envelope"
-        )
-    if (
-        value.get("app") != WATCH_TRANSFER_APP
-        or value.get("kind") != WATCH_TRANSFER_KIND
-        or value.get("version") != WATCH_TRANSFER_VERSION
-        or not isinstance(value.get("exportedAt"), str)
-        or not isinstance(value.get("routes"), list)
-        or not isinstance(value.get("history"), dict)
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST, detail="Unsupported watch transfer envelope"
-        )
-    try:
-        routes = [_watch_route_from(route) for route in value["routes"]]
-    except ValueError as error:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
-
-    allowed_stems = {route_stem(route.origin, route.destination) for route in routes}
-    history: dict[str, list[FareSnapshot]] = {}
-    invalid_rows = 0
-    for stem, rows in value["history"].items():
-        if not isinstance(stem, str) or stem not in allowed_stems or not isinstance(rows, list):
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid watch transfer history"
-            )
-        snapshots: list[FareSnapshot] = []
-        for row in rows:
-            snapshot = _snapshot_from(json.dumps(row))
-            if snapshot is None or route_stem(snapshot.origin, snapshot.destination) != stem:
-                invalid_rows += 1
-                continue
-            snapshots.append(snapshot)
-        history[stem] = snapshots
-    return routes, history, invalid_rows
-
-
 @router.post("/watch/import", response_model=WatchImportResponse)
 async def import_watch(file: Annotated[UploadFile, File(...)]) -> WatchImportResponse:
     raw = await file.read()
-    imported_routes, imported_history, invalid_rows = _import_payload(_decode_watch_upload(raw))
+    try:
+        imported_routes, imported_history, invalid_rows = decode_watch(raw)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from error
     current_routes = _current_routes()
     by_pair = {(route.origin, route.destination): route for route in current_routes}
     routes_added = 0
@@ -751,12 +547,20 @@ async def import_watch(file: Annotated[UploadFile, File(...)]) -> WatchImportRes
             by_pair[(route.origin, route.destination)] = updated
             routes_updated += 1
 
+    rows = [route.model_dump() for route in merged_routes]
+    try:
+        airport_search.validate_watch_airports(
+            rows, [route.model_dump() for route in current_routes]
+        )
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
     imported = AIRFARE_DATA.import_snapshots(
         snapshot for snapshots in imported_history.values() for snapshot in snapshots
     )
     kv_store.put_value(
         FARE_ROUTES_KEY,
-        {"version": 1, "routes": [_route_row(route) for route in merged_routes]},
+        {"version": 1, "routes": rows},
     )
     if imported.imported:
         report = await asyncio.to_thread(AIRFARE_DATA.sync_incremental)

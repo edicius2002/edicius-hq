@@ -13,7 +13,7 @@ from app.routers import fares as fares_router
 from app.services import kv_store
 from app.services.airfare_data import AirfareData, ImportSnapshotsResult
 from app.services.fare_calendar import FareCalendar
-from app.services.fare_history import FareHistory
+from app.services.fare_history import FareHistory, snapshot_row
 
 
 def _snapshot() -> FareSnapshot:
@@ -172,6 +172,26 @@ def test_wrong_transfer_envelope_fails_before_writing_routes_or_history(monkeypa
     assert calls == []
 
 
+def test_import_rejects_an_unknown_destination_before_writing_history(monkeypatch, tmp_path):
+    monkeypatch.setattr(kv_store, "kv_dir", lambda: tmp_path / "kv")
+    kv_store.put_value("airfare-routes", _watch())
+    monkeypatch.setattr(fares_router, "AIRFARE_DATA", object())
+    payload = {
+        "app": "edicius-hq",
+        "kind": "airfare-watch",
+        "version": 1,
+        "exportedAt": "2026-08-31T12:00:00Z",
+        "routes": [{**_watch()["routes"][0], "destination": "ZZZ"}],
+        "history": {},
+    }
+    response = TestClient(app).post(
+        "/api/fares/watch/import",
+        files={"file": ("watch.json", json.dumps(payload), "application/json")},
+    )
+    assert response.status_code == 422
+    assert kv_store.get_value("airfare-routes") == _watch()
+
+
 def test_import_unions_route_months_and_keeps_unmentioned_local_routes(monkeypatch, tmp_path):
     """Replacing instead of merging would erase a local watch absent from the file."""
     history = FareHistory(tmp_path / "fares")
@@ -276,7 +296,7 @@ def test_import_persists_before_a_failed_incremental_sync_and_remains_exportable
         "version": 1,
         "exportedAt": "2026-08-31T12:00:00Z",
         "routes": _watch()["routes"],
-        "history": {"LIM-CUZ": [fares_router._snapshot_row(_snapshot())]},
+        "history": {"LIM-CUZ": [snapshot_row(_snapshot())]},
     }
     monkeypatch.setattr(fares_router, "AIRFARE_DATA", facade, raising=False)
     monkeypatch.setattr(kv_store, "kv_dir", lambda: tmp_path / "kv")
@@ -292,7 +312,7 @@ def test_import_persists_before_a_failed_incremental_sync_and_remains_exportable
     assert imported.json()["observationsImported"] == 1
     assert facade.events == ["import", "sync"]
     assert json.loads(gzip.decompress(exported.content))["history"]["LIM-CUZ"] == [
-        fares_router._snapshot_row(_snapshot())
+        snapshot_row(_snapshot())
     ]
 
 
@@ -318,7 +338,7 @@ def test_import_without_new_observations_does_not_start_an_incremental_sync(monk
         "version": 1,
         "exportedAt": "2026-08-31T12:00:00Z",
         "routes": _watch()["routes"],
-        "history": {"LIM-CUZ": [fares_router._snapshot_row(_snapshot())]},
+        "history": {"LIM-CUZ": [snapshot_row(_snapshot())]},
     }
     monkeypatch.setattr(fares_router, "AIRFARE_DATA", facade)
     monkeypatch.setattr(kv_store, "kv_dir", lambda: tmp_path / "kv")

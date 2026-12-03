@@ -45,7 +45,7 @@ function tokenPx(name: string): number {
  * The narrowest screen this is held to.
  *
  * 320px is the floor a phone layout is usually taken to — narrower than the
- * 360px and 390px the drawer was measured on, and the width at which its 78vw
+ * 360px and 390px the drawer was measured on, and the width at which its viewport cap
  * leaves the least room for what it holds.
  */
 const NARROWEST_PHONE = 320;

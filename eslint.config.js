@@ -12,6 +12,7 @@ export default tseslint.config(
       '**/.venv/**',
       '**/venv/**',
       '**/dist/**',
+      'apps/web/public/precios-assets/**',
       '**/build/**',
       '**/coverage/**',
       'services/api/.local-data/**',

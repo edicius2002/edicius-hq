@@ -33,6 +33,7 @@ export function useFareRoutes() {
   const store = useStoredDocument<FareRoutes>({
     key: FARE_ROUTES_KEY,
     normalize: normalizeFareRoutes,
+    recoverRead: true,
     placeholder: EMPTY_FARE_ROUTES,
   });
 
@@ -40,6 +41,7 @@ export function useFareRoutes() {
 
   return {
     routes: document.routes,
+    loading: !store.hasData,
     isFetching: store.isFetching,
     isError: store.isError,
     saveState: store.saveState,

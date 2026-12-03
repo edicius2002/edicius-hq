@@ -13,7 +13,7 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   const height = size.height || 160;
   const plotLeft = 64;
   const plotRight = width - 12;
-  const plotTop = 12;
+  const plotTop = 36; // The range controls sit above the data inside the plot.
   const plotBottom = height - 38;
   const plotWidth = Math.max(1, plotRight - plotLeft);
   const points = history.points;
@@ -103,16 +103,6 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   }
   return (
     <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`}>
-      <div className={styles.legend} aria-label="Chart series">
-        <span>
-          <i className={styles.buyKey} aria-hidden="true" />
-          Buy
-        </span>
-        <span>
-          <i className={styles.sellKey} aria-hidden="true" />
-          Sell
-        </span>
-      </div>
       <div ref={container} className={styles.plot}>
         <svg
           viewBox={`0 0 ${width} ${height}`}
@@ -211,8 +201,14 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
           <path d={path('sell')} className={styles.sell} />
           {isolated.map((capture) => (
             <g key={capture.effective_at}>
-              <circle cx={x(capture)} cy={y(capture.buy)} r="4" fill="#9bcba6" />
-              <circle cx={x(capture)} cy={y(capture.sell)} r="4" fill="#e9ab88" />
+              <circle cx={x(capture)} cy={y(capture.buy)} r="4" fill="var(--fx-buy)" />
+              <rect
+                x={x(capture) - 3.5}
+                y={y(capture.sell) - 3.5}
+                width="7"
+                height="7"
+                fill="var(--fx-sell)"
+              />
             </g>
           ))}
           {active ? (
@@ -224,19 +220,30 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
                 cx="0"
                 cy="0"
                 r="4"
-                fill="#9bcba6"
+                fill="var(--fx-buy)"
               />
-              <circle
+              <rect
                 className={styles.cursorPoint}
                 style={{ transform: `translateY(${y(point.sell)}px)` }}
-                cx="0"
-                cy="0"
-                r="4"
-                fill="#e9ab88"
+                x="-3.5"
+                y="-3.5"
+                width="7"
+                height="7"
+                fill="var(--fx-sell)"
               />
             </g>
           ) : null}
         </svg>
+      </div>
+      <div className={styles.legend} aria-label="Chart series">
+        <span>
+          <i className={styles.buyKey} aria-hidden="true" />
+          Buy
+        </span>
+        <span>
+          <i className={styles.sellKey} aria-hidden="true" />
+          Sell
+        </span>
       </div>
       <div className={styles.detail} data-testid="point-detail" aria-live="polite">
         {active ? (

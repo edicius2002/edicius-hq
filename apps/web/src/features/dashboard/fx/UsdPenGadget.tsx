@@ -33,24 +33,13 @@ export function UsdPenGadget({ now }: { now: Date }) {
   );
   return (
     <section className={styles.card} aria-labelledby="fx-title">
-      <header className={styles.header}>
-        <h2 id="fx-title">
-          USD <span>/</span> PEN
-        </h2>
-        <nav className={styles.ranges} aria-label="History range">
-          {ranges.map((range) => (
-            <button
-              key={range}
-              aria-pressed={preferences.range === range}
-              onClick={() => setPreferences((previous) => ({ ...previous, range }))}
-            >
-              {range === 'ALL' ? 'All' : range}
-            </button>
-          ))}
-        </nav>
-      </header>
       <div className={styles.body}>
         <div className={styles.tableArea}>
+          <header className={styles.header}>
+            <h2 id="fx-title">
+              USD <span>/</span> PEN
+            </h2>
+          </header>
           <table
             className={styles.table}
             aria-label="USD/PEN source quotes"
@@ -119,6 +108,17 @@ export function UsdPenGadget({ now }: { now: Date }) {
           </table>
         </div>
         <div className={styles.history}>
+          <nav className={styles.ranges} aria-label="History range">
+            {ranges.map((range) => (
+              <button
+                key={range}
+                aria-pressed={preferences.range === range}
+                onClick={() => setPreferences((previous) => ({ ...previous, range }))}
+              >
+                {range === 'ALL' ? 'All' : range}
+              </button>
+            ))}
+          </nav>
           {history.isPending ? (
             <div className={styles.placeholder} role="status" aria-label="Loading history">
               <div className={styles.historySkeleton} aria-hidden="true">

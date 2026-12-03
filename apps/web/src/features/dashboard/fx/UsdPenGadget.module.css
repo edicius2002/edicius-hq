@@ -1,4 +1,6 @@
 .card {
+  --fx-buy: #69c5ff;
+  --fx-sell: #ffda63;
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -115,10 +117,10 @@
   white-space: nowrap;
 }
 .buy {
-  color: #9bcba6;
+  color: var(--fx-buy);
 }
 .sell {
-  color: #e9ab88;
+  color: var(--fx-sell);
 }
 .table td > span {
   font-variant-numeric: tabular-nums;
@@ -133,10 +135,10 @@
   border-radius: 4px;
 }
 .table .buy > span[data-best] {
-  background: #9bcba62e;
+  background: color-mix(in srgb, var(--fx-buy) 18%, transparent);
 }
 .table .sell > span[data-best] {
-  background: #e9ab882e;
+  background: color-mix(in srgb, var(--fx-sell) 18%, transparent);
 }
 .srOnly {
   position: absolute;
@@ -147,10 +149,11 @@
   white-space: nowrap;
 }
 .history {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-width: 0;
-  min-height: 0;
+  min-height: 34px;
   overflow: auto;
   scrollbar-width: none;
   padding: 4px 8px 2px;
@@ -158,18 +161,24 @@
   background: #201b17;
 }
 .ranges {
+  position: absolute;
+  z-index: 1;
+  top: 4px;
+  right: 8px;
   display: flex;
   justify-content: flex-end;
   gap: 2px;
 }
-.ranges button {
+.card .ranges button {
   background: transparent;
   border: 1px solid transparent;
   border-radius: 5px;
-  padding: 2px 5px;
-  font-size: 9px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px 4px;
+  font-size: 11px;
 }
-.ranges button[aria-pressed='true'] {
+.card .ranges button[aria-pressed='true'] {
   background: #e9ded0;
   color: #241d17;
 }

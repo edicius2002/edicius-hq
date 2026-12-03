@@ -242,9 +242,10 @@ it.each([
     );
     const chart = screen.getByRole('slider', { name: 'History point' });
     // Last point is selected by default. The first isolated capture must still
-    // have both real SVG circles, while the middle pair is connected by a line.
+    // have both its buy circle and sell square, while the middle pair is connected by a line.
     expect(chart).toHaveAttribute('aria-valuenow', '4');
-    expect(chart.querySelectorAll('circle[cx="64"]')).toHaveLength(2);
+    expect(chart.querySelector('circle[cx="64"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="60.5"]')).not.toBeNull();
     for (const path of chart.querySelectorAll('path')) {
       const commands = path.getAttribute('d')!.match(/[ML]/g);
       expect(commands).toEqual(['M', 'M', 'L', 'M']);
@@ -252,7 +253,9 @@ it.each([
     // Selecting another point must not make either isolated capture disappear.
     fireEvent.keyDown(chart, { key: 'Home' });
     fireEvent.keyDown(chart, { key: 'ArrowRight' });
-    expect(chart.querySelectorAll('circle[cx="64"]')).toHaveLength(2);
-    expect(chart.querySelectorAll('circle[cx="308"]')).toHaveLength(2);
+    expect(chart.querySelector('circle[cx="64"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="60.5"]')).not.toBeNull();
+    expect(chart.querySelector('circle[cx="308"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="304.5"]')).not.toBeNull();
   },
 );

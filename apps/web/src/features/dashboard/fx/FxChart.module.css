@@ -7,7 +7,7 @@
 }
 .plot {
   flex: 1;
-  min-height: 3.6rem;
+  min-height: 5.25rem;
   min-width: 0;
 }
 .legend {
@@ -24,14 +24,15 @@
   gap: 4px;
 }
 .legend i {
-  width: 12px;
+  width: 18px;
   border-top: 2px solid;
 }
-.buyKey {
-  border-color: #9bcba6;
+.legend .buyKey {
+  border-color: var(--fx-buy);
 }
-.sellKey {
-  border-color: #e9ab88;
+.legend .sellKey {
+  border-top-style: dashed;
+  border-color: var(--fx-sell);
 }
 .chart svg {
   width: 100%;
@@ -72,10 +73,11 @@
   vector-effect: non-scaling-stroke;
 }
 .buy {
-  stroke: #9bcba6;
+  stroke: var(--fx-buy);
 }
 .sell {
-  stroke: #e9ab88;
+  stroke-dasharray: 6 4;
+  stroke: var(--fx-sell);
 }
 .cursorGroup,
 .cursorPoint {

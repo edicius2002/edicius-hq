@@ -1,65 +1,7 @@
 /**
- * Reusing a projected `Path2D` across frames the camera actually moved in.
- *
- * `RouteMap.tsx` used to key its subdivision cache on the whole camera state —
- * projection, zoom, rotation and pan together — so any change to any one of
- * them missed the cache and paid to reproject a country's geometry from
- * scratch. Measured for the United States (326 KB of 1:10m land and internal
- * borders), that is 18 to 21 ms a frame; see
- * `docs/airfare-map-rendering.md` for the method. The comment the old cache
- * carried was explicit that this was meant to be paid once the camera stood
- * still — true at rest, false for every frame of an actual zoom or drag,
- * which is the gesture a reader described as stuttering.
- *
- * The fix rests on one fact about a `GeoProjection`: for a fixed rotation, it
- * is exactly `screen = translate + scale * u(lng, lat)`, where `u` does not
- * depend on scale or translate at all. So a `Path2D` built under one scale and
- * translate can be turned into what it would look like under another — same
- * rotation — by one affine map, computed once and handed to `Path2D.addPath`,
- * which the browser already applies as it merges. No trigonometry, no
- * resampling, and no approximation: `reprojectionCache.test.ts` checks the
- * result against a real reprojection, point for point.
- *
- * A rotation change is the one case this cannot do exactly — `u` itself moves,
- * differently for every point on the sphere, and no single affine map covers
- * that. `decideReuse` answers it with a bounded, deliberate trade instead:
- * hold the 1:10m shape back for up to `throttleMs` rather than paying the
- * full cost of rebuilding it on every frame of a spin — the same kind of
- * trade this map already makes elsewhere (`SETTLE_MS`, `ARRIVAL_MS`) between
- * showing the latest thing and showing anything smoothly at all. What
- * `RouteMap.tsx` draws in place of the held-back shape is its job, not this
- * module's — see below for why that used to be "the last built shape,
- * unmoved" and no longer is.
- *
- * **`throttleMs` used to be one constant everyone paid**, `ROTATE_REBUILD_MS`,
- * measured for the one country expensive enough to need it — the United
- * States. That made every lighter country lag the spin by just as much as the
- * heaviest one on file, for no reason: reprojecting El Salvador (1,031 land
- * and border vertices, decoded) costs a small fraction of reprojecting the
- * United States (41,825), so it can afford to catch up far sooner.
- * `rotateThrottleMs` scales the throttle by `geometryWeight` instead,
- * calibrated so the heaviest country on file still gets exactly
- * `ROTATE_REBUILD_MS` — no regression for the case the constant was measured
- * for — while Mexico (12,747, ~30% of the United States' weight) catches up
- * more than three times as often, and a country as light as El Salvador
- * rebuilds on nearly every frame.
- *
- * **What "held back" draws changed once this was measured against a moving
- * globe rather than a still one.** Measured live at a state-border zoom with
- * the United States on screen (a 60°/s spin, the method in
- * `docs/airfare-map-rendering.md` §1.4), drawing the frozen 1:10m shape
- * unmoved for up to `throttleMs` let it drift up to ~60 px from where the
- * live projection put the same point — a mismatch a reader reads as a border
- * in the wrong place, and one that scaling the throttle by weight does
- * nothing for, because it is a lie about *position* and every value of
- * `throttleMs` above zero tells it for some span of time. `RouteMap.tsx` no
- * longer tells that lie: while a country's 1:10m shape is held back, it draws
- * that country's bundled 1:110m outline instead, reprojected fresh every
- * frame from the live rotation — coarser for as long as the throttle says,
- * but never anywhere but where the country actually is. The measured
- * mismatch for the United States is now ~0 px at every sampled frame, not
- * because the throttle changed, but because what stands in for the held-back
- * shape moves with the globe instead of sitting still.
+ * At fixed rotation, scale and translation map a projected path exactly onto
+ * the new frame. When rotation changes, throttle rebuilds by vertex count and
+ * use the live coarse outline until the fine path can be rebuilt.
  */
 
 /** The three numbers of a `GeoProjection` that decide where a point lands. */
@@ -216,16 +158,7 @@ export function geometryWeight(
   return total;
 }
 
-/**
- * The heaviest country on file, weighed by `geometryWeight` — the United
- * States' decoded 1:10m land and internal borders (41,825 points; measured
- * live in the running app, not from the served file — TopoJSON's arc sharing
- * and the many small disjoint pieces of a real coastline mean decoded point
- * count is not a simple multiple of the 326 KB `docs/airfare-map-rendering.md`
- * §1.2 measures on the wire). The calibration point for `rotateThrottleMs`:
- * this weight is the one that still gets the full `ROTATE_REBUILD_MS`, so the
- * country the constant was measured for sees no regression from this change.
- */
+/** Decoded vertices in the US land and border data, used to calibrate the throttle. */
 export const REFERENCE_GEOMETRY_WEIGHT = 41_825;
 
 /**
@@ -281,14 +214,9 @@ export function strokesInnerBorders(standIn: StandIn): boolean {
  * stand-in together this frame, rather than let each answer `decideReuse` for
  * itself.
  *
- * A shared frontier tessellates when both sides are surveyed at the same
- * resolution — two neighbouring 1:10m outlines agree to a median of 67-133 m
- * (`docs/airfare-map-rendering.md`), close enough that filling each from its
- * own file still meets its neighbour's edge. A 1:10m outline and its own
- * bundled 1:110m generalisation were never reconciled against each other at
- * all: they part by a median of 1.5 to 5.2 km and up to 31 km at the worst
- * vertex — worse where the coast turns, which is exactly where a country's
- * own land border with the next one tends to sit. `decideReuse` decides
+ * Adjacent countries must use the same boundary resolution. Their coarse and
+ * fine outlines can differ by kilometres, leaving a visible gap.
+ * `decideReuse` decides
  * `stale` per country, independently of its neighbours, so a spin can hold
  * one country's fine shape back while a country beside it has already
  * rebuilt or reused its own. The two shapes are then filled from different

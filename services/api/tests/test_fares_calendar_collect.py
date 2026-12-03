@@ -51,8 +51,8 @@ PAIR = {"origin": "LIM", "destination": "CUZ"}
 #: and the same endpoint refusing a range. Only one test here needs a pass that
 #: actually parses something, and it needs both.
 FIXTURES = Path(__file__).parent / "fixtures"
-CAPTURE = "google_flights_calendar_lim_cuz.txt"
-REFUSAL = "google_flights_calendar_refused.txt"
+CAPTURE = "google_flights_calendar_lim_cuz.rpc"
+REFUSAL = "google_flights_calendar_refused.rpc"
 
 
 def read_calendar_fixture(name: str) -> str:

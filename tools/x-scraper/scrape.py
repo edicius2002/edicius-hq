@@ -1,5 +1,11 @@
 #!/usr/bin/env python3
-"""Capture an X user's Posts & replies GraphQL responses into resumable JSONL."""
+"""Capture an X user's Posts & replies GraphQL responses into resumable JSONL.
+
+Install the API requirements and run `python -m playwright install chromium`.
+Run the adjacent login.py once to sign in through Chromium, then run
+`python tools/x-scraper/scrape.py HANDLE` to append new posts. Keep the
+authenticated X_SCRAPER_PROFILE and X_SCRAPER_OUTPUT outside the checkout.
+"""
 
 from __future__ import annotations
 
@@ -30,7 +36,14 @@ def output_path(username: str, requested: str | None) -> Path:
     if override:
         return Path(override).expanduser() / f"{username.lstrip('@')}.jsonl"
     # Config resolves relative LOCAL_DATA_DIR from services/api; this script does not.
-    return Path(__file__).resolve().parents[2] / "services" / "api" / ".local-data" / "tweets" / f"{username.lstrip('@')}.jsonl"
+    return (
+        Path(__file__).resolve().parents[2]
+        / "services"
+        / "api"
+        / ".local-data"
+        / "tweets"
+        / f"{username.lstrip('@')}.jsonl"
+    )
 
 
 def existing_ids(path: Path) -> set[str]:
@@ -67,7 +80,9 @@ def is_timeline_response(response: Response) -> bool:
     # The operation names live in `x_scraper` because the watcher matches on
     # them too, and two copies of a list only X can change is how the watcher
     # came to listen for one tab and miss the other for months.
-    return response.request.resource_type in {"xhr", "fetch"} and is_timeline_url(response.url)
+    return response.request.resource_type in {"xhr", "fetch"} and is_timeline_url(
+        response.url
+    )
 
 
 def main() -> int:

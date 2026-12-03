@@ -11,28 +11,30 @@ NOW = datetime(2026, 9, 29, 18, tzinfo=UTC)
 
 
 @pytest.mark.parametrize(
-    "source",
+    "fixture_name",
     [
-        "kambista",
-        "tu-cambista",
-        "securex",
-        "cambio-seguro",
-        "dollarhouse",
-        "rextie",
-        "tkambio",
-        "bcrp",
-        "sbs",
+        "kambista.json",
+        "tu-cambista.html",
+        "securex.json",
+        "cambio-seguro.html",
+        "dollarhouse.html",
+        "rextie.json",
+        "tkambio.json",
+        "bcrp.json",
+        "sbs.json",
     ],
 )
-def test_standard_source(source):
+def test_standard_source(fixture_name):
     from app.services.fx.providers import fetch
+
+    source = Path(fixture_name).stem
 
     def response(request):
         assert request.extensions["timeout"]["read"] <= 30
         if source == "rextie":
             assert request.url.params["commit"] == "false"
             assert json.loads(request.content)["source_amount"] == 1000
-        return httpx.Response(200, content=(FIXTURES / (source + ".txt")).read_bytes())
+        return httpx.Response(200, content=(FIXTURES / fixture_name).read_bytes())
 
     with httpx.Client(transport=httpx.MockTransport(response)) as client:
         rows = fetch(source, client, NOW, date(2026, 9, 1), date(2026, 9, 29))
@@ -263,7 +265,7 @@ def test_timeout_and_size_are_bounded():
 def test_rextie_promotion_rejected():
     from app.services.fx.providers import ProviderError, fetch
 
-    payload = json.loads((FIXTURES / "rextie.txt").read_text())
+    payload = json.loads((FIXTURES / "rextie.json").read_text())
     payload["is_preferential"] = True
     with (
         httpx.Client(
@@ -284,7 +286,7 @@ def test_rextie_promotion_rejected():
 def test_reference_spanish_dates_and_precision(name, start, end):
     from app.services.fx.providers import fetch
 
-    payload = json.loads((FIXTURES / "bcrp.txt").read_text())
+    payload = json.loads((FIXTURES / "bcrp.json").read_text())
     payload["periods"] = [
         {"name": name, "values": ["3.41642857142857", "3.41992857142857", "3.416", "3.425"]}
     ]
@@ -308,7 +310,7 @@ def test_reference_spanish_dates_and_precision(name, start, end):
 def test_reference_contract_mismatch_rejected(mutate):
     from app.services.fx.providers import ProviderError, fetch
 
-    payload = json.loads((FIXTURES / "bcrp.txt").read_text())
+    payload = json.loads((FIXTURES / "bcrp.json").read_text())
     mutate(payload)
     with (
         httpx.Client(
@@ -360,7 +362,7 @@ def test_malformed_retry_after_uses_bounded_rate_limit_delay(header):
 def test_reference_nested_json_types_are_rejected(section, value):
     from app.services.fx.providers import ProviderError, fetch
 
-    payload = json.loads((FIXTURES / "bcrp.txt").read_text())
+    payload = json.loads((FIXTURES / "bcrp.json").read_text())
     if section == "series_name":
         payload["config"]["series"][0]["name"] = value
     elif section == "period_name":
@@ -398,7 +400,7 @@ def test_reference_skips_a_day_the_source_published_inverted():
     """BCRPData published interbank buy 3.545 above sell 3.5442 on 21 Nov 2000."""
     from app.services.fx.providers import fetch
 
-    payload = json.loads((FIXTURES / "bcrp.txt").read_text())
+    payload = json.loads((FIXTURES / "bcrp.json").read_text())
     payload["periods"] = [
         {"name": "20.Nov.00", "values": ["3.543", "3.545", "3.54", "3.546"]},
         {"name": "21.Nov.00", "values": ["3.545", "3.5442", "3.54", "3.545"]},

@@ -42,11 +42,11 @@ BOARD = "google_flights_lim_scl.html"
 #: departure dates from 2026-12-09 to 2026-12-29. Kept verbatim —
 #: `.prettierignore` excludes that directory precisely so nothing reformats the
 #: bytes the positions in `test_calendar_adapter` are pinned against.
-CAPTURE = "google_flights_calendar_lim_cuz.txt"
+CAPTURE = "google_flights_calendar_lim_cuz.rpc"
 
 #: The same endpoint refusing. Asking for the whole 331-date horizon in one
 #: request answered HTTP 200 with gRPC status 3 where the payload goes.
-REFUSAL = "google_flights_calendar_refused.txt"
+REFUSAL = "google_flights_calendar_refused.rpc"
 
 #: The same two files under the names the budget tests gave them, kept because
 #: renaming a constant across forty assertions is not what this change is.

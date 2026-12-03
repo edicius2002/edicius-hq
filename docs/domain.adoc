@@ -1,0 +1,74 @@
+= Domain glossary and architecture decisions
+
+== Airfare and FX vocabulary
+
+[cols="1,4",options="header"]
+|===
+|Term |Meaning
+|Airfare archive |The owner's durable fare history on the Pi. It holds full observations for active departure dates and immutable numeric summaries after verified compaction.
+|Airfare replica |An indexed copy of active detail and departed summaries. Synchronization gives the web a read path while the Pi retains write authority.
+|Departure summary |One immutable numeric partition for a city pair and departure date. It preserves exact price frequencies, provider context, health and the departure minimum for historical charts and pair reference.
+|Watch |A selected city pair and departure month eligible for collection. One owner document may name several months for a pair.
+|Fare snapshot |The offers observed at one instant for one city pair and departure date.
+|Baseline point |A dated provider price for one city pair and departure date, used as historical reference.
+|Calendar capture |A fare curve observed at one instant for a city pair across a range of departure dates.
+|Collection pass |A bounded attempt to collect due observations. A sync run copies recorded observations to the replica.
+|Pair reference |Across the whole pair, take each represented departure date's cheapest observed fare and compute the median of those minima. Report the number of represented dates alongside it.
+|FX observation |An accepted USD/PEN rate with its source, effective time and observation time.
+|FX archive |The owner's durable FX observations on the Pi once cutover is verified. Remote acknowledgement preserves the observation and clears its pending delivery.
+|FX replica |The remote history used for browser reads. Equality with the Pi requires matching complete observation keys and content.
+|===
+
+[[adr-0001]]
+== ADR 0001 — Finance cash flow
+
+Accepted. A job supplies income in one or more assets. An account owns holdings. Each holding stores an asset code, its balance and its owning account ID. Removing the account removes its holdings. Asset codes include fiat, crypto and stock symbols. Every flow represents a movement of money.
+
+Nodes and flows have ID-keyed records plus explicit order arrays. Framework-independent operations take a diagram and return a new value, with a `Result` for fallible operations. React dispatches and renders these transitions. Coordinates and hit-testing belong to geometry, while fee calculations depend only on financial inputs. See the link:../apps/web/src/features/finance/model/types.ts[model], link:../apps/web/src/features/finance/lib/operations.ts[operations] and link:../apps/web/src/features/finance/lib/geometry.ts[geometry].
+
+[[adr-0002]]
+== ADR 0002 — Airfare history archive
+
+Accepted. Collection appends one camelCase JSONL row per changed observation to a city-pair journal under `.local-data/fares/`. A row carries its departure date. Readers select a day or month before comparing fares and skip corrupt lines. An entirely unreadable journal is logged as an error. Market bar caches live in a separate directory and can be rebuilt from the provider.
+
+Board snapshots, checks and baseline points use the pair and departure date. Calendar captures use the pair and capture time, with departure dates inside each curve. The calendar store shares the route-key validator, records checks on each look and appends changed curves. ADR 0005 supersedes indefinite detail retention. See the link:../services/api/app/services/fare_history.py[board archive] and link:../services/api/app/services/fare_calendar.py[calendar archive].
+
+[[adr-0003]]
+== ADR 0003 — Indexed Airfare read replica
+
+Accepted with amendments. ADR 0004 supersedes sections 1 and 3 on the collection host, watch authority and browser access. Neon now serves the indexed production replica originally implemented in Supabase. ADR 0005 adds departure retention.
+
+The archive supplies the replica. A hash of record kind, normalized pair and canonical original row makes replays idempotent and preserves distinct observations at the same timestamp. A provider may revise a baseline point under its natural key. Original wire documents and indexed pair/date columns support bounded reads. Repeated `snapshotMonth` filters limit snapshot detail, omitted filters preserve whole-pair reads, and pair reference always covers the whole pair.
+
+`AirfareData` selects local or remote storage for the API and logs a fallback to the journal on a failed remote read. For rollback, set `AIRFARE_DATA_BACKEND=local` and restart the API. Set `AIRFARE_SYNC_ENABLED=false` independently to pause replication. Both copies survive rollback. See the link:../services/api/app/services/airfare_data.py[read boundary] and link:../services/api/app/services/airfare_sync.py[synchronizer].
+
+[[adr-0004]]
+== ADR 0004 — Pi collection and data authority
+
+Accepted. The Pi runs the provider collectors and exposes no public HTTP API. Its server-side Postgres connection writes to Neon. Browser reads use owner-gated access through the Neon Data API with Better Auth JWTs. These production choices supersede Supabase storage and browser authentication in the original decision. Collector credentials and the X browser profile stay private. A Pi worker claims owner-scoped market requests atomically. See the link:../services/api/app/services/neon_collector_cloud.py[collector boundary] and link:../neon/migrations/20261111_public_compat.sql[owner-scoped reads].
+
+[cols="1,2,2",options="header"]
+|===
+|Dataset |Authority |Other copies and roles
+|Airfare history |Pi archive and sync cursor |Neon holds the indexed replica. ADR 0005 governs detail retention.
+|Airfare watches and Investing/Airfare owner documents |Revisioned owner documents in the database |Pi collectors use last-known-good input.
+|X posts |Owner archive in the database |Pi JSONL outbox retains entries until acknowledged.
+|FX observations |Pi SQLite after verified cutover |The web reads the remote replica. Cutover evidence determines when authority changes.
+|Sentiment |Normalized snapshots in the database |Disposable provider cache on the Pi.
+|Market quotes and bars |Upstream provider |Latest quotes and replaceable bar cache in the database, short-lived operational cache on the Pi.
+|===
+
+FX writes the accepted observation and outbox entry in a single transaction. For an unchanged commercial rate, a successful check records a heartbeat ten minutes after the last persisted observation. Failed fetches produce none. Import remote history from 2026-10-01 and pause for a final import. Declaring Pi authority requires an empty outbox and matching owner-scoped counts and content digests for all nine sources. See the link:../services/api/app/services/fx/store.py[FX store] and link:../services/api/app/services/fx/archive.py[reconciliation].
+
+To roll back a collector cutover, stop Pi units and restore the previous Windows task or watcher. Preserve the database, Pi journals and unchanged PC source files for at least the seven-day observation window. Follow the link:pi-collectors-runbook.html[operator procedure].
+
+[[adr-0005]]
+== ADR 0005 — Departed Airfare retention
+
+Accepted for implementation. Production rollout requires staging equivalence and a verified first supervised run before enabling the daily timer. The exclusive UTC cutoff is yesterday. A departure on day D becomes eligible on D+2, regardless of the age of its observations. Future departures retain their full history.
+
+For each eligible pair/date, the Pi stores exact price frequencies by observation day, provider frequencies, unsold counts, health, latest capture and departure minimum. Combining these partitions with active detail preserves the exact daily median for mixed months and the whole-pair reference. “How the price moved” retains numeric history and “Flights seen” shows remaining flights.
+
+A durable pending state and shared maintenance lock guard local writers, while a database trigger rejects expired writes. The runner publishes partitions and verifies keys and digests before replacing local journals or pruning replica rows. It removes expired snapshots, baseline rows, board checks and departure points within calendar curves. Route-level calendar health and owner watch documents survive. Completion requires matching full route manifests, source identities and cutoff. A failed run resumes with the same ID and cutoff. Old writers that accept expired detail are incompatible. Check extra archive copies outside the active tree when verifying removal.
+
+See the link:../services/api/app/services/airfare_retention_runner.py[runner], link:../services/api/app/services/neon_airfare.py[replica interface], link:../neon/migrations/20261112_airfare_departed_retention.sql[migration] and link:airfare-retention.html[rollout and equivalence checks].

@@ -1,0 +1,52 @@
+= Catalog and procurement services
+
+== Precios PE
+
+. Deploy the catalog from its own repository and verify a local search against the read-only catalog at `127.0.0.1:8086`. The catalog and its backups belong to that deployment.
+. Apply link:../neon/migrations/20261201_precios_relay.sql[the relay migration] as the HQ database owner. Set a separate password for `precios_relay_worker`. Save its direct TLS connection string as `PRECIOS_RELAY_DATABASE_URL` in the root-owned, mode-0600 file `/etc/edicius-hq/precios-relay.env`.
+. Install link:../ops/pi/precios-relay-worker.py[the released worker] at `/opt/precios-pe/ops/precios-relay-worker.py` and link:../ops/pi/systemd/edicius-precios-relay.service[its unit] in the systemd unit directory. Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now edicius-precios-relay.service`. Restart the service after updating the worker; check its journal for `listener_ready`.
+. Deploy HQ to its existing Vercel project. Verify an anonymous read of `/api/precios?path=/api/stores` returns 401, then sign in, search the catalog and open an item's price history.
+
+When the catalog's HTML, JS or CSS changes, publish the browser assets from the repository root.
+
+[source,shell]
+----
+node scripts/publish-precios-assets.mjs <catalog-checkout> <catalog-commit>
+----
+
+Commit `apps/web/precios-assets.json` and the new hashed files in `apps/web/public/precios-assets/` together. Keep previously published assets available for open tabs. To trace a timeout, match the `X-Precios-Request-Id` response header to the `precios_relay` event in Vercel and the `precios_worker` event in `journalctl -u edicius-precios-relay.service`; `unclaimed`, `http_timeout` and `worker_response` distinguish queue delay, local HTTP timeout and delivery.
+
+== SEACE collectors
+
+Deploy a clean pinned commit using the link:pi-collectors-runbook.html[Pi release procedure]. Preserve `/var/lib/edicius-hq/seace`, including its snapshots, `notice-pending.sqlite3` and `prod6-cooldown-until`, through upgrades and rollbacks. Run refreshes through link:../scripts/seace-collect.py[the collector] so scheduled and owner-requested jobs share the same lock.
+
+On first activation, run one pass of each scheduled service, check their journals for completion, confirm fresh rows in `seace_sync_state` and inspect `/seace/recent` while signed in.
+
+[source,shell]
+----
+sudo systemctl start edicius-seace-notices.service
+sudo systemctl start edicius-seace-scheduled.service
+sudo journalctl -u edicius-seace-notices.service -u edicius-seace-scheduled.service -n 50
+----
+
+The pinned release enables the five-minute notices timer. After verification, enable `edicius-seace-scheduled.timer` for hourly collection and `edicius-seace-requests.timer` for the two-minute request poll using `sudo systemctl enable --now UNIT`. If notices stall after a prod6 denial, inspect the notices journal and the cooldown deadline. The timer resumes after expiry. For rollback, stop and disable the three timers, stop their services and restore the previous pinned release with the durable state and database intact.
+
+== SEACE document previews
+
+Provision the Vercel preview endpoints, private Blob store and Queue first. Allow at least ten minutes for the lease and upload authorizations to cover sequential uploads. On the Pi, create the root-owned, mode-0600 file `/etc/edicius-hq/seace-preview.env`. Set `SEACE_PREVIEW_BASE_URL` to the HTTPS production origin and `SEACE_PREVIEW_WORKER_KEY` to the same dedicated key configured in Vercel. Optional `SEACE_PREVIEW_POLL_SECONDS` accepts 10–60 seconds.
+
+[source,shell]
+----
+sudo systemctl enable --now edicius-seace-preview.service
+sudo systemctl status edicius-seace-preview.service
+sudo journalctl -u edicius-seace-preview.service -n 30 --no-pager
+----
+
+Verify a prod6 PDF, a process ZIP with multiple PDFs and the original download action. A `SEACE_PREVIEW_RETRY` marker leaves the job eligible for redelivery. Rotate the key on both Vercel and the Pi, then restart the worker. To pause processing while keeping original downloads available, run `sudo systemctl disable --now edicius-seace-preview.service`.
+
+== Collection and display contracts
+
+* *SEACE transport.* The collector sets its own prod6 limits through `SEACE_PROD6_MAX_CONCURRENCY` and `SEACE_PROD6_MIN_INTERVAL_SECONDS`. Independent callers share capacity. A 403 starts a persisted cooldown; a long `Retry-After` defers the pending phase. Use the link:../services/api/tests/test_seace_transport.py[transport tests] to verify changes offline. These settings express local policy; the October 2026 review found no published numerical quota for prod6.
+* *Airfare collection.* The link:../services/api/tests/test_airfare_request_worker.py[manual worker] runs up to two distinct city pairs together, shares 16 board request slots and spaces request starts by at least 50 ms. Months of the same pair run sequentially. For a missing SKY price, the opt-in `SKY_OFFICIAL_LOOKUP_ENABLED` fallback can supply a matching official fare. An unresolved fare remains unpriced. See the link:../services/api/tests/test_sky_airline.py[SKY matching tests].
+* *Airfare history and loading.* Publish a paginated history only after the final revision check. A conflict discards the partial result. Background reads can prepare charts before route selection while visible queries keep priority. See the link:../services/api/tests/fares/test_airfare_history_pages.py[history protocol tests] and link:../apps/web/src/features/airfare/AirfarePage.preload.test.tsx[page preload test].
+* *Airfare presentation.* Booking links open airline searches or published route pages; the airline confirms availability and price. The link:../apps/web/src/features/airfare/lib/airlineSearch.ts[carrier rules] define which route and date details can be supplied. Map rendering can reuse projected paths across zoom or pan when rotation, geometry and visibility are unchanged. The link:../apps/web/src/features/airfare/lib/reprojectionCache.test.ts[reprojection tests] cover the conditions that trigger a rebuild.

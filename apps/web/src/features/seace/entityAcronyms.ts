@@ -1,5 +1,4 @@
-// Official Arequipa entity names and unique abbreviations documented in
-// docs/research/seace-siglas-arequipa.md. Shared abbreviations are excluded.
+// Official Arequipa entity abbreviations that uniquely identify one agency.
 const uniqueEntityNames: ReadonlyArray<readonly [string, string]> = [
   ['CORTE SUPERIOR DE JUSTICIA DE AREQUIPA', 'CSJAR'],
   ['EMPRESA DE GENERACION ELECTRICA DE AREQUIPA S.A. - EGASA', 'EGASA'],

@@ -69,13 +69,16 @@ ops/pi/state/
 # here must be anonymised — no names, emails, phone numbers, clients or rates.
 !apps/web/src/**/fixtures/*.csv
 
-# Licensed font binaries (keep README)
-apps/web/public/fonts/*
-!apps/web/public/fonts/README.md
+# Licensed font binaries
+apps/web/public/fonts/
 
 # Agent worktrees live inside the repo; they are checkouts, not content.
 .claude/worktrees/
 .worktrees/
+
+# Local probes, screenshots and agent execution reports
+/work/
+/.superpowers/sdd/
 
 # CCB runtime state: agent sessions, worktrees and workspace bindings.
 .ccb/

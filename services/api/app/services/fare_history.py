@@ -253,17 +253,7 @@ class FareHistory:
         check_fare_write(self.directory, departure=snapshot.flight_date)
         path = self._path_for(snapshot.origin, snapshot.destination)
         stem = self._stem(snapshot.origin, snapshot.destination)
-        row = {
-            "capturedAt": snapshot.captured_at,
-            "source": snapshot.source,
-            "origin": snapshot.origin,
-            "destination": snapshot.destination,
-            "flightDate": snapshot.flight_date,
-            "returnDate": snapshot.return_date,
-            "currency": snapshot.currency,
-            "insights": _insights_row(snapshot.insights),
-            "offers": [_offer_row(offer) for offer in snapshot.offers],
-        }
+        row = snapshot_row(snapshot)
         with self._route_lock(stem):
             try:
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -871,6 +861,20 @@ def _insights_from(row: object) -> FareInsights | None:
     )
 
 
+def snapshot_row(snapshot: FareSnapshot) -> dict[str, object]:
+    return {
+        "capturedAt": snapshot.captured_at,
+        "source": snapshot.source,
+        "origin": snapshot.origin,
+        "destination": snapshot.destination,
+        "flightDate": snapshot.flight_date,
+        "returnDate": snapshot.return_date,
+        "currency": snapshot.currency,
+        "insights": _insights_row(snapshot.insights),
+        "offers": [_offer_row(offer) for offer in snapshot.offers],
+    }
+
+
 def _offer_row(offer: FareOffer) -> dict[str, object]:
     """
     An offer as it is written.
@@ -917,6 +921,15 @@ def _offer_from(row: object) -> FareOffer:
 def _snapshot_from(line: str) -> FareSnapshot | None:
     try:
         row = json.loads(line)
+    except ValueError:
+        return None
+    return snapshot_from_row(row)
+
+
+def snapshot_from_row(row: object) -> FareSnapshot | None:
+    if not isinstance(row, dict):
+        return None
+    try:
         return FareSnapshot(
             captured_at=str(row["capturedAt"]),
             source=str(row["source"]),

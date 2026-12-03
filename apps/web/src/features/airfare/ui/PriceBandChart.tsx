@@ -187,7 +187,7 @@ export function PriceBandChart({
   const narrow = useIsNarrow();
   const compact = narrow || (frameSize.width > 0 && frameSize.width < COMPACT_BELOW_PX);
   const viewWidth = compact ? COMPACT_VIEW_WIDTH : VIEW.width;
-  const viewHeight = compact ? VIEW.height : WIDE_VIEW_HEIGHT;
+  const viewHeight = narrow ? viewWidth * 0.75 : compact ? VIEW.height : WIDE_VIEW_HEIGHT;
   const plotBottom = viewHeight - VIEW.pad.bottom - (narrow ? 8 : 0);
   /** Where a period whose boards came back empty is marked, just under the plot floor. */
   const railY = plotBottom + 7;

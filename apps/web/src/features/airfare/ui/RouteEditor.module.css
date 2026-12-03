@@ -162,6 +162,14 @@
 }
 
 @media (max-width: 640px) {
+  .form {
+    grid-template-columns: minmax(0, 1fr) minmax(4rem, auto);
+    grid-template-areas: 'airports submit' 'months months';
+  }
+  .airports {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+    align-items: center;
+  }
   .form input {
     min-height: 32px;
   }
@@ -170,6 +178,7 @@
     font-size: 0.6rem;
   }
   .year {
+    grid-column: auto;
     font-size: 0.6rem;
   }
 }

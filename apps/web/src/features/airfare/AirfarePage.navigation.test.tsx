@@ -206,6 +206,7 @@ it('keeps the full price history while Flights seen and the current offer follow
   const cycle = (from: string) =>
     fireEvent.click(screen.getByRole('button', { name: `Flight type: ${from}` }));
   const detail = screen.getByRole('region', { name: 'Flight details' });
+  expect(screen.getByLabelText('Watched routes').parentElement?.lastElementChild).toBe(detail);
   const range = screen.getByRole('group', { name: 'Usual fare range for all flights' });
   for (const [from, to, amount, percent] of [
     ['All', 'Direct', '$120.00', '+20.0%'],

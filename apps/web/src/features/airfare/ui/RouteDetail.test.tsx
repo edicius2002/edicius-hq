@@ -62,26 +62,14 @@ describe('RouteDetail', () => {
     expect(screen.queryByText(/nothing observed yet/i)).not.toBeInTheDocument();
   });
 
-  it('puts the big price beside the comparison and airline', () => {
+  it('shows the current fare and its comparison without a carrier', () => {
     show();
     expect(screen.getByText('Cheapest now')).toBeInTheDocument();
     expect(screen.getByText('$122.84')).toBeInTheDocument();
-    expect(screen.getByText('+4.1%').parentElement).toBe(
-      screen.getByText('JetSMART').closest('span')?.parentElement,
-    );
-    expect(screen.getByText('JetSMART')).toBeInTheDocument();
+    expect(screen.getByText('+4.1%')).toBeInTheDocument();
+    expect(screen.queryByText('JetSMART')).not.toBeInTheDocument();
     expect(screen.queryByText('Cheapest on')).not.toBeInTheDocument();
     expect(screen.queryByText('Vs usual')).not.toBeInTheDocument();
-  });
-
-  it('keeps a long airline name in the comparison slot', () => {
-    const airlineName = 'Aerolineas Argentinas';
-    show({
-      latest: { ...snapshot, offers: [{ ...snapshot.offers[0], airlineName }] },
-    });
-    const airline = screen.getByText(airlineName).closest('span');
-    expect(airline).toHaveAttribute('title', airlineName);
-    expect(airline?.parentElement).toHaveClass(/meta/);
   });
 
   it.each([
@@ -119,11 +107,15 @@ describe('RouteDetail', () => {
     expect(container.querySelectorAll('[data-range-marker]')).toHaveLength(0);
   });
 
-  it('shows the usual price on the track and the last check beside the airline', () => {
+  it('shows the usual price on the track and the last check beside the comparison', () => {
     show();
     expect(screen.getByText('$118.00').closest('[class*="track"]')).toBeInTheDocument();
     expect(screen.queryByText('Usually')).not.toBeInTheDocument();
-    expect(screen.getByText(/Last look/)).toHaveTextContent('02/10/2026 11:27');
+    expect(screen.getByText('02/10/2026 11:27', { selector: 'time' })).toHaveAttribute(
+      'datetime',
+      health.lastCheckedAt,
+    );
+    expect(screen.queryByText(/Last look/)).not.toBeInTheDocument();
   });
 
   it('still shows the usual amount when the provider omits the range', () => {
@@ -145,7 +137,7 @@ describe('RouteDetail', () => {
     expect(screen.getByText('Cheapest now')).toBeInTheDocument();
     expect(screen.queryByText('$122.84')).not.toBeInTheDocument();
     expect(screen.queryByText('$118.00')).not.toBeInTheDocument();
-    expect(screen.queryByText(/Last look/)).not.toBeInTheDocument();
+    expect(container.querySelector('time')).not.toBeInTheDocument();
     expect(container.querySelector('[data-range-bar]')).toBeInTheDocument();
     expect(container.querySelectorAll('[data-range-marker]')).toHaveLength(0);
   });

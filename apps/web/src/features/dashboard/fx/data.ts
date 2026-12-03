@@ -9,7 +9,7 @@ export async function fetchLatest(signal: AbortSignal) {
 }
 export async function fetchHistory(source: Source, range: Range, signal: AbortSignal) {
   const { data, error } = await supabase
-    .rpc('read_fx_history', { p_source: source, p_range: range })
+    .rpc('read_fx_chart_history', { p_source: source, p_range: range })
     .abortSignal(signal);
   if (error) throw error;
   return parseHistory(data, source);

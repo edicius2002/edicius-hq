@@ -44,6 +44,57 @@
   color: #dda835;
   margin: 0 3px;
 }
+.card .compare,
+.hours {
+  font-size: 10px;
+}
+.card .compare {
+  border: 1px solid #e9ded044;
+  border-radius: 4px;
+  background: transparent;
+  padding: 3px 5px;
+}
+.card .compare[aria-pressed='true'] {
+  background: #e9ded0;
+  color: #241d17;
+}
+.hours {
+  padding: 3px 6px;
+  color: #cfbfae;
+}
+.hours summary {
+  cursor: pointer;
+}
+.hours dl {
+  display: grid;
+  gap: 6px;
+}
+.hours a {
+  color: #edc875;
+}
+.hours dd {
+  margin: 1px 0 0;
+}
+.swatch {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 3px;
+  border-radius: 50%;
+}
+.coverage {
+  display: block;
+  color: #cfbfae;
+  font-size: 9px;
+  white-space: normal;
+}
+.inspector {
+  order: 1;
+  align-self: center;
+  padding-bottom: 2px;
+  font-size: 10px;
+  color: #cfbfae;
+}
 .body {
   display: grid;
   flex: 1;

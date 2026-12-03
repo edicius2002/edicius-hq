@@ -15,6 +15,30 @@ vi.mock('@/shared/auth/supabaseAuth', () => ({
   },
 }));
 import { UsdPenGadget } from './UsdPenGadget';
+import { ranges, sources } from './sources';
+
+it('compares buy and sell for each source in every range, including daily singletons', async () => {
+  data.fetchHistory.mockImplementation(async (source) => ({
+    points: [{ ...row, source }],
+    aggregation: ['bcrp', 'sbs'].includes(source) ? 'daily' : 'observations',
+  }));
+  const user = userEvent.setup();
+  mount();
+  await user.click(screen.getByRole('button', { name: 'Compare sources' }));
+  for (const range of ranges) {
+    await user.click(screen.getByRole('button', { name: range === 'ALL' ? 'All' : range }));
+    const chart = await screen.findByRole('region', { name: 'All sources USD/PEN history' });
+    await waitFor(() => {
+      for (const { id } of sources) {
+        expect(data.fetchHistory).toHaveBeenCalledWith(id, range, expect.any(AbortSignal));
+        const series = chart.querySelector(`g[data-source="${id}"]`);
+        expect(series?.querySelectorAll('path')).toHaveLength(2);
+        expect(series?.querySelector('circle')).toBeTruthy();
+        expect(series?.querySelector('rect')).toBeTruthy();
+      }
+    });
+  }
+});
 it('reserves a compact quote pane and gives remaining desktop space to the chart', async () => {
   const { readFileSync } = await vi.importActual<{
     readFileSync: (path: string, encoding: string) => string;
@@ -63,7 +87,7 @@ it('shows prices, three columns, and keyboard point details', async () => {
   expect(within(screen.getByRole('table')).getAllByRole('columnheader')).toHaveLength(3);
   expect(screen.queryByRole('columnheader', { name: 'Age' })).not.toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Kambista USD/PEN history' })).toBeVisible();
-  expect(screen.queryByRole('link', { name: /Kambista/ })).not.toBeInTheDocument();
+  expect(within(screen.getByRole('table')).queryByRole('link')).not.toBeInTheDocument();
   const chart = await screen.findByRole('slider', { name: 'History point' });
   fireEvent.focus(chart);
   fireEvent.keyDown(chart, { key: 'Home' });
@@ -159,9 +183,45 @@ it('distinguishes missing data and load failures; excludes stale quotes from ran
     for (const cell of within(sourceRow).getAllByRole('cell').slice(1))
       expect(cell).toBeEmptyDOMElement();
   }
-  expect(
-    await screen.findByRole('region', { name: 'Kambista USD/PEN history' }),
-  ).toBeEmptyDOMElement();
+  expect(await screen.findByRole('region', { name: 'Kambista USD/PEN history' })).toHaveTextContent(
+    'No observations in this range.',
+  );
+});
+
+it('shows published Lima hours for all providers and identifies the two daily references', async () => {
+  const user = userEvent.setup();
+  mount();
+  await user.click(screen.getByText('Source hours · Lima'));
+  const hours = screen.getByText('Source hours · Lima').closest('details')!;
+  expect(hours.open).toBe(true);
+  for (const source of sources) {
+    const link = within(hours).getByRole('link', { name: source.name });
+    expect(link).toHaveAttribute('href', source.url);
+    expect(within(link.closest('div')!).getByText(source.hours)).toBeVisible();
+  }
+});
+
+it('keeps dated prior references and failed histories distinguishable beside valid series', async () => {
+  const user = userEvent.setup();
+  data.fetchLatest.mockResolvedValue([
+    row,
+    { ...row, source: 'sbs', effective_at: '2026-09-25T05:00:00Z' },
+  ]);
+  data.fetchHistory.mockImplementation(async (source) => {
+    if (source === 'bcrp') throw new Error('offline');
+    return { points: source === 'sbs' ? [] : [{ ...row, source }], aggregation: 'observations' };
+  });
+  mount();
+  await user.click(screen.getByRole('button', { name: 'Compare sources' }));
+  await user.click(screen.getByRole('button', { name: '1D' }));
+  const chart = await screen.findByRole('region', { name: 'All sources USD/PEN history' });
+  const sbs = screen.getByRole('button', { name: 'Select SBS reference' }).closest('tr')!;
+  expect(await within(sbs).findByText('Latest · Sep 25, 2026')).toBeVisible();
+  expect(within(sbs).getByText('3.710')).toBeVisible();
+  expect(await screen.findByText('History unavailable')).toBeVisible();
+  expect(chart.querySelectorAll('g[data-source]')).toHaveLength(7);
+  await user.click(screen.getByRole('button', { name: 'Select Rextie' }));
+  expect(await screen.findByRole('slider', { name: 'Rextie history point' })).toBeVisible();
 });
 it('retains same-source data on refresh failure without a retry button', async () => {
   const client = mount();

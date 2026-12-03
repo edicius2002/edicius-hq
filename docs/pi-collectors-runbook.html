@@ -110,9 +110,23 @@ ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.servic
         command activates a moving branch.
       </p>
       <p>
-        Both one-shot timers also run <code>OnBootSec=2min</code>, retain their calendar schedule,
-        persistent catch-up, and 30-second jitter. An Airfare scan can run across timer ticks.
-        systemd waits for the active scan to finish before starting another.
+        Both one-shot timers use <code>OnBootSec=2min</code> and catch up after a missed calendar
+        event. Sentiment allows 30 seconds of jitter and Airfare allows two. An Airfare scan can run
+        across timer ticks. systemd waits for the active scan to finish before starting another.
+      </p>
+      <h2>Airfare collection intervals</h2>
+      <p>
+        The Pi checks for a scheduled slot every minute. Stage 1 reads watched departures up to 14
+        days away every ten minutes. In stages 2 and 3 the Lima to Arequipa direction runs every
+        five minutes for those dates. Other near departures keep their ten-minute interval. A failed
+        near read waits 30 minutes. A manual collection holding the lock gets priority.
+      </p>
+      <p>
+        Stage 2 reads watched departures 15–45 days away every 30 minutes and 46–120 days away every
+        four hours. Stage 3 halves the latter interval after the next 48-hour review passes the
+        coverage, punctuality and manual-wait checks. Farther departures and route calendars stay
+        daily. The stage and review window survive a release in the
+        <code>airfare-scheduler</code> state directory.
       </p>
       <h2>Investing symbol directory</h2>
       <p>
@@ -144,11 +158,11 @@ ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.servic
       </p>
       <p>
         Promote a reviewed commit by opening a PR <strong>to <code>pi-production</code></strong> and
-        merging it only after CI passes. The promotion branch must start from the current
-        <code>pi-production</code> tip; merge the candidate branch into it when necessary. This
-        keeps the promoted commit descended from the active Pi release. Never force-move the
-        production ref or use a feature branch as the timer target. The first
-        <code>pi-production</code> ref is created at the exact verified Pi commit during rollout.
+        merging it with a merge commit after CI passes. Integrate the reviewed
+        <code>main</code> commit and verify that the promotion has the same tree. This preserves
+        both its ancestry and the ancestry of the active Pi release. Never force-move the production
+        ref or use a feature branch as the timer target. The first <code>pi-production</code> ref is
+        created at the exact verified Pi commit during rollout.
       </p>
       <p>
         After deploying and verifying the first release with the updater, enable its timer once on

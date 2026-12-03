@@ -91,7 +91,7 @@ import {
 import type { CalendarCurve, FareSnapshot } from '@/shared/api/fares';
 import { formatMoney } from '@/shared/lib/money';
 
-import { CrosshairLabel } from './CrosshairLabel';
+import { CrosshairLabel } from '@/shared/ui/CrosshairLabel';
 import styles from './DepartureChart.module.css';
 import { EmptyPlot } from './EmptyPlot';
 

@@ -79,14 +79,30 @@
   stroke-dasharray: 6 4;
   stroke: var(--fx-sell);
 }
-.cursorGroup,
-.cursorPoint {
+.crosshair {
   pointer-events: none;
-  transition: transform 150ms ease-out;
+  font-size: 10px;
 }
 .cursor {
-  stroke: #e9ded05a;
+  stroke: var(--color-crosshair-border);
+  stroke-width: 1;
   stroke-dasharray: 3 3;
+}
+.buyGuide,
+.sellGuide {
+  stroke: var(--color-crosshair-border);
+  stroke-opacity: 0.65;
+}
+.buyReadout {
+  --color-crosshair-border: var(--fx-buy);
+  --color-crosshair-text: var(--fx-buy);
+}
+.sellReadout {
+  --color-crosshair-border: var(--fx-sell);
+  --color-crosshair-text: var(--fx-sell);
+}
+.sellGuide {
+  stroke-dasharray: 4 3;
 }
 .detail {
   display: flex;
@@ -104,11 +120,5 @@
   .plot {
     flex: none;
     height: 160px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .cursorGroup,
-  .cursorPoint {
-    transition: none;
   }
 }

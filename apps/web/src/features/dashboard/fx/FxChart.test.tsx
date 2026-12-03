@@ -201,6 +201,38 @@ it('keeps keyboard details when the pointer leaves and hover details when focus 
   expect(detail).toBeEmptyDOMElement();
 });
 
+it('separates equal price labels while keeping both guides on the same quote', () => {
+  const point = {
+    owner_id: 'owner',
+    source: 'kambista' as const,
+    effective_at: '2026-09-29T15:00:00Z',
+    observed_at: '2026-09-29T15:00:00Z',
+    buy: 3.7125,
+    sell: 3.7125,
+    context: {},
+  };
+  render(
+    <FxChart history={{ aggregation: 'observations', points: [point] }} sourceName="Kambista" />,
+  );
+  const chart = screen.getByRole('slider');
+  expect(screen.queryByTestId('fx-time-plate')).toBeNull();
+  fireEvent.keyDown(chart, { key: 'Home' });
+  expect(screen.getByTestId('fx-time-label')).toHaveTextContent('Sep 29, 2026, 10:00:00');
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent('Buy 3.7125');
+  expect(screen.getByTestId('fx-sell-label')).toHaveTextContent('Sell 3.7125');
+  const buy = screen.getByTestId('fx-buy-plate');
+  const sell = screen.getByTestId('fx-sell-plate');
+  expect(Number(buy.getAttribute('y'))).toBeGreaterThanOrEqual(
+    Number(sell.getAttribute('y')) + Number(sell.getAttribute('height')),
+  );
+  const [buyGuide, sellGuide] = chart.querySelectorAll('polyline');
+  expect(buyGuide.getAttribute('points')!.split(' ').slice(1)).toEqual(
+    sellGuide.getAttribute('points')!.split(' ').slice(1),
+  );
+  fireEvent.blur(chart);
+  expect(chart.querySelectorAll('foreignObject')).toHaveLength(0);
+});
+
 it.each([
   {
     aggregation: 'daily' as const,
@@ -244,8 +276,8 @@ it.each([
     // Last point is selected by default. The first isolated capture must still
     // have both its buy circle and sell square, while the middle pair is connected by a line.
     expect(chart).toHaveAttribute('aria-valuenow', '4');
-    expect(chart.querySelector('circle[cx="64"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="60.5"]')).not.toBeNull();
+    expect(chart.querySelector('circle[cx="80"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="76.5"]')).not.toBeNull();
     for (const path of chart.querySelectorAll('path')) {
       const commands = path.getAttribute('d')!.match(/[ML]/g);
       expect(commands).toEqual(['M', 'M', 'L', 'M']);
@@ -253,8 +285,8 @@ it.each([
     // Selecting another point must not make either isolated capture disappear.
     fireEvent.keyDown(chart, { key: 'Home' });
     fireEvent.keyDown(chart, { key: 'ArrowRight' });
-    expect(chart.querySelector('circle[cx="64"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="60.5"]')).not.toBeNull();
+    expect(chart.querySelector('circle[cx="80"]')).not.toBeNull();
+    expect(chart.querySelector('rect[x="76.5"]')).not.toBeNull();
     expect(chart.querySelector('circle[cx="308"]')).not.toBeNull();
     expect(chart.querySelector('rect[x="304.5"]')).not.toBeNull();
   },

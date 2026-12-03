@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useElementSize } from '@/shared/lib/useElementSize';
 import type { History } from './types';
+import { FxCrosshair } from './FxCrosshair';
 import { price, time } from './model';
 import styles from './FxChart.module.css';
 export function FxChart({ history, sourceName }: { history: History; sourceName: string }) {
@@ -8,10 +9,10 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   const [hoverActive, setHoverActive] = useState(false);
   const [keyboardActive, setKeyboardActive] = useState(false);
   const active = hoverActive || keyboardActive;
-  const [container, size] = useElementSize<HTMLDivElement>();
+  const [container, size] = useElementSize<HTMLDivElement>(history.points.length > 0);
   const width = size.width || 320;
   const height = size.height || 160;
-  const plotLeft = 64;
+  const plotLeft = 80; // Fits a side name and a four-decimal quote on the price axis.
   const plotRight = width - 12;
   const plotTop = 36; // The range controls sit above the data inside the plot.
   const plotBottom = height - 38;
@@ -212,26 +213,17 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
             </g>
           ))}
           {active ? (
-            <g className={styles.cursorGroup} style={{ transform: `translateX(${x(point)}px)` }}>
-              <line x1="0" x2="0" y1={plotTop} y2={plotBottom} className={styles.cursor} />
-              <circle
-                className={styles.cursorPoint}
-                style={{ transform: `translateY(${y(point.buy)}px)` }}
-                cx="0"
-                cy="0"
-                r="4"
-                fill="var(--fx-buy)"
-              />
-              <rect
-                className={styles.cursorPoint}
-                style={{ transform: `translateY(${y(point.sell)}px)` }}
-                x="-3.5"
-                y="-3.5"
-                width="7"
-                height="7"
-                fill="var(--fx-sell)"
-              />
-            </g>
+            <FxCrosshair
+              point={point}
+              daily={history.aggregation === 'daily'}
+              x={x(point)}
+              buyY={y(point.buy)}
+              sellY={y(point.sell)}
+              left={plotLeft}
+              right={plotRight}
+              top={plotTop}
+              bottom={plotBottom}
+            />
           ) : null}
         </svg>
       </div>

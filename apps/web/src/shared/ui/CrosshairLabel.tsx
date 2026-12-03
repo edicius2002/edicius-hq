@@ -1,4 +1,4 @@
-import type { AxisTag } from '@/features/airfare/lib/crosshair';
+import type { AxisTag } from '@/shared/lib/chartCrosshair';
 
 import styles from './CrosshairLabel.module.css';
 

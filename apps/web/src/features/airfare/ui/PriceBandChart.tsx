@@ -24,7 +24,7 @@ import {
 import { formatMoney } from '@/shared/lib/money';
 import { useElementSize } from '@/shared/lib/useElementSize';
 
-import { CrosshairLabel } from './CrosshairLabel';
+import { CrosshairLabel } from '@/shared/ui/CrosshairLabel';
 import styles from './PriceBandChart.module.css';
 
 /**

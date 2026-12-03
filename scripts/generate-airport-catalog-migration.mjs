@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
  * extract the retired FastAPI search read (`services/api/app/data/airports.tsv`,
  * public domain): 4,162 airports with an IATA code and scheduled service.
  *
- * The Supabase search that replaced FastAPI in #203 looked only at
+ * The SQL search that replaced FastAPI in #203 looked only at
  * `fare_airports` — the dozen airports the archive had already collected — so
  * typing `JFK`, `BOG` or `CDG` offered nothing. This puts the full list back.
  *
@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
  */
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const source = resolve(root, 'services/api/app/data/airports.tsv');
-const destination = resolve(root, 'supabase/migrations/20260925000000_airport_catalog_search.sql');
+const destination = resolve(root, 'database/migrations/20260925000000_airport_catalog_search.sql');
 
 const fold = (text) => text.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase();
 const literal = (text) => `'${text.replace(/'/g, "''")}'`;

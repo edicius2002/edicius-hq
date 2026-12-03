@@ -353,8 +353,3 @@ grant execute on function public.write_app_document(text, jsonb, bigint), public
 grant execute on function public.claim_collector_request(uuid),
   public.complete_collector_request(uuid, jsonb), public.fail_collector_request(uuid, text)
   to service_role;
-
-alter publication supabase_realtime add table public.market_quotes;
-alter publication supabase_realtime add table public.tweet_posts;
-alter publication supabase_realtime add table public.collector_runs;
-alter publication supabase_realtime add table public.collector_requests;

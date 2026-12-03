@@ -1,5 +1,5 @@
 begin;
-select plan(114);
+select plan(110);
 
 select has_table('public'::name, 'edicius_owners'::name);
 select has_table('public'::name, 'app_documents'::name);
@@ -115,20 +115,6 @@ select ok(exists (select 1 from pg_constraint where conrelid = 'public.collector
 select ok(exists (select 1 from pg_constraint where conrelid = 'public.collector_runs'::regclass
                   and pg_get_constraintdef(oid) like '%error_code%'), 'run errors must be sanitized');
 
-select is(
-  (select count(*) from pg_publication_tables
-    where pubname = 'supabase_realtime'
-      and schemaname = 'public' and tablename = 'market_quotes'),
-  0::bigint,
-  'market quote snapshots are not duplicated through Postgres Changes'
-);
-select isnt_empty($$select tablename from pg_publication_tables
-  where pubname = 'supabase_realtime' and tablename = 'tweet_posts'$$);
-select isnt_empty($$select tablename from pg_publication_tables
-  where pubname = 'supabase_realtime' and tablename = 'collector_runs'$$);
-select isnt_empty($$select tablename from pg_publication_tables
-  where pubname = 'supabase_realtime' and tablename = 'collector_requests'$$);
-
 insert into auth.users (id, aud, role, email, email_confirmed_at, created_at, updated_at)
 values
   ('11111111-1111-1111-1111-111111111111', 'authenticated', 'authenticated',
@@ -162,11 +148,11 @@ insert into public.collector_requests (operation, payload) values ('market-searc
 select is((select count(*) from public.collector_requests), 1::bigint,
           'owner can queue a request for itself');
 select lives_ok(
-  $$ select public.enqueue_airfare_route_request('lim', 'cuz', '2026-11', 'usd') $$,
+  $$ select public.enqueue_airfare_route_request('lim', 'cuz', to_char(current_date, 'YYYY-MM'), 'usd') $$,
   'owner can enqueue a normalized Airfare request'
 );
 select lives_ok(
-  $$ select public.enqueue_airfare_route_request('LIM', 'CUZ', '2026-11', 'USD') $$,
+  $$ select public.enqueue_airfare_route_request('LIM', 'CUZ', to_char(current_date, 'YYYY-MM'), 'USD') $$,
   'duplicate Airfare enqueue returns the active request'
 );
 select is(
@@ -185,11 +171,11 @@ select throws_ok(
   '42501', NULL, 'authenticated callers cannot insert Airfare requests directly'
 );
 select throws_ok(
-  $$ select public.enqueue_airfare_route_request('LI', 'CUZ', '2026-11', 'USD') $$,
+  $$ select public.enqueue_airfare_route_request('LI', 'CUZ', to_char(current_date, 'YYYY-MM'), 'USD') $$,
   '22023', 'invalid_airfare_request', 'Airfare enqueue rejects invalid origin'
 );
 select throws_ok(
-  $$ select public.enqueue_airfare_route_request('LIM', 'LIM', '2026-11', 'USD') $$,
+  $$ select public.enqueue_airfare_route_request('LIM', 'LIM', to_char(current_date, 'YYYY-MM'), 'USD') $$,
   '22023', 'invalid_airfare_request', 'Airfare enqueue rejects identical airports'
 );
 select throws_ok(
@@ -197,7 +183,7 @@ select throws_ok(
   '22023', 'invalid_airfare_request', 'Airfare enqueue rejects invalid month'
 );
 select throws_ok(
-  $$ select public.enqueue_airfare_route_request('LIM', 'CUZ', '2026-11', 'US') $$,
+  $$ select public.enqueue_airfare_route_request('LIM', 'CUZ', to_char(current_date, 'YYYY-MM'), 'US') $$,
   '22023', 'invalid_airfare_request', 'Airfare enqueue rejects invalid currency'
 );
 
@@ -300,7 +286,7 @@ select throws_ok(
 select is(
   (public.complete_collector_request(
     (select request_id from public.collector_requests where operation = 'airfare-route' and status = 'running'),
-    '{"origin":"LIM","destination":"CUZ","month":"2026-11","lookedAt":3,"changed":1,"failed":0,"skipped":0,"synced":true}'::jsonb
+    '{"origin":"LIM","destination":"CUZ","lookedAt":3,"changed":1,"failed":0,"skipped":0,"synced":true}'::jsonb || jsonb_build_object('month', to_char(current_date, 'YYYY-MM'))
   )).status,
   'complete',
   'Airfare request completes after worker synchronization'

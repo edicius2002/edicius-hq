@@ -9,7 +9,7 @@ import threading
 import time
 from uuid import uuid4
 
-from app.services.airfare_supabase import AirfareHistoryRevisionChanged
+from app.services.airfare_errors import AirfareHistoryRevisionChanged
 
 
 class Session:
@@ -21,7 +21,7 @@ class Session:
                 "docker",
                 "exec",
                 "-i",
-                "supabase_db_edicius-hq",
+                "edicius-test-postgres",
                 "psql",
                 "-U",
                 "postgres",
@@ -129,6 +129,7 @@ CONFLICTS.update(
     airfare_documents="key",
     airfare_import_runs="run_id",
 )
+READABLE_COLUMNS = TABLES | {"fare_departure_summaries": "digest"}
 FILTERS = dict(
     p_origin="CON",
     p_destination="DST",
@@ -163,10 +164,12 @@ class LocalReplica:
             rows,
         )
 
-    def rpc(self, name, params):
+    def rpc(self, name, params, *, timeout_seconds=None):
         types = dict(RPC_TYPES)
-        if name == "airfare_dataset_manifest":
+        if name in {"airfare_dataset_manifest", "list_fare_projection_dirty_routes"}:
             types = {}
+        elif name == "refresh_fare_route_projection":
+            types = {"p_origin": "text", "p_destination": "text"}
         elif name == "read_airfare_history_meta":
             types["p_expected_revision"] = "text"
         elif name == "read_airfare_history_page":
@@ -192,7 +195,11 @@ class LocalReplica:
             else:
                 expression = f"({literal} #>> '{{}}')::{types[key]}"
             args.append(f"{key}=>{expression}")
-        query = f"select public.{name}({','.join(args)})"
+        call = f"public.{name}({','.join(args)})"
+        if name == "list_fare_projection_dirty_routes":
+            query = f"select coalesce(jsonb_agg(route), '[]'::jsonb) from {call} route"
+        else:
+            query = f"select to_jsonb({call})"
         result = self.session.bound(
             f"begin; set local role service_role; select pg_temp.capture({JSON_INPUT} #>> '{{}}'); commit;",
             query,
@@ -204,8 +211,8 @@ class LocalReplica:
 
     def select_all(self, table, columns, *, key, page_size=500):
         if (
-            table not in TABLES
-            or not set(columns) <= set(TABLES[table].split())
+            table not in READABLE_COLUMNS
+            or not set(columns) <= set(READABLE_COLUMNS[table].split())
             or key not in columns
         ):
             raise ValueError("Unapproved test selection")

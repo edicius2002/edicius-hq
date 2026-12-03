@@ -1,4 +1,4 @@
--- Generated from the public-only Supabase schema dump. No rows or secrets.
+-- Generated from the public schema export. No rows or secrets.
 
 -- The six omitted history/operational tables start empty.
 

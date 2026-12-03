@@ -235,11 +235,8 @@ export type ScatterPoint = {
  * A flight whose stamp carries no clock is dropped rather than placed at
  * midnight — its position on the time axis is unknown.
  *
- * One dot per `flightKey`, keeping the cheaper where a board offers the same
- * identity twice. `flights.flightKey` is this feature's answer to "is this the
- * same flight", and two dots
- * for one key would be two claims about one itinerary, and — since the key is
- * also the React key — a duplicate in the DOM.
+ * One dot per `flightKey`. When a board lists the same itinerary twice, the
+ * chart displays the cheaper fare and uses the itinerary key for its mark.
  */
 export function flightPoints(snapshots: FareSnapshot[], window: ScatterWindow): ScatterPoint[] {
   const byFlight = new Map<string, ScatterPoint>();

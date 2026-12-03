@@ -223,10 +223,6 @@ export function AirfarePage() {
     unavailableMonths,
     fetchedMonths,
   } = useFareProjections(selected, activeMonth);
-  // Beside the archive rather than inside the panel that draws it: the two are
-  // the same kind of thing — one route's data, fetched where the route is
-  // chosen — and the panel stays a component that is handed everything it
-  // draws. `useFareCalendar` records why it is not gated on the open view.
   const calendar = useFareCalendar(selected);
   const historyLoading = selected !== null && history.data === undefined;
 

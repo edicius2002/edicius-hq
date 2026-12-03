@@ -51,16 +51,11 @@ export function UsdPenGadget({ now }: { now: Date }) {
       </header>
       <div className={styles.body}>
         <div className={styles.tableArea}>
-          {latest.isPending ? <p role="status">Loading quotes…</p> : null}
-          {latest.isError ? (
-            <p role="alert">
-              {latest.data
-                ? 'Could not refresh quotes. Showing saved captures.'
-                : 'Could not load quotes.'}
-            </p>
-          ) : null}
-          {latest.isSuccess && rows.length === 0 ? <p>No quotes captured yet.</p> : null}
-          <table className={styles.table} aria-label="USD/PEN source quotes">
+          <table
+            className={styles.table}
+            aria-label="USD/PEN source quotes"
+            aria-busy={latest.isPending}
+          >
             <thead>
               <tr>
                 <th>Source</th>
@@ -106,9 +101,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
                         <span data-testid="fx-quote-skeleton">
                           <Skeleton width="70%" height={12} />
                         </span>
-                      ) : (
-                        '—'
-                      )}
+                      ) : null}
                     </td>
                     <td className={styles.sell}>
                       {row ? (
@@ -117,9 +110,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
                         <span data-testid="fx-quote-skeleton">
                           <Skeleton width="70%" height={12} />
                         </span>
-                      ) : (
-                        '—'
-                      )}
+                      ) : null}
                     </td>
                   </tr>
                 );
@@ -129,8 +120,7 @@ export function UsdPenGadget({ now }: { now: Date }) {
         </div>
         <div className={styles.history}>
           {history.isPending ? (
-            <div className={styles.placeholder} role="status">
-              Loading history…
+            <div className={styles.placeholder} role="status" aria-label="Loading history">
               <div className={styles.historySkeleton} aria-hidden="true">
                 <span className={styles.historyLine} data-skeleton-line>
                   <Skeleton width="100%" height="100%" radius={0} />
@@ -143,13 +133,6 @@ export function UsdPenGadget({ now }: { now: Date }) {
                 </span>
               </div>
             </div>
-          ) : null}
-          {history.isError ? (
-            <p role="alert">
-              {history.data
-                ? 'Could not refresh history. Showing saved captures.'
-                : 'Could not load history.'}
-            </p>
           ) : null}
           {history.data ? (
             <FxChart

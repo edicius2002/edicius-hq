@@ -16,7 +16,7 @@
   grid-template-columns: repeat(2, minmax(0, auto));
   grid-template-areas: 'label date' 'figure type';
   align-content: center;
-  justify-content: start;
+  justify-content: center;
   align-items: center;
   gap: 0.35rem 0.6rem;
   min-width: 0;
@@ -42,13 +42,14 @@
 
 .relative {
   grid-area: figure;
-  justify-self: start;
-  padding: 0.05rem 0.65rem 0.18rem;
+  justify-self: center;
+  text-align: center;
+  padding: 0.12rem 0.35rem;
   border-radius: 0.5rem;
   background: #dda835;
   color: #1b1408;
   font-family: var(--font-sans);
-  font-size: 0.88rem;
+  font-size: 1rem;
   font-weight: 800;
   line-height: 1.05;
   transform: rotate(-1deg);
@@ -62,7 +63,8 @@
 
 .type {
   grid-area: type;
-  justify-self: start;
+  justify-self: center;
+  text-align: center;
   padding: 0.25rem 0.55rem;
   border: 1.5px solid #e9ded0;
   border-radius: 0.5rem;
@@ -71,12 +73,6 @@
   color: #1a100b;
   font-size: 0.62rem;
   font-weight: 800;
-}
-
-.noReset {
-  grid-row: 2;
-  grid-column: 1 / -1;
-  font-size: 0.82rem;
 }
 
 .stats {
@@ -174,5 +170,23 @@
 @container (max-width: 23rem) {
   .summary {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (min-width: 60rem) and (max-height: 40rem) {
+  .overview,
+  .summary {
+    gap: 0.35rem;
+  }
+
+  .hero {
+    gap: 0.18rem 0.35rem;
+    padding: 0.3rem;
+    line-height: 1.15;
+  }
+
+  .stats div {
+    padding: 0.12rem 0.25rem;
+    line-height: 1.15;
   }
 }

@@ -2,10 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { formatRelativeTime } from '@/shared/lib/relativeTime';
-import { Button } from '@/shared/ui/Button';
+import { useChartPolling } from '@/shared/lib/useChartPolling';
 import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
 import { isNeonBackend } from '@/shared/backend';
-import { Panel } from '@/shared/ui/Panel';
 import { Skeleton } from '@/shared/ui/Skeleton';
 
 import { useCodexResets } from './hooks/useCodexResets';
@@ -39,9 +38,6 @@ function Column({
     <section className={styles.column}>
       <h2 className={styles.columnTitle}>{title}</h2>
       <div className={styles.rows}>
-        {tweets.length === 0 ? (
-          <p className={styles.emptyColumn}>No {title.toLowerCase()} in the last 48 hours.</p>
-        ) : null}
         {tweets.map((tweet) => (
           <div
             key={tweet.id}
@@ -143,7 +139,7 @@ export function DashboardPage() {
       if (!ownerId) throw new Error('An authenticated owner is required for tweet reads');
       return fetchTweets(HANDLE, new Date(), signal);
     },
-    refetchInterval: isNeonBackend ? 60_000 : false,
+    ...useChartPolling(isNeonBackend ? 60_000 : false),
   });
   useEffect(() => {
     if (!ownerId) return;
@@ -210,31 +206,19 @@ export function DashboardPage() {
       </h1>
       <DashboardClocks />
       <div className={styles.dashboardColumns}>
-        <div className={styles.stack}>
+        <div className={`${styles.stack} ${styles.gadgets}`}>
           <UsdPenGadget now={now} />
           <CodexResetOverview query={codexResets} now={now} />
         </div>
-        <section className={styles.stack} aria-labelledby="dashboard-posts-title">
+        <section
+          className={`${styles.stack} ${styles.feed}`}
+          aria-labelledby="dashboard-posts-title"
+        >
           <h2 id="dashboard-posts-title" className={styles.postsHeading}>
             @{HANDLE}
           </h2>
-          {ownerId && query.isError && query.data !== undefined ? (
-            <Panel className={styles.statusPanel} role="alert">
-              Could not refresh captured tweets. Showing the last available posts.
-              <Button onClick={() => void query.refetch()}>Retry</Button>
-            </Panel>
-          ) : null}
-          {!ownerId ? (
-            <Panel className={styles.statusPanel}>Waiting for account.</Panel>
-          ) : query.isLoading ? (
+          {query.isLoading ? (
             <PostColumnsSkeleton />
-          ) : query.isError && query.data === undefined ? (
-            <Panel className={styles.statusPanel} role="alert">
-              Could not load captured tweets.
-              <Button onClick={() => void query.refetch()}>Retry tweets</Button>
-            </Panel>
-          ) : tweets.length === 0 ? (
-            <Panel className={styles.statusPanel}>No posts in the last 48 hours.</Panel>
           ) : (
             <div className={styles.columns}>
               <Column

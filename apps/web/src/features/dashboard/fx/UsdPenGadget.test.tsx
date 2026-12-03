@@ -77,8 +77,7 @@ it('switches sources and ranges without mislabeling cached history', async () =>
   data.fetchHistory.mockImplementation(() => new Promise(() => {}));
   await user.click(screen.getByRole('button', { name: 'Select SBS reference' }));
   expect(screen.queryByRole('slider')).not.toBeInTheDocument();
-  expect(screen.getByText('Loading history…')).toBeVisible();
-  const pending = screen.getByText('Loading history…').closest('[role="status"]');
+  const pending = screen.getByRole('status', { name: 'Loading history' });
   expect(pending?.querySelectorAll('[data-skeleton-line]')).toHaveLength(2);
   await user.click(screen.getByRole('button', { name: '1M' }));
   expect(JSON.parse(localStorage.getItem('edicius.fx.preferences')!)).toMatchObject({
@@ -156,27 +155,30 @@ it('distinguishes missing data and load failures; excludes stale quotes from ran
   expect(screen.queryByText('Best')).not.toBeInTheDocument();
   expect(screen.queryByText('No capture')).not.toBeInTheDocument();
   for (const sourceRow of within(screen.getByRole('table')).getAllByRole('row').slice(2)) {
-    expect(within(sourceRow).getAllByText('—')).toHaveLength(2);
+    for (const cell of within(sourceRow).getAllByRole('cell').slice(1))
+      expect(cell).toBeEmptyDOMElement();
   }
-  expect(await screen.findByText(/No history for this range/)).toBeVisible();
+  expect(
+    await screen.findByRole('region', { name: 'Kambista USD/PEN history' }),
+  ).toBeEmptyDOMElement();
 });
 it('retains same-source data on refresh failure without a retry button', async () => {
   const client = mount();
   await screen.findByRole('slider');
   data.fetchHistory.mockRejectedValue(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'history'] });
-  expect(await screen.findByText(/Could not refresh history/)).toBeVisible();
+  expect(screen.queryByText(/Could not refresh history/)).not.toBeInTheDocument();
   expect(screen.getByRole('slider')).toBeVisible();
   expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
 });
-it('shows initial loading and then a useful error without fake prices', async () => {
+it('keeps failed reads quiet and leaves missing prices empty', async () => {
   data.fetchLatest.mockRejectedValue(new Error('offline'));
   data.fetchHistory.mockRejectedValue(new Error('offline'));
   mount();
-  expect(screen.getByText('Loading quotes…')).toBeVisible();
+  expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'true');
   expect(screen.getAllByTestId('fx-quote-skeleton')).toHaveLength(18);
-  await waitFor(() => expect(screen.getByText('Could not load quotes.')).toBeVisible());
-  expect(screen.getByText('Could not load history.')).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'false'));
+  expect(screen.queryByText(/Could not load/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   expect(within(screen.getByRole('table')).queryByText('3.710')).not.toBeInTheDocument();
 });
@@ -205,10 +207,13 @@ it('distinguishes an empty quote read and retries a failed refresh', async () =>
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   data.fetchLatest.mockResolvedValueOnce([]);
   const client = mount();
-  expect(await screen.findByText('No quotes captured yet.')).toBeVisible();
+  await waitFor(() => expect(screen.getByRole('table')).toHaveAttribute('aria-busy', 'false'));
   data.fetchLatest.mockRejectedValueOnce(new Error('offline'));
   await client.invalidateQueries({ queryKey: ['fx', 'owner', 'latest'] });
-  expect(await screen.findByText(/Could not refresh quotes/)).toBeVisible();
+  await waitFor(() =>
+    expect(client.getQueryState(['fx', 'owner', 'latest'])?.status).toBe('error'),
+  );
+  expect(screen.queryByText(/Could not refresh quotes/)).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
   data.fetchLatest.mockResolvedValueOnce([row]);
   await act(() => vi.advanceTimersByTimeAsync(500));

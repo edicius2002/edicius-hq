@@ -218,7 +218,10 @@ it('animates the first captured post after an empty dashboard', async () => {
     .mockResolvedValueOnce([{ ...TWEETS.tweets[0], date: new Date().toISOString() }]);
   renderPage();
 
-  expect(await screen.findByText('No posts in the last 48 hours.')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole('status', { name: 'Loading posts' })).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
   await act(async () => tweetData.subscribeTweets.mock.calls[0]?.[1]?.());
 
   const article = (await screen.findByText('post anon')).closest('article');
@@ -253,7 +256,9 @@ it('keeps reset cards mounted while external data loads', async () => {
   expect(screen.getByRole('heading', { name: 'Latest Codex limit reset' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Codex reset history' })).toBeInTheDocument();
   expect(screen.getByText('Avg. miracle interval')).toBeInTheDocument();
-  expect(screen.getByRole('status', { name: /loading codex reset history/i })).toBeInTheDocument();
+  expect(
+    screen.getByRole('region', { name: 'Latest Codex limit reset' }).closest('[aria-busy]'),
+  ).toHaveAttribute('aria-busy', 'true');
   expect(screen.queryByText('0d')).not.toBeInTheDocument();
 });
 
@@ -287,16 +292,19 @@ it('removes a tweet when the live clock passes 48 hours without refetching', asy
     vi.advanceTimersByTime(30_000);
   });
   expect(screen.queryByText('post anon')).not.toBeInTheDocument();
-  expect(screen.getByText('No posts in the last 48 hours.')).toBeInTheDocument();
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
   expect(tweetData.fetchTweets).not.toHaveBeenCalled();
 });
 
-it('shows the 48-hour empty state when the query returns no tweets', async () => {
+it('leaves both tweet lists empty when there are no captures', async () => {
   stubApi();
   tweetData.fetchTweets.mockResolvedValue([]);
   renderPage();
 
-  expect(await screen.findByText('No posts in the last 48 hours.')).toBeInTheDocument();
+  await waitFor(() =>
+    expect(screen.queryByRole('status', { name: 'Loading posts' })).not.toBeInTheDocument(),
+  );
+  expect(screen.queryByRole('article')).not.toBeInTheDocument();
   expect(screen.queryByText(/Nothing captured yet/)).not.toBeInTheDocument();
 });
 
@@ -313,7 +321,7 @@ it.each([
   expect(await screen.findByText('post anon')).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Posts' })).toBeInTheDocument();
   expect(screen.getByRole('heading', { name: 'Replies' })).toBeInTheDocument();
-  expect(screen.getByText(emptyLine)).toBeInTheDocument();
+  expect(screen.queryByText(emptyLine)).not.toBeInTheDocument();
 });
 
 it('keeps tweets visible while reset data is unavailable instead of showing zero statistics', async () => {
@@ -363,7 +371,7 @@ it('retains captured posts when a background refresh fails', async () => {
   await act(async () => {
     await client.invalidateQueries({ queryKey: ['tweets'] });
   });
-  expect(await screen.findByRole('alert')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(post).toBeInTheDocument();
 });
 
@@ -431,12 +439,12 @@ it('does not display a prior owner’s tweets during an account switch', async (
   expect(await screen.findByText('next owner post')).toBeInTheDocument();
 });
 
-it('offers a retry after the first tweet read fails', async () => {
+it('automatically recovers after the first tweet read fails', async () => {
   stubApi();
   tweetData.fetchTweets.mockRejectedValueOnce(new Error('offline'));
   renderPage();
-  expect(await screen.findByText('Could not load captured tweets.')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Retry tweets' }));
+  await waitFor(() => expect(tweetData.fetchTweets).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('button', { name: /retry tweets/i })).not.toBeInTheDocument();
   expect(await screen.findByText('post anon')).toBeInTheDocument();
 });
 

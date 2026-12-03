@@ -7,7 +7,7 @@
 }
 .plot {
   flex: 1;
-  min-height: 150px;
+  min-height: 3.6rem;
   min-width: 0;
 }
 .legend {
@@ -97,17 +97,6 @@
 }
 .detail strong {
   margin-left: auto;
-}
-.empty {
-  display: grid;
-  place-content: center;
-  flex: 1;
-  min-height: 120px;
-  padding: 8px;
-  color: var(--color-muted);
-  font-size: 10px;
-  text-align: center;
-  line-height: 1.7;
 }
 @media (max-width: 44rem) {
   .plot {

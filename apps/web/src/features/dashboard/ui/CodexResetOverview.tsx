@@ -7,8 +7,8 @@ import { formatBogotaDateTime } from '../lib/codexResetCalendar';
 import { ResetCalendar } from './ResetCalendar';
 import styles from './CodexResetOverview.module.css';
 
-function days(value: number | null): string {
-  return value === null ? '—' : `${value.toFixed(1)}d`;
+function days(value: number | null): string | null {
+  return value === null ? null : `${value.toFixed(1)}d`;
 }
 
 export function CodexResetOverview({
@@ -49,11 +49,7 @@ export function CodexResetOverview({
               </strong>
               <span className={styles.type}>{latest.resetType} reset</span>
             </>
-          ) : (
-            <strong className={styles.noReset}>
-              {data ? 'No confirmed reset yet' : 'Unavailable'}
-            </strong>
-          )}
+          ) : null}
         </section>
         <dl className={styles.stats}>
           <div>
@@ -63,9 +59,7 @@ export function CodexResetOverview({
                 data.stats.total
               ) : loading ? (
                 <span className={styles.placeholder} aria-hidden="true" />
-              ) : (
-                '—'
-              )}
+              ) : null}
             </dd>
           </div>
           <div>
@@ -75,9 +69,7 @@ export function CodexResetOverview({
                 days(data.stats.longestIntervalDays)
               ) : loading ? (
                 <span className={styles.placeholder} aria-hidden="true" />
-              ) : (
-                '—'
-              )}
+              ) : null}
             </dd>
           </div>
           <div>
@@ -87,9 +79,7 @@ export function CodexResetOverview({
                 days(data.stats.avgIntervalDays)
               ) : loading ? (
                 <span className={styles.placeholder} aria-hidden="true" />
-              ) : (
-                '—'
-              )}
+              ) : null}
             </dd>
           </div>
         </dl>

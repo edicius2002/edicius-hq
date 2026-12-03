@@ -174,13 +174,7 @@ export function ResetCalendar({
               ))}
           </div>
           <div className={styles.detailContent} aria-live="polite">
-            {loading ? (
-              <strong role="status" aria-label="Loading Codex reset history">
-                Loading Codex reset history…
-              </strong>
-            ) : unavailable ? (
-              <strong role="status">Codex reset data unavailable.</strong>
-            ) : active && selected ? (
+            {!loading && !unavailable && active && selected ? (
               <>
                 <strong>{labelFor(selected)}</strong>
                 {selected.resets.map((reset) => (

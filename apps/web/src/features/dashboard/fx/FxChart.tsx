@@ -19,9 +19,7 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   const points = history.points;
   if (!points.length)
     return (
-      <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`}>
-        <div className={styles.empty}>No history for this range.</div>
-      </div>
+      <div className={styles.chart} role="region" aria-label={`${sourceName} USD/PEN history`} />
     );
   const index = Math.min(selected ?? points.length - 1, points.length - 1),
     point = points[index];

@@ -104,7 +104,7 @@
   min-width: 0;
   overflow-x: auto;
   direction: rtl;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   padding: 0.15rem 0.15rem 0.55rem;
 }
 
@@ -168,6 +168,7 @@
   flex: none;
   max-height: 3rem;
   overflow-y: auto;
+  scrollbar-width: none;
   margin-top: 0.2rem;
   padding-top: 0.25rem;
   border-top: 1px dashed #5c5146;
@@ -234,5 +235,24 @@
 @media (prefers-reduced-motion: reduce) {
   .cell::before {
     transition: none;
+  }
+}
+
+@media (min-width: 60rem) and (max-height: 40rem) {
+  .section {
+    gap: 0.15rem;
+  }
+
+  .card {
+    padding: 0.2rem 0.5rem;
+  }
+
+  .chart {
+    --gap: 1px;
+    --cell: 8px;
+  }
+
+  .detailFrame {
+    max-height: 1.5rem;
   }
 }

@@ -1,7 +1,7 @@
 .card {
   display: flex;
   flex-direction: column;
-  height: 100%;
+  min-height: 0;
   border: 2px solid #e9ded0;
   border-radius: 12px;
   background: #27211c;
@@ -53,6 +53,8 @@
   flex-direction: column;
   min-width: 0;
   padding: 0 4px;
+  overflow: auto;
+  scrollbar-width: none;
 }
 .table {
   flex: 1;
@@ -145,6 +147,9 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-width: none;
   padding: 4px 8px 2px;
   border-left: 1px solid #e9ded02a;
   background: #201b17;
@@ -228,17 +233,6 @@
     15% 56%,
     0 65%
   );
-}
-.card p[role='alert'],
-.card p[role='status'] {
-  font-size: 10px;
-  line-height: 1.5;
-  margin: 4px 0;
-}
-@media (max-width: 64rem) {
-  .card {
-    height: auto;
-  }
 }
 @media (min-width: 44rem) and (max-width: 75rem) {
   .select {

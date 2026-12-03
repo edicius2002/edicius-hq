@@ -228,7 +228,7 @@ export async function loadSeaceSync(region: string, year: number): Promise<Seace
 }
 
 // PostgREST in-list literals need embedded quotes and backslashes escaped.
-// Equality values are sent raw by postgrest-js, including JSON-shaped keys.
+// Equality filters take raw values, including JSON-shaped keys.
 function recordKeyListLiteral(key: string): string {
   return '"' + key.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 }

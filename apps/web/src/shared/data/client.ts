@@ -1,7 +1,5 @@
-import { PostgrestClient } from '@supabase/postgrest-js';
-
-import { getAccessToken } from '@/shared/auth/neonAuth';
 import type { Database } from './database.types';
+import { NeonRequest, TableRequest, type Selection } from './neonRequest';
 
 function dataApiEndpoint(): string {
   const configured: unknown = import.meta.env.VITE_NEON_DATA_API_URL;
@@ -28,14 +26,62 @@ function dataApiEndpoint(): string {
   return endpoint;
 }
 
-export const dataApi = new PostgrestClient<Database>(dataApiEndpoint(), {
-  fetch: async (input, init) => {
-    const token = await getAccessToken();
-    if (!token) {
-      return Response.json({ message: 'An authenticated session is required.' }, { status: 401 });
-    }
-    const headers = new Headers(init?.headers);
-    headers.set('Authorization', `Bearer ${token}`);
-    return fetch(input, { ...init, headers });
+const endpoint = dataApiEndpoint();
+type Tables = Database['public']['Tables'];
+type Functions = Database['public']['Functions'];
+
+function jsonPost(body: unknown): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  };
+}
+
+export const dataApi = {
+  from<K extends keyof Tables>(table: K) {
+    type Row = Tables[K]['Row'];
+    type Insert = Tables[K]['Insert'];
+    const url = () => new URL(`${endpoint}/${table}`);
+    return {
+      select<S extends string>(columns: Selection<Row, S>) {
+        return new TableRequest<Row>(url(), { method: 'GET' }).select<S>(columns);
+      },
+      insert(row: Insert) {
+        return new TableRequest<Row>(url(), jsonPost(row));
+      },
+      delete() {
+        return new TableRequest<Row>(url(), { method: 'DELETE' });
+      },
+      upsert(
+        rows: Insert[],
+        options: { onConflict: string; ignoreDuplicates: boolean; defaultToNull: boolean },
+      ) {
+        const target = url();
+        target.searchParams.set('on_conflict', options.onConflict);
+        const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
+        if (columns.length)
+          target.searchParams.set('columns', columns.map((key) => JSON.stringify(key)).join(','));
+        const init = jsonPost(rows);
+        const preferences = [
+          'resolution=' + (options.ignoreDuplicates ? 'ignore-duplicates' : 'merge-duplicates'),
+        ];
+        if (!options.defaultToNull) preferences.push('missing=default');
+        const headers = new Headers(init.headers);
+        headers.set('Prefer', preferences.join(','));
+        return new TableRequest<Row>(target, { ...init, headers });
+      },
+    };
   },
-});
+  rpc<K extends keyof Functions>(
+    name: K,
+    ...args: Record<string, never> extends Functions[K]['Args']
+      ? [params?: Functions[K]['Args']]
+      : [params: Functions[K]['Args']]
+  ) {
+    return new NeonRequest<Functions[K]['Returns']>(
+      new URL(`${endpoint}/rpc/${name}`),
+      jsonPost(args[0] ?? {}),
+    );
+  },
+};

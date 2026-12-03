@@ -198,6 +198,32 @@ it('keeps keyboard details when the pointer leaves and hover details when focus 
   expect(screen.queryByTestId('fx-buy-label')).not.toBeInTheDocument();
 });
 
+it('keeps the axis labels after a tap until the next press outside the plot', () => {
+  const point = {
+    source: 'kambista' as const,
+    owner_id: 'owner',
+    buy: 3.71,
+    sell: 3.73,
+    effective_at: '2026-09-29T15:00:00Z',
+    observed_at: '2026-09-29T15:00:00Z',
+    context: {},
+  };
+  render(
+    <FxChart history={{ aggregation: 'observations', points: [point] }} sourceName="Kambista" />,
+  );
+  const plot = screen.getByRole('slider');
+  fireEvent.pointerDown(plot, { pointerType: 'touch', clientX: 100 });
+  fireEvent.pointerUp(plot, { pointerType: 'touch', clientX: 100 });
+  fireEvent.pointerLeave(plot, { pointerType: 'touch' });
+  expect(screen.getByTestId('fx-buy-label')).toHaveTextContent(/^3\.710$/);
+  expect(screen.getByTestId('fx-sell-label')).toHaveTextContent(/^3\.730$/);
+  fireEvent.pointerDown(document.body, { pointerType: 'touch' });
+  expect(screen.queryByTestId('fx-time-label')).not.toBeInTheDocument();
+  fireEvent.pointerDown(plot, { pointerType: 'touch', clientX: 100 });
+  fireEvent.pointerCancel(plot, { pointerType: 'touch' });
+  expect(screen.queryByTestId('fx-time-label')).not.toBeInTheDocument();
+});
+
 it('separates equal price labels while keeping both guides on the same quote', () => {
   const point = {
     owner_id: 'owner',

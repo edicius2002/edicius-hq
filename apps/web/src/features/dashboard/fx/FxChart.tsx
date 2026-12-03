@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useElementSize } from '@/shared/lib/useElementSize';
 import type { History } from './types';
 import { FxCrosshair } from './FxCrosshair';
@@ -8,8 +8,17 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
   const [selected, setSelected] = useState<number | null>(null);
   const [hoverActive, setHoverActive] = useState(false);
   const [keyboardActive, setKeyboardActive] = useState(false);
-  const active = hoverActive || keyboardActive;
+  const [touchActive, setTouchActive] = useState(false);
+  const active = hoverActive || keyboardActive || touchActive;
   const [container, size] = useElementSize<HTMLDivElement>(history.points.length > 0);
+  useEffect(() => {
+    if (!touchActive) return;
+    const dismiss = (event: PointerEvent) => {
+      if (!container.current?.contains(event.target as Node)) setTouchActive(false);
+    };
+    document.addEventListener('pointerdown', dismiss, true);
+    return () => document.removeEventListener('pointerdown', dismiss, true);
+  }, [touchActive, container]);
   const width = size.width || 320;
   const height = size.height || 160;
   const plotLeft = 52;
@@ -117,8 +126,13 @@ export function FxChart({ history, sourceName }: { history: History; sourceName:
           onPointerMove={(e) => select(e.clientX, e.currentTarget)}
           onPointerDown={(e) => {
             setKeyboardActive(false);
+            setTouchActive(false);
             select(e.clientX, e.currentTarget);
           }}
+          onPointerUp={(e) => {
+            if (e.pointerType === 'touch') setTouchActive(true);
+          }}
+          onPointerCancel={() => setHoverActive(false)}
           onPointerLeave={() => setHoverActive(false)}
           onFocus={(e) => setKeyboardActive(e.currentTarget.matches(':focus-visible'))}
           onBlur={() => setKeyboardActive(false)}

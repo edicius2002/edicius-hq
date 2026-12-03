@@ -46,19 +46,25 @@
 
 @media (max-width: 704px) {
   .titleRow {
-    --clock-scale: 0.85;
+    --clock-scale: 0.93;
+    justify-items: stretch;
+  }
+
+  .clockSlot {
+    min-width: 0;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 430px) {
   .titleRow {
-    --clock-scale: 0.68;
+    --clock-scale: 0.75;
   }
 }
 
 @media (max-width: 340px) {
   .titleRow {
-    --clock-scale: 0.55;
+    --clock-scale: 0.61;
   }
 }
 

@@ -108,12 +108,12 @@
   justify-content: center;
   min-width: 0;
 }
-.select {
+.card .select {
   border: 0;
   background: none;
   padding: 0;
   text-align: center;
-  font-size: 12px !important;
+  font-size: var(--source-name-size, 12px);
   white-space: nowrap;
 }
 .table .buy {
@@ -261,13 +261,12 @@
 @media (min-width: 44rem) and (max-width: 75rem) {
   .body {
     --quotes-pane-width: 216px;
-  }
-  .select {
-    font-size: 10px !important;
+    --source-name-size: 10px;
   }
 }
 @media (max-width: 44rem) {
   .body {
+    --source-name-size: 11px;
     grid-template-columns: minmax(0, 1fr);
   }
   .tableArea {

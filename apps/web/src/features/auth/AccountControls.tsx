@@ -47,11 +47,10 @@ export function AccountControls({ inline = false }: { inline?: boolean }) {
       <Button
         size="small"
         className={styles.addPasskey}
-        aria-label="Add passkey"
         disabled={busy}
         onClick={() => void addPasskey()}
       >
-        {inline ? 'Add passkey' : 'Add'}
+        Add passkey
       </Button>
       <Button size="small" variant="ghost" disabled={busy} onClick={() => void runSignOut()}>
         Sign out

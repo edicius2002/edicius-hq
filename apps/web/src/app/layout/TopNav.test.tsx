@@ -129,7 +129,7 @@ describe('the narrow shell', () => {
       'href',
       '/sentiment',
     );
-    expect(screen.getByRole('button', { name: 'Add passkey' })).toHaveTextContent(/^Add$/);
+    expect(screen.getByRole('button', { name: 'Add passkey' })).toHaveTextContent(/^Add passkey$/);
     expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(trigger()).toHaveAttribute('aria-expanded', 'true');
   });

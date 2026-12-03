@@ -28,6 +28,7 @@ import type { ChartReference } from '@/features/airfare/lib/pairReference';
 import type { StopFilter } from '@/features/airfare/lib/stopFilter';
 import type { Viewport } from '@/features/airfare/lib/viewport';
 import { DepartureChart } from '@/features/airfare/ui/DepartureChart';
+import { PlotSkeleton } from './PlotSkeleton';
 import { PeriodSwitch } from '@/features/airfare/ui/PeriodSwitch';
 import { PriceBandChart } from '@/features/airfare/ui/PriceBandChart';
 import type { CalendarCurve, FarePricePoint, FareSnapshot } from '@/shared/api/fares';
@@ -35,7 +36,6 @@ import { Skeleton } from '@/shared/ui/Skeleton';
 
 import styles from './AnalysisPanel.module.css';
 import { EmptyPlot } from './EmptyPlot';
-import { FareHistoryStatus } from './FareHistoryStatus';
 
 /**
  * **Two charts over one route, and one control each — 12.240, answering 12.201.**
@@ -81,43 +81,6 @@ function PendingFrameControls() {
   );
 }
 
-/** The plot slot keeps its footprint while either archive is in flight. */
-function PlotSkeleton({ label, kind }: { label: string; kind: ChartView }) {
-  return (
-    <div className={styles.plotSkeleton} role="status" data-testid="analysis-plot-skeleton">
-      <span className={styles.srOnly}>Loading {label}</span>
-      <div className={styles.skeletonPriceAxis}>
-        {[0, 1, 2, 3].map((tick) => (
-          <Skeleton key={tick} width="75%" height={9} />
-        ))}
-      </div>
-      <div className={styles.skeletonPlot}>
-        {[0, 1, 2, 3].map((tick) => (
-          <div key={tick} className={styles.skeletonGrid}>
-            <Skeleton width="100%" height={1} />
-          </div>
-        ))}
-        {kind === 'moves' ? (
-          <div className={styles.skeletonLineArea}>
-            <Skeleton className={styles.skeletonLine} width="100%" height="100%" radius={0} />
-          </div>
-        ) : (
-          <div className={styles.skeletonBars}>
-            {[43, 66, 53, 83, 58, 72, 48, 90, 62, 77].map((height, index) => (
-              <Skeleton key={index} width="6%" height={`${height}%`} radius={3} />
-            ))}
-          </div>
-        )}
-      </div>
-      <div className={styles.skeletonTimeAxis}>
-        {[0, 1, 2, 3].map((tick) => (
-          <Skeleton key={tick} width="13%" height={9} />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 /**
  * Which archive is answering for the chart under the switch, in one short line.
  *
@@ -151,8 +114,6 @@ type AnalysisPanelProps = {
   updatingMonth?: string | null;
   unavailableMonths?: readonly string[];
   historyLoading?: boolean;
-  historyError?: Error | null;
-  historyAvailable?: boolean;
   route: FareRoute | null;
   /**
    * Which of the route's months is being read.
@@ -197,12 +158,6 @@ type AnalysisPanelProps = {
   curve: CalendarCurve | null;
   /** True while that request is in flight, so "never collected" is not claimed early. */
   curveLoading: boolean;
-  /**
-   * Why that request failed, where it did — 12.237. Null on success and while
-   * it is still in flight; a chart handed one says so rather than reporting a
-   * fault at our end as a fact about the route.
-   */
-  curveError?: Error | null;
   granularity: Granularity;
   onGranularityChange: (granularity: Granularity) => void;
   /**
@@ -261,8 +216,6 @@ export function AnalysisPanel({
   updatingMonth = null,
   unavailableMonths,
   historyLoading = false,
-  historyError = null,
-  historyAvailable = true,
   route,
   month,
   watchedMonths,
@@ -277,7 +230,6 @@ export function AnalysisPanel({
   unsoldDays,
   curve,
   curveLoading,
-  curveError = null,
   granularity,
   onGranularityChange,
   anchor,
@@ -397,7 +349,9 @@ export function AnalysisPanel({
   /* A disabled query can be isPending without a route to fetch. */
   const archivePending = route !== null && historyLoading;
   const horizonPending = route !== null && curveLoading;
-  const departurePending = archivePending || horizonPending;
+  const departurePending =
+    (archivePending || horizonPending) &&
+    (periodKey === null || (curve === null && boardDays.length === 0));
   const step = (direction: -1 | 1) => {
     if (periodKey === null) return;
     const target = stepKey(keys, periodKey, direction);
@@ -454,7 +408,7 @@ export function AnalysisPanel({
       <EmptyPlot label={`${MOVES_NAME}: no route selected`} />
     ) : archivePending ? (
       <PlotSkeleton label="saved fare history" kind="moves" />
-    ) : historyError && !historyAvailable ? null : (
+    ) : (
       <PriceBandChart
         key={`${routeKey}:${month}`}
         ours={ours}
@@ -470,8 +424,6 @@ export function AnalysisPanel({
       <EmptyPlot label={`${FLIGHTS_NAME}: no route selected`} />
     ) : departurePending ? (
       <PlotSkeleton label="departure prices" kind="days" />
-    ) : historyError && !historyAvailable && curve === null ? (
-      <EmptyPlot label={`${FLIGHTS_NAME}: departure data unavailable`} />
     ) : (
       <DepartureChart
         onPinnedFlightChange={onPinnedFlightChange}
@@ -491,7 +443,6 @@ export function AnalysisPanel({
         viewport={viewport}
         onViewportChange={onViewportChange}
         horizonLoading={curveLoading}
-        horizonError={curveError}
         leg={leg}
         reference={reference}
         label={
@@ -502,15 +453,15 @@ export function AnalysisPanel({
       />
     );
 
-  const historyNotice =
-    historyError || updatingMonth ? (
-      <div className={styles.plotNotice}>
-        <FareHistoryStatus error={historyError} />
-        {updatingMonth && !historyError ? (
-          <p role="status">Updating saved fares for {formatFlightMonth(updatingMonth)}…</p>
-        ) : null}
-      </div>
-    ) : null;
+  const historyNotice = updatingMonth ? (
+    <div
+      className={styles.plotNotice}
+      role="status"
+      aria-label={`Updating saved fares for ${formatFlightMonth(updatingMonth)}`}
+    >
+      <Skeleton width={100} height={12} />
+    </div>
+  ) : null;
   const expiredNotice = detailExpired ? (
     <p role="status">Flight details have expired. Price history is still available.</p>
   ) : null;

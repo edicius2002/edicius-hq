@@ -616,17 +616,45 @@ it('keeps the displayed month until its replacement arrives without requesting a
   expect(state.fetchPage).not.toHaveBeenCalled();
 });
 
+it('keeps skeletons for a failed first history read until the automatic retry succeeds', async () => {
+  const response = deferred<FareMonthProjection>();
+  state.routes = [{ ...state.routes[0], months: ['2027-03'] }];
+  state.fetchMonth.mockRejectedValueOnce(new Error('offline')).mockReturnValue(response.promise);
+  const client = renderPage();
+  await waitFor(() =>
+    expect(client.getQueryState(['fares', 'projection', 'ARI', 'SCL', '2027-03'])?.status).toBe(
+      'error',
+    ),
+  );
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
+  expect(screen.getByText('Loading fares')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(
+    screen.queryByText('Current availability has not been verified yet.'),
+  ).not.toBeInTheDocument();
+
+  await waitFor(() => expect(state.fetchMonth).toHaveBeenCalledTimes(2), { timeout: 5000 });
+  await act(async () => response.resolve(projection('2027-03', [board('2027-03')])));
+  expect(await screen.findByRole('img', { name: /Cheapest fare for/ })).toBeInTheDocument();
+  expect(screen.queryByText('Loading fares')).not.toBeInTheDocument();
+  expect(screen.queryByTestId('analysis-plot-skeleton')).not.toBeInTheDocument();
+});
+
 it('keeps departure navigation usable after a replacement month fails', async () => {
   state.fetchMonth.mockImplementation((_from, _to, month: string) =>
     month === '2027-04' ? Promise.reject(new Error('offline')) : Promise.resolve(projection(month)),
   );
-  renderPage();
+  const client = renderPage();
   openDeparture();
   await screen.findByRole('img', { name: /What each departure/ });
   fireEvent.click(screen.getByRole('button', { name: 'Open April' }));
-  await screen.findByRole('alert');
-  const departure = screen.getByRole('img', { name: /What each departure date costs/ });
-  const before = departure.getAttribute('aria-label');
+  await waitFor(() =>
+    expect(client.getQueryState(['fares', 'projection', 'ARI', 'SCL', '2027-04'])?.status).toBe(
+      'error',
+    ),
+  );
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
   const arrows = screen
     .getAllByRole('button')
     .filter(
@@ -636,7 +664,9 @@ it('keeps departure navigation usable after a replacement month fails', async ()
     );
   expect(arrows.length).toBeGreaterThan(0);
   fireEvent.click(arrows[0]);
-  await waitFor(() => expect(departure.getAttribute('aria-label')).not.toBe(before));
+  expect(
+    await screen.findByRole('img', { name: /What each departure date costs/ }),
+  ).toBeInTheDocument();
 });
 
 it('distinguishes unread departure months from confirmed empty boards', async () => {
@@ -648,14 +678,16 @@ it('distinguishes unread departure months from confirmed empty boards', async ()
   openDeparture();
   await screen.findByRole('img', { name: /What each departure/ });
   fireEvent.click(screen.getByRole('button', { name: 'Open April' }));
-  expect(screen.getByText(/Updating saved fares for April 2027/)).toBeInTheDocument();
   expect(
-    screen.getByRole('img', { name: /Flight data not loaded for this frame/ }),
+    screen.getByRole('status', { name: /Updating saved fares for April 2027/ }),
   ).toBeInTheDocument();
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
   expect(screen.queryAllByTestId('day-unanswered')).toHaveLength(0);
   await act(async () => april.resolve(projection('2027-04')));
   await waitFor(() =>
     expect(screen.getByRole('img', { name: /0 flights departing/ })).toBeInTheDocument(),
   );
-  expect(screen.queryByText(/Updating saved fares for April 2027/)).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole('status', { name: /Updating saved fares for April 2027/ }),
+  ).not.toBeInTheDocument();
 });

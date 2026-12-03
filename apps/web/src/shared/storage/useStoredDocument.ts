@@ -33,6 +33,7 @@ export type StoredDocumentOptions<T> = {
 
 export type StoredDocument<T> = {
   data: T;
+  hasData: boolean;
   isFetching: boolean;
   isError: boolean;
   /** Where the edits made so far have got to. */
@@ -247,6 +248,7 @@ export function useStoredDocument<T>({
   return {
     // Undefined means loading or failed, never "stored and empty".
     data: query.data?.payload ?? placeholder,
+    hasData: query.data !== undefined,
     isFetching: query.isFetching,
     isError: query.isError,
     // A failed read outranks anything the queue has to say: it is why the queue

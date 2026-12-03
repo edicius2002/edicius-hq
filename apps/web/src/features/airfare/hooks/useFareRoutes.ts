@@ -41,6 +41,7 @@ export function useFareRoutes() {
 
   return {
     routes: document.routes,
+    loading: !store.hasData,
     isFetching: store.isFetching,
     isError: store.isError,
     saveState: store.saveState,

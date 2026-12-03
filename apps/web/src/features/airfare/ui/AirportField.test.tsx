@@ -175,7 +175,7 @@ describe('AirportField', () => {
     expect(onChange).not.toHaveBeenCalled();
   });
 
-  it('keeps working when the lookup fails', async () => {
+  it('keeps the lookup skeleton until suggestions recover without further input', async () => {
     // A failed lookup preserves the draft.
     vi.stubGlobal(
       'fetch',
@@ -186,6 +186,11 @@ describe('AirportField', () => {
 
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
     expect(screen.getByRole('combobox')).toHaveValue('MAD');
+    expect(screen.getByRole('status', { name: 'Searching airports' })).toHaveTextContent(/^$/);
+    expect(screen.queryByText('No matching airports.')).not.toBeInTheDocument();
+    stubSearch();
+    await act(() => vi.advanceTimersByTimeAsync(500));
+    expect(await screen.findByRole('listbox')).toBeInTheDocument();
   });
 
   it('reports an empty search without offering an option', async () => {

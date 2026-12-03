@@ -9,6 +9,7 @@ import {
 } from '@/features/airfare/data/fareRoutes';
 import { useAirports } from '@/features/airfare/hooks/useAirports';
 import { useFareCalendar } from '@/features/airfare/hooks/useFareCalendar';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import { useFareProjections } from '@/features/airfare/hooks/useFareProjections';
 import { useFarePreload } from '@/features/airfare/hooks/useFarePreload';
 import { useFareRoutes } from '@/features/airfare/hooks/useFareRoutes';
@@ -231,6 +232,7 @@ export function AirfarePage() {
   // chosen — and the panel stays a component that is handed everything it
   // draws. `useFareCalendar` records why it is not gated on the open view.
   const calendar = useFareCalendar(selected);
+  const historyLoading = selected !== null && history.data === undefined;
 
   /*
    * What this route is being read as: one of its months — 12.260.
@@ -492,7 +494,6 @@ export function AirfarePage() {
   const map = useMemo(
     () => (
       <RouteMap
-        error={airports.isError}
         routes={geometries}
         stopRoutes={stopRoutes}
         flightFocus={flightFocus}
@@ -509,17 +510,7 @@ export function AirfarePage() {
         onProjectionChange={setProjection}
       />
     ),
-    [
-      geometries,
-      stopRoutes,
-      flightFocus,
-      showDirect,
-      stopFilter,
-      selectedKey,
-      colours,
-      projection,
-      airports.isError,
-    ],
+    [geometries, stopRoutes, flightFocus, showDirect, stopFilter, selectedKey, colours, projection],
   );
 
   return (
@@ -533,7 +524,7 @@ export function AirfarePage() {
             setEditingId(null);
           }}
         >
-          {(watchlist.saveState === 'failed' || watchlist.saveState === 'blocked') && (
+          {watchlist.saveState === 'failed' && (
             <SaveStatus state={watchlist.saveState} onRetry={watchlist.retrySave} />
           )}
           <RouteList
@@ -542,8 +533,7 @@ export function AirfarePage() {
               background refetch of a watchlist already on screen keeps its
               rows rather than flashing the skeleton over them.
             */
-            loading={watchlist.isFetching && !watchlist.isError && watchlist.routes.length === 0}
-            error={watchlist.isError}
+            loading={watchlist.loading}
             routes={watchlist.routes}
             colours={colours}
             selectedId={selectedKey}
@@ -638,19 +628,23 @@ export function AirfarePage() {
               insights={allInsights}
               health={health}
               /* A pending archive is not an empty one; keep the detail's loading copy honest. */
-              loading={history.isPending}
+              loading={historyLoading}
             />
           </section>
         </Panel>
 
         <Panel className={styles.mapPanel}>
           {map}
-          {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.isFetching && (
+          {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.loading && (
             <p className={styles.note} role="status">
               Stop locations unavailable for this flight.
             </p>
           )}
-          {undrawn > 0 ? (
+          {airports.loading ? (
+            <div role="status" aria-label="Loading map routes">
+              <Skeleton width="40%" height={12} />
+            </div>
+          ) : undrawn > 0 ? (
             <p className={styles.note}>
               {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
               route&rsquo;s first collection.
@@ -661,18 +655,16 @@ export function AirfarePage() {
         <Panel
           id={ANALYSIS_PANEL_ID}
           className={styles.analysisPanel}
-          aria-busy={history.isPreviousData && history.isFetching}
+          aria-busy={history.isPreviousData}
         >
           <AnalysisPanel
             stopFilter={stopFilter}
             onStopFilterChange={setStopFilter}
             onPinnedFlightChange={setPinnedFlight}
             detailExpired={history.data?.retention?.detailExpired ?? false}
-            updatingMonth={history.isPreviousData && history.isFetching ? activeMonth : null}
+            updatingMonth={history.isPreviousData ? activeMonth : null}
             unavailableMonths={unavailableMonths}
-            historyLoading={selected !== null && history.isPending}
-            historyError={history.error}
-            historyAvailable={history.data !== undefined}
+            historyLoading={historyLoading}
             route={selected}
             month={reading}
             watchedMonths={watchedMonths}
@@ -686,15 +678,7 @@ export function AirfarePage() {
             providerDays={history.data?.providerDays}
             unsoldDays={history.data?.unsoldDays}
             curve={byStops ? null : (calendar.data?.horizon ?? null)}
-            /*
-            `isPending` is false on a failed query, so passing it alone left a
-            500 from `/api/fares/calendar` rendering as "no booking horizon
-            collected for this route yet" — a fault at our end reported as a
-            fact about the route's fares. Both halves of the query's state now
-            travel, and the chart has three branches rather than two — 12.237.
-          */
-            curveLoading={!byStops && calendar.isPending}
-            curveError={byStops ? null : calendar.error}
+            curveLoading={!byStops && calendar.data === undefined}
             reference={reference}
             granularity={granularity}
             onGranularityChange={(next) => {

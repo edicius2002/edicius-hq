@@ -329,8 +329,6 @@ type Painted = {
 };
 
 type RouteMapProps = {
-  /** The airport read failed; its retry is owned by the page query. */
-  error?: boolean;
   routes: RouteGeometry[];
   /** Distinct stop sequences for the selected month, already coordinate-resolved. */
   stopRoutes?: { id: string; points: LngLat[]; viaPoints: string[]; colour: string }[];
@@ -352,7 +350,6 @@ function readToken(element: HTMLElement, name: string): string {
 }
 
 export function RouteMap({
-  error = false,
   routes,
   stopRoutes = EMPTY_STOP_ROUTES,
   flightFocus = null,
@@ -2403,22 +2400,6 @@ export function RouteMap({
             </button>
           ))}
         </div>
-
-        {/*
-          The globe and its outlines are bundled with the page, so the map is
-          drawn at once and never waits behind a placeholder; only the route
-          lines arrive with the data. A failed airport read is a strip along
-          the stage's foot rather than a cover, so the globe stays usable.
-        */}
-        {error ? (
-          <div
-            className={styles.failure}
-            role="alert"
-            onPointerDown={(event) => event.stopPropagation()}
-          >
-            <p>Could not load map data.</p>
-          </div>
-        ) : null}
 
         <canvas ref={canvasRef} className={styles.canvas} aria-hidden="true" />
         <svg

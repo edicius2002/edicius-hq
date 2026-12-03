@@ -1,3 +1,5 @@
+import { PlotSkeleton } from './PlotSkeleton';
+import { Skeleton } from '@/shared/ui/Skeleton';
 import {
   useEffect,
   useId,
@@ -278,8 +280,6 @@ type DepartureChartProps = {
   horizonLoading?: boolean;
   /** Months whose saved boards have not loaded; their absence is not a collection result. */
   unavailableMonths?: readonly string[];
-  /** Why the horizon could not be read, where the request itself failed — 12.237. */
-  horizonError?: Error | null;
   /**
    * Where these flights leave from and go to, and which country the origin is
    * in — the three things a link out to an airline's own search needs and a
@@ -391,7 +391,6 @@ export function DepartureChart({
   label,
   horizonLoading = false,
   unavailableMonths = [],
-  horizonError = null,
   leg = null,
   reference = null,
 }: DepartureChartProps) {
@@ -445,6 +444,11 @@ export function DepartureChart({
     [period, watched],
   );
   const source = frameSource(days);
+  const unreadDays = days.filter((day) =>
+    day.source === 'curve' ? horizonLoading : unavailableMonths.includes(day.day.slice(0, 7)),
+  );
+  const waitingForFrame = unreadDays.length > 0;
+  const frameLoading = waitingForFrame && unreadDays.length === days.length;
 
   /*
    * The zoom, resolved against the frame that exists right now.
@@ -475,9 +479,13 @@ export function DepartureChart({
     onViewportChange(isFull(next, frameSpan) ? null : next);
   };
 
-  const svg = useChartWheelZoom(period !== null && frameSpan > 0, plot, (factor, anchor) => {
-    write(zoomAt(view, frameSpan, factor, anchor));
-  });
+  const svg = useChartWheelZoom(
+    !frameLoading && period !== null && frameSpan > 0,
+    plot,
+    (factor, anchor) => {
+      write(zoomAt(view, frameSpan, factor, anchor));
+    },
+  );
   /*
    * The line under the plot, held so the chart can tell "focus left" from
    * "focus moved into the reading".
@@ -506,7 +514,10 @@ export function DepartureChart({
         : flightPoints(snapshots, period).filter((point) => isWatched(point.day, watched)),
     [snapshots, period, watched],
   );
-  const marks = useMemo(() => curveMarks(days, curve), [days, curve]);
+  const marks = useMemo(
+    () => (horizonLoading && !curve ? [] : curveMarks(days, curve)),
+    [days, curve, horizonLoading],
+  );
 
   /*
    * One vertical scale over both kinds of price. Two would put a fare on the
@@ -828,8 +839,7 @@ export function DepartureChart({
   } | null>(null);
 
   const priced = points.length + marks.filter((mark) => mark.price !== null).length;
-  const unreadFrame = days.some((day) => unavailableMonths.includes(day.day.slice(0, 7)));
-  const note = horizonNote(days, curve, horizonLoading, horizonError, priced, marks);
+  const note = horizonNote(days, curve, priced, marks);
 
   if (period === null) {
     return (
@@ -1422,9 +1432,19 @@ export function DepartureChart({
     </div>
   );
 
+  const controls = metaSlot === null ? head : createPortal(head, metaSlot);
+  if (frameLoading) {
+    return (
+      <figure className={styles.figure} ref={figure}>
+        {controls}
+        <PlotSkeleton kind="days" label="departure prices" />
+      </figure>
+    );
+  }
+
   return (
     <figure className={styles.figure} ref={figure}>
-      {metaSlot === null ? head : createPortal(head, metaSlot)}
+      {controls}
 
       <div className={styles.plotArea}>
         <svg
@@ -1434,7 +1454,7 @@ export function DepartureChart({
           viewBox={`0 0 ${plot.width} ${plot.height}`}
           role="img"
           tabIndex={0}
-          aria-label={`${label}. ${unreadFrame ? 'Flight data not loaded for this frame.' : accessibleTail(source, placed.length, marks, currency, caption, ends, reference, referenceAt?.fall ?? null)}`}
+          aria-label={`${label}. ${waitingForFrame ? 'Flight data not loaded for this frame.' : accessibleTail(source, placed.length, marks, currency, caption, ends, reference, referenceAt?.fall ?? null)}`}
           /*
           The description is the affordances, and the two live regions are not
           part of it.
@@ -2047,12 +2067,12 @@ export function DepartureChart({
         {zoomed ? `Showing ${rangeWords(period, view)} of ${caption}.` : ''}
       </p>
 
-      {note ? (
-        <p
-          className={styles.note}
-          data-testid="horizon-note"
-          role={horizonError ? 'alert' : undefined}
-        >
+      {waitingForFrame ? (
+        <div className={styles.note} role="status" aria-label="Loading departure prices">
+          <Skeleton width={100} height={12} />
+        </div>
+      ) : note ? (
+        <p className={styles.note} data-testid="horizon-note">
           <span data-testid="horizon-note-live">{note}</span>
         </p>
       ) : null}
@@ -2280,14 +2300,10 @@ function accessibleTail(
 function horizonNote(
   days: FrameDay[],
   curve: CalendarCurve | null,
-  loading: boolean,
-  error: Error | null,
   priced: number,
   marks: CurveMark[],
 ): string | null {
   if (!days.some((day) => day.source === 'curve')) return null;
-  if (error !== null) return `Booking horizon unavailable: ${error.message}.`;
-  if (loading) return 'Reading booking horizon…';
   if (curve === null) return null;
   if (priced === 0) return 'No prices in this frame.';
 

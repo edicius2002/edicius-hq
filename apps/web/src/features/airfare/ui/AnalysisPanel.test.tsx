@@ -260,7 +260,7 @@ const MOVES = 'How the price moved';
 
 it('shows archive loading in both views until existing data arrives', () => {
   const { rerender } = render(
-    <Harness historyLoading monthSnapshots={[]} watchedSnapshots={[]} baseline={[]} />,
+    <Harness historyLoading curve={null} monthSnapshots={[]} watchedSnapshots={[]} baseline={[]} />,
   );
   openDeparture();
   expect(screen.getByRole('status')).toHaveTextContent('Loading departure prices');
@@ -289,7 +289,9 @@ it('keeps the desktop departure title and pager footprint through loading', () =
     addEventListener: vi.fn(),
     removeEventListener: vi.fn(),
   }));
-  const { rerender } = render(<Harness historyLoading curveLoading />);
+  const { rerender } = render(
+    <Harness historyLoading curveLoading curve={null} watchedSnapshots={[]} />,
+  );
   openDeparture();
   expect(screen.getByRole('heading', { name: 'Flights seen' })).toBeInTheDocument();
   expect(screen.getAllByTestId('analysis-plot-skeleton')).toHaveLength(1);
@@ -346,31 +348,22 @@ it('removes the previous chart month when a route is cleared', () => {
   expect(screen.getAllByTestId('analysis-empty-plot')).toHaveLength(1);
 });
 
-it('reports a failed archive request without a retry button', () => {
-  render(<Harness historyError={new Error('offline')} historyAvailable={false} />);
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved fares');
-  expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
-});
-
-it('keeps the independently loaded calendar visible when history is unavailable', () => {
-  const { rerender } = render(
-    <Harness historyLoading historyAvailable={false} monthSnapshots={[]} watchedSnapshots={[]} />,
-  );
-  openDeparture();
-  expect(screen.getByRole('status')).toHaveTextContent('Loading departure prices');
-  rerender(
+it('keeps the independently loaded calendar visible while history recovers', () => {
+  render(
     <Harness
-      historyError={new Error('offline')}
-      historyAvailable={false}
+      historyLoading
+      unavailableMonths={['2027-03']}
       monthSnapshots={[]}
       watchedSnapshots={[]}
     />,
   );
+  openDeparture();
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
+  click('Next month');
   expect(screen.getByRole('img')).toHaveAccessibleName(/What each departure date costs/);
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved fares');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   click('Flights seen');
-  expect(screen.queryByRole('img')).not.toBeInTheDocument();
-  expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved fares');
+  expect(screen.getByTestId('analysis-plot-skeleton')).toBeInTheDocument();
 });
 
 it('keeps settled empty copies in the chart slot', () => {

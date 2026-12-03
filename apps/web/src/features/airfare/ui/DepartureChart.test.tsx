@@ -1404,17 +1404,16 @@ describe('a route whose horizon has never been collected', () => {
     expect(screen.getAllByTestId('curve-unanswered')).toHaveLength(6);
   });
 
-  it('reports a failed horizon request as a fault at our end', () => {
+  it('keeps board data visible while the horizon recovers', () => {
     chart({
       granularity: 'month',
       curve: null,
       watched: [{ from: '2027-03-10', to: '2027-03-10' }],
-      horizonError: new Error('500 Internal Server Error'),
+      horizonLoading: true,
     });
-    expect(screen.getByTestId('horizon-note-live')).toHaveTextContent(
-      'Booking horizon unavailable: 500 Internal Server Error',
-    );
-    expect(screen.getByTestId('horizon-note')).toHaveAttribute('role', 'alert');
+    expect(screen.getByRole('status', { name: 'Loading departure prices' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('curve-unanswered')).not.toBeInTheDocument();
   });
 });
 

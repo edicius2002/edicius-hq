@@ -62,6 +62,7 @@ describe('useAirports', () => {
     const withStop = deferred<{ airports: (typeof LIM)[] }>();
     fares.fetchAirports
       .mockResolvedValueOnce({ airports: [LIM] })
+      .mockRejectedValueOnce(new Error('offline'))
       .mockReturnValueOnce(withStop.promise);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -77,6 +78,9 @@ describe('useAirports', () => {
     rerender({ codes: ['SCL'] });
     expect(result.current.data?.has('LIM')).toBe(true);
 
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.loading).toBe(true);
+    expect(result.current.data?.get('LIM')).toEqual(LIM);
     withStop.resolve({ airports: [LIM, SCL] });
     await waitFor(() => expect(result.current.data?.has('SCL')).toBe(true));
   });

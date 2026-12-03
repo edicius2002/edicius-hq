@@ -44,7 +44,12 @@ export function AccountControls({ inline = false }: { inline?: boolean }) {
 
   return (
     <div className={inline ? styles.inlineControls : styles.controls}>
-      <Button size="small" disabled={busy} onClick={() => void addPasskey()}>
+      <Button
+        size="small"
+        className={styles.addPasskey}
+        disabled={busy}
+        onClick={() => void addPasskey()}
+      >
         Add passkey
       </Button>
       <Button size="small" variant="ghost" disabled={busy} onClick={() => void runSignOut()}>

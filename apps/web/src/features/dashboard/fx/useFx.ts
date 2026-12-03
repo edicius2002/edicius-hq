@@ -1,16 +1,16 @@
 import { useChartPolling } from '@/shared/lib/useChartPolling';
 import { useEffect, useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
 import { fetchLatest, fetchHistory, subscribeFxObservations } from './data';
-import type { Source, Range } from './sources';
+import { sources, type Source, type Range } from './sources';
 import type { Observation } from './types';
 
 const CHANGE_BURST_MS = 250;
 const QUOTE_INTERVAL_MS = 5_000;
 const HISTORY_INTERVAL_MS = 60_000;
 
-export function useFx(source: Source, range: Range) {
+export function useFx(source: Source, range: Range, compare = false) {
   const client = useQueryClient();
   const [ownerId, setOwnerId] = useState<string | null>(null);
   const previousQuotes = useRef<{ ownerId: string; rows: Observation[] } | null>(null);
@@ -58,17 +58,21 @@ export function useFx(source: Source, range: Range) {
     refetchOnWindowFocus: true,
     refetchOnReconnect: true,
   });
-  const history = useQuery({
-    queryKey: ['fx', ownerId, 'history', source, range],
-    enabled: ownerId !== null,
-    queryFn: ({ signal }) => {
-      if (!ownerId) throw new Error('An authenticated owner is required for FX reads');
-      return fetchHistory(source, range, signal);
-    },
-    staleTime: HISTORY_INTERVAL_MS,
-    ...useChartPolling(HISTORY_INTERVAL_MS),
-    refetchOnWindowFocus: true,
-    refetchOnReconnect: true,
+  const polling = useChartPolling(HISTORY_INTERVAL_MS);
+  const visibleSources = compare ? sources : sources.filter((item) => item.id === source);
+  const histories = useQueries({
+    queries: visibleSources.map(({ id }) => ({
+      queryKey: ['fx', ownerId, 'history', id, range],
+      enabled: ownerId !== null,
+      queryFn: ({ signal }: { signal: AbortSignal }) => {
+        if (!ownerId) throw new Error('An authenticated owner is required for FX reads');
+        return fetchHistory(id, range, signal);
+      },
+      staleTime: HISTORY_INTERVAL_MS,
+      ...polling,
+      refetchOnWindowFocus: true,
+      refetchOnReconnect: true,
+    })),
   });
   useEffect(() => {
     if (!ownerId || !latest.data) {
@@ -90,5 +94,9 @@ export function useFx(source: Source, range: Range) {
       }
     }
   }, [client, latest.data, ownerId]);
-  return { latest, history };
+  return {
+    latest,
+    history: histories[visibleSources.findIndex((item) => item.id === source)],
+    histories,
+  };
 }

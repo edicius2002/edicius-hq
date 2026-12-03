@@ -38,7 +38,10 @@ it('passes exact selected source/range arguments and surfaces server failure', a
     points: [],
     aggregation: 'daily',
   });
-  expect(mock.rpc).toHaveBeenCalledWith('read_fx_history', { p_source: 'sbs', p_range: 'ALL' });
+  expect(mock.rpc).toHaveBeenCalledWith('read_fx_chart_history', {
+    p_source: 'sbs',
+    p_range: 'ALL',
+  });
   expect(mock.abortSignal).toHaveBeenCalledWith(signal);
   mock.abortSignal.mockResolvedValue({ data: null, error: new Error('owner access required') });
   await expect(fetchHistory('sbs', 'ALL', signal)).rejects.toThrow('owner access required');

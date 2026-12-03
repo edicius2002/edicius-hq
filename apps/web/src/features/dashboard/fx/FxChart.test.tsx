@@ -5,6 +5,33 @@ import type { History } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('shows only actual trading dates and never joins commercial daily closes across sessions', () => {
+  const dates = ['2026-11-26T23:59:00Z', '2026-11-27T23:59:00Z', '2026-11-30T23:59:00Z'];
+  const history: History = {
+    aggregation: 'daily',
+    points: dates.map((at) => ({
+      source: 'kambista',
+      owner_id: 'owner',
+      context: {},
+      effective_at: at,
+      observed_at: at,
+      buy: 3.45,
+      sell: 3.47,
+    })),
+  };
+  render(<FxChart history={history} sourceName="Kambista" />);
+  const chart = screen.getByRole('slider');
+  expect(chart).toHaveTextContent('Nov 27');
+  expect(chart).not.toHaveTextContent('Nov 28');
+  expect(chart).not.toHaveTextContent('Nov 29');
+  expect(chart.querySelector('path')?.getAttribute('d')?.match(/[ML]/g)).toEqual(['M', 'M', 'M']);
+  expect([...chart.querySelectorAll('circle')].map((marker) => marker.getAttribute('cx'))).toEqual([
+    '52',
+    '180',
+    '308',
+  ]);
+});
+
 it('shows six labelled Y-axis marks and five visible divisions', () => {
   const history: History = {
     aggregation: 'observations',

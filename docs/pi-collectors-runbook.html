@@ -9,8 +9,7 @@
     <main>
       <h1>Pi collector deployment, cutover, and rollback</h1>
       <p>
-        The Supabase migration commands below document the original cutover and are historical.
-        Current collector storage is on the Pi and Neon; use
+        The Pi stores collector journals and publishes verified observations to Neon. See
         <a href="airfare-retention.html">Airfare retention</a> for the current Airfare retention
         procedure and verify the deployed <code>DATABASE_URL</code> hostname before any schema or
         data operation.
@@ -23,6 +22,15 @@
       <p>
         Every <code>sh</code> block in this runbook runs in Git Bash on the Windows operator PC;
         PowerShell is used only for the explicitly fenced cutover/rollback commands.
+      </p>
+      <p>
+        For an existing Pi installation, back up the protected collector environment before
+        upgrading. The active file uses <code>DATABASE_URL</code>, <code>EDICIUS_OWNER_ID</code>,
+        <code>COLLECTOR_DATA_BACKEND=neon</code>, <code>AIRFARE_SYNC_BACKEND=neon</code>,
+        <code>AIRFARE_DATA_BACKEND=local</code> and the current
+        <code>AIRFARE_SYNC_ENABLED</code> setting. Keep <code>MARKET_LIVE_KEY</code> when the live
+        market feed is enabled. Remove retired provider settings from the active file. Keep the
+        protected backup with the previous release for rollback.
       </p>
       <h2>The only manual actions</h2>
       <p>All steps are agent/operator executable except the following two actions.</p>
@@ -61,23 +69,10 @@ test &quot;$COMMIT&quot; = &quot;$(git rev-parse &quot;$COMMIT&quot;)&quot;
 git status --porcelain
 </code></pre>
       <p>
-        A credential-injecting operator environment supplies <code>SUPABASE_ACCESS_TOKEN</code> and
-        <code>SUPABASE_DB_URL</code>; neither belongs in a command argument, transcript, or
-        repository file. Docker supplies the available <code>psql</code> client. From that exact
-        checkout, apply and verify schema/RLS and perform idempotent owner bootstrap:
-      </p>
-      <pre><code class="language-sh">cd '&lt;pinned-checkout&gt;'
-npx supabase link --project-ref '&lt;supabase-project-ref&gt;'
-npx supabase db push --linked
-npx supabase migration list --linked
-test -n &quot;${SUPABASE_DB_URL:-}&quot;
-export EDICIUS_OWNER_BOOTSTRAP_ID='&lt;owner-uuid&gt;'
-docker run --rm --env SUPABASE_DB_URL --env EDICIUS_OWNER_BOOTSTRAP_ID postgres:16 sh -ceu &quot;psql \&quot;\$SUPABASE_DB_URL\&quot; -X -v ON_ERROR_STOP=1 -v owner_id=\&quot;\$EDICIUS_OWNER_BOOTSTRAP_ID\&quot; -c \&quot;insert into public.edicius_owners(owner_id) values (:'owner_id'::uuid) on conflict do nothing;\&quot; -c \&quot;select owner_id from public.edicius_owners where owner_id = :'owner_id'::uuid;\&quot;&quot;
-npx supabase test db supabase/tests/collector_data_plane.sql
-</code></pre>
-      <p>
-        The linked migration list must equal the pinned checkout and the bootstrap query must return
-        precisely the owner. RLS tests must pass before deployment.
+        Before deploying, verify the Neon project, branch, schema version and owner bootstrap
+        against the release. Use the migrations in <code>neon/migrations/</code> that apply to this
+        release. Verify owner-scoped reads with the deployed Better Auth session. The SQL fixtures
+        in <code>database/</code> are for local contract tests.
       </p>
       <h2>Checkpoint B: exact Pi release and disabled units</h2>
       <p>
@@ -130,13 +125,11 @@ ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.servic
       </p>
       <h2>Investing symbol directory</h2>
       <p>
-        Apply the market symbol catalog migration to the active database before deploying the Pi and
-        web releases. Use
-        <a href="../neon/migrations/20261201_market_symbol_catalog.sql">the Neon migration</a> or
-        <a href="../supabase/migrations/20261201000000_market_symbol_catalog.sql"
-          >the Supabase migration</a
+        Apply
+        <a href="../neon/migrations/20261201_market_symbol_catalog.sql"
+          >the Neon market symbol catalog migration</a
         >
-        for the corresponding backend.
+        before deploying the Pi and web releases.
       </p>
       <p>
         The market service publishes its first edition at startup and refreshes it every 24 hours. A
@@ -198,8 +191,8 @@ journalctl -u edicius-pi-update.service -n 80 --no-pager
         the prior release and restart the collectors if activation fails. It holds a deployment lock
         from before it reads the active release until it exits, so a concurrent deployment cannot
         switch the active checkout during pruning. It reuses an already prepared release with the
-        same commit; it never pulls into an active release. Releases that require Supabase
-        migrations still need their database steps completed before this Pi code update.
+        same commit; it never pulls into an active release. Releases that require Neon migrations
+        still need their database steps completed before this Pi code update.
       </p>
       <p>
         New releases link <code>services/api/.venv</code> to a root-owned environment under
@@ -235,27 +228,6 @@ journalctl -u edicius-pi-update.service -n 80 --no-pager
         never deleted or overwritten.
       </p>
       <p>
-        Perform app-document import dry-run, apply, then apply again to prove idempotency; the
-        transient Pi process reads its service-role secret only from the protected local file. Build
-        a private local staging directory containing only the allowlisted collector-era documents.
-        Do not copy <code>.bak</code> files or the legacy <code>finance</code>/<code
-          >finance-camera-views</code
-        >
-        documents: those remain untouched on the PC and are owned by the earlier Finance migration.
-      </p>
-      <pre><code class="language-sh">KV_STAGE=&quot;$(mktemp -d)&quot;
-for key in prefs watchlist portfolio alert-rules greenlight drawings indicators chart-views airfare-routes greenlight-projector; do
-  source_file='&lt;pc-kv-directory&gt;/'&quot;$key.json&quot;
-  if test -f &quot;$source_file&quot;; then cp -p &quot;$source_file&quot; &quot;$KV_STAGE/&quot;; fi
-done
-STAGE=&quot;$(ssh '&lt;pi-host&gt;' 'mktemp -d /tmp/edicius-transfer.XXXXXXXX')&quot;
-scp -r &quot;$KV_STAGE/.&quot; &quot;&lt;pi-host&gt;:$STAGE/&quot;
-ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/install-staged-transfer.sh kv '$STAGE'&quot;
-ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;'&quot;
-ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;' --apply&quot;
-ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;' --apply&quot;
-</code></pre>
-      <p>
         The Pi checks the public
         <a href="https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor">Tibo reading archive</a>
         every ten minutes. It checks the latest report and two days of records, then verifies new
@@ -278,8 +250,8 @@ ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/install-staged-t
 </code></pre>
       <p>
         Transfer the Airfare archive, sync cursor, and journals together. It refuses an existing Pi
-        archive, verifies count/checksum equality, and never truncates Supabase, the Pi journal, or
-        the PC source:
+        archive, verifies count/checksum equality, and never truncates Neon, the Pi journal, or the
+        PC source:
       </p>
       <pre><code class="language-sh">(cd '&lt;pc-local-data&gt;/fares' &amp;&amp; find . -type f -print0 | sort -z | xargs -0 sha256sum) &gt; '&lt;pc-airfare-manifest&gt;'
 STAGE=&quot;$(ssh '&lt;pi-host&gt;' 'mktemp -d /tmp/edicius-transfer.XXXXXXXX')&quot;
@@ -315,31 +287,27 @@ ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-airfare.service -u ediciu
         Checkpoint C passes when imports are idempotent, source/destination manifests match, the
         profile is private, and unit verification/one-shots are healthy.
       </p>
-      <h2>Market Broadcast rollout checks</h2>
-      <ol>
-        <li>Confirm <code>edicius-market.service</code> is enabled and active on the Pi.</li>
-        <li>Confirm the deployed commit equals the merged commit.</li>
-        <li>Open Investing and verify the Realtime channel reaches <code>SUBSCRIBED</code>.</li>
-        <li>
-          During an active provider move, verify the visible tick arrives within the 500 ms
-          publication window plus network latency.
-        </li>
-        <li>
-          Query <code>market_quotes</code> twice 10 seconds apart and verify
-          <code>fetched_at</code> does not advance from live ticks; repeat after 60–90 seconds and
-          verify a complete snapshot advances.
-        </li>
-        <li>
-          Check Supabase Realtime errors and Disk IO after rollout. Roll back the Pi release if
-          private-channel joins fail or snapshot freshness exceeds 90 seconds.
-        </li>
-      </ol>
+      <h2>Market live feed checks</h2>
+      <p>
+        Confirm the market worker is active and its release matches the web release. With the live
+        feed enabled, open Investing during trading hours and verify an updated quote arrives
+        through <code>/api/market/live</code>. Verify the owner?s durable quote snapshot also
+        advances in <code>market_quotes</code>.
+      </p>
       <h2>Airfare synchronization after a release change</h2>
+      <p>
+        The
+        <a href="../neon/migrations/20261203_airfare_projection_writes.sql"
+          >projection update migration</a
+        >
+        preserves departed summaries and skips rewriting unchanged flight rows. Apply it to the
+        intended Neon branch through the schema release process.
+      </p>
       <p>
         <a href="../ops/pi/deploy-release.sh">The release script</a> invalidates baseline
         acknowledgments during both upgrades and rollbacks. The next sync replays the baseline once.
         Keep the Pi source journals and let that replay finish. For a full reconciliation, run
-        <code>scripts/fares-supabase.py --verify</code> with the release's Python interpreter and
+        <code>scripts/fares-sync.py --verify</code> with the release's Python interpreter and
         collector environment. This compares the full local source and destination manifests. An
         empty destination manifest from an incremental run means the destination was not measured.
         If saving a report, choose a path outside the archive and watch document.
@@ -388,7 +356,7 @@ ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-airfare.service -u ediciu
       <h2>Manual Airfare request worker activation gate</h2>
       <p>
         This branch only prepares the gate. It does not execute these commands against the Pi or
-        hosted Supabase, and installation leaves
+        hosted Neon, and installation leaves
         <code>edicius-airfare-requests.service</code> disabled. Run this section only after the
         pinned schema, release, protected environment, archive import, and disabled-unit
         verification above have passed.
@@ -398,21 +366,34 @@ ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-airfare.service -u ediciu
         post-start heartbeat. These commands run from the same Git Bash operator shell used above:
       </p>
       <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'test &quot;$(sudo systemctl is-enabled edicius-airfare-requests.service 2&gt;/dev/null || true)&quot; = disabled'
-REQUEST_CUTOFF=&quot;$(date -u +%Y-%m-%dT%H:%M:%SZ)&quot;
+export REQUEST_CUTOFF=&quot;$(date -u +%Y-%m-%dT%H:%M:%SZ)&quot;
 ssh '&lt;pi-host&gt;' 'sudo systemctl start edicius-airfare-requests.service'
 ssh '&lt;pi-host&gt;' 'sudo systemctl is-active edicius-airfare-requests.service'
 ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/check-collector-run.py airfare-requests --cutoff '$REQUEST_CUTOFF' --wait-seconds 90&quot;
 ssh '&lt;pi-host&gt;' &quot;sudo journalctl -u edicius-airfare-requests.service --since '$REQUEST_CUTOFF' --no-pager&quot;
 </code></pre>
       <p>
-        For the one manual Airfare canary, open the deployed Airfare page as the owner, choose a
-        live route/month, and press its circular refresh control once. The accepted notification
-        must appear, the row must show its spinner/progress, and the completion notification must
-        appear only after the Pi archive has synced to Supabase. Record no payload or provider
-        response. In the operator shell, prove that the owner request completed after sync:
+        For the manual Airfare canary, open the deployed Airfare page as the owner, choose a live
+        route/month, and press its circular refresh control once. The accepted notification must
+        appear, the row must show its spinner/progress, and the completion notification must appear
+        only after the Pi archive has synced to Neon. Record no payload or provider response. In the
+        operator shell, prove that the owner request completed after sync:
       </p>
-      <pre><code class="language-sh">CANARY_STATE=&quot;$(docker run --rm --env SUPABASE_DB_URL --env REQUEST_CUTOFF --env EDICIUS_OWNER_BOOTSTRAP_ID postgres:16 sh -ceu &quot;psql \&quot;\$SUPABASE_DB_URL\&quot; -X -A -t -v ON_ERROR_STOP=1 -v owner_id=\&quot;\$EDICIUS_OWNER_BOOTSTRAP_ID\&quot; -v cutoff=\&quot;\$REQUEST_CUTOFF\&quot; -c \&quot;select status || '|' || (result-&gt;&gt;'synced') from public.collector_requests where owner_id = :'owner_id'::uuid and operation = 'airfare-route' and created_at &gt;= :'cutoff'::timestamptz and status = 'complete' and result-&gt;&gt;'synced' = 'true' order by created_at desc limit 1;\&quot;&quot;)&quot;
-test &quot;$CANARY_STATE&quot; = 'complete|true'
+      <p>
+        Export the intended Neon connection and owner as <code>DATABASE_URL</code> and
+        <code>EDICIUS_OWNER_ID</code> in the operator environment before checking the result.
+      </p>
+      <pre><code class="language-sh">CANARY_STATE="$(docker run --rm -i --env DATABASE_URL --env EDICIUS_OWNER_ID --env REQUEST_CUTOFF postgres:16 sh -ec 'export PGDATABASE="$DATABASE_URL"; exec psql -XAt -v ON_ERROR_STOP=1' &lt;&lt;'SQL'
+\getenv owner_id EDICIUS_OWNER_ID
+\getenv cutoff REQUEST_CUTOFF
+select status || '|' || (result-&gt;&gt;'synced') from public.collector_requests
+where owner_id = :'owner_id'::uuid and operation = 'airfare-route'
+  and created_at &gt;= :'cutoff'::timestamptz and status = 'complete'
+  and result-&gt;&gt;'synced' = 'true'
+order by created_at desc limit 1;
+SQL
+)"
+test "$CANARY_STATE" = 'complete|true'
 </code></pre>
       <p>
         Before activation, prove stale health removes the control: stop the worker, wait past the
@@ -422,7 +403,7 @@ test &quot;$CANARY_STATE&quot; = 'complete|true'
       </p>
       <pre><code class="language-sh">ssh '&lt;pi-host&gt;' 'sudo systemctl stop edicius-airfare-requests.service'
 sleep 91
-REQUEST_CUTOFF=&quot;$(date -u +%Y-%m-%dT%H:%M:%SZ)&quot;
+export REQUEST_CUTOFF=&quot;$(date -u +%Y-%m-%dT%H:%M:%SZ)&quot;
 ssh '&lt;pi-host&gt;' 'sudo systemctl enable --now edicius-airfare-requests.service'
 ssh '&lt;pi-host&gt;' &quot;sudo /opt/edicius-hq/current/ops/pi/check-collector-run.py airfare-requests --cutoff '$REQUEST_CUTOFF' --wait-seconds 90&quot;
 ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.service &amp;&amp; sudo systemctl is-active edicius-airfare-requests.service'
@@ -451,12 +432,9 @@ ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.servic
       <ol>
         <li>
           <p>
-            Apply <code>supabase/migrations/20260929000000_fx_observations.sql</code> with the
-            Checkpoint A commands from the release commit, then run its RLS tests:
+            Confirm the Neon schema includes <code>public.fx_observations</code> and verify
+            owner-scoped reads before changing the collector.
           </p>
-          <pre><code class="language-sh">npx supabase db push --linked
-npx supabase test db supabase/tests/fx_observations.sql
-</code></pre>
         </li>
         <li>
           <p>
@@ -581,7 +559,7 @@ fx_archive compare
       <p>
         The FX SQLite outbox also tracks each source's last attempt, last successful fetch, safe
         error code, consecutive failures and next due time. Read it on the Pi as the collector
-        identity without starting a fetch or requiring Supabase:
+        identity without starting a fetch or requiring Neon:
       </p>
       <pre><code class="language-sh">sudo systemd-run --quiet --wait --pipe --collect \
   --uid=edicius-collector --gid=edicius-collector \
@@ -627,7 +605,7 @@ fx_archive compare
       </p>
       <h2>Cutover, observation, and rollback</h2>
       <p>
-        Capture owner-scoped Supabase baseline counts and health for <code>collector_runs</code>,
+        Capture owner-scoped Neon baseline counts and health for <code>collector_runs</code>,
         <code>tweet_posts</code>, <code>sentiment_snapshots</code>, <code>market_quotes</code>, and
         Airfare replica health before cutover. Save the result outside the repository without
         secrets.

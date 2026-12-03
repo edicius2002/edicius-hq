@@ -1,4 +1,4 @@
-"""Map Supabase WebAuthn credentials to Better Auth's passkey fields.
+"""Map exported WebAuthn credentials to Better Auth's passkey fields.
 
 This module never prints credential bytes or user rows. It requires an explicit
 Neon branch name and an empty Better Auth schema.
@@ -80,7 +80,7 @@ def read_copy_rows(path: Path, table: str):
 
 
 def convert_user(row: Mapping[str, Any]) -> dict[str, Any]:
-    """Keep the Supabase UUID as the Better Auth subject."""
+    """Keep the source UUID as the Better Auth subject."""
     identifier = str(UUID(_text(row["id"])))
     email = _text(row["email"])
     if not email:

@@ -15,10 +15,9 @@ import {
   type LiveBarUpdate,
 } from '@/features/investing/data/liveBars';
 import type { Tick } from '@/features/investing/data/quoteStream';
-import { useChartFocus } from '@/features/investing/hooks/useChartFocus';
 import { marketBarCache } from '@/features/investing/data/marketBarCache';
 import { getBars, getStoredBars, type Bar, type BarsResponse } from '@/shared/api/market';
-import { getOwnerId } from '@/shared/auth/supabaseAuth';
+import { getOwnerId } from '@/shared/auth/neonAuth';
 
 /**
  * Bars for one symbol, at the cadence the session deserves.
@@ -216,13 +215,6 @@ export function useCandles(
   useLayoutEffect(() => {
     selectedChart.current = { symbol, timeframe, extended: wantExtended };
   }, [symbol, timeframe, wantExtended]);
-  useChartFocus({
-    symbol,
-    timeframe,
-    extended: wantExtended,
-    active: !hasSession || regime !== 'closed',
-  });
-
   const query = useQuery({
     // The flag is part of the key: the two variants are different series, and
     // one must not be served from the other's cache entry.

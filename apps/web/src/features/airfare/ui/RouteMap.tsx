@@ -81,9 +81,9 @@ import {
 import { nationalOverview, projectCountries } from '@/features/airfare/lib/nationalBorders';
 import {
   globeAnchor,
-  measurePinch,
   rotateToPoint,
   type MapGesture,
+  type Projection,
 } from '@/features/airfare/lib/mapGesture';
 import type { Subdivisions } from '@/features/airfare/lib/subdivisions';
 import { type Cap, capped, cappedRuns, capsMeet, viewCap } from '@/features/airfare/lib/visible';
@@ -93,6 +93,7 @@ import {
   useSubdivisions,
 } from '@/features/airfare/hooks/useSubdivisions';
 
+import { useMapGestures } from '../hooks/useMapGestures';
 import styles from './RouteMap.module.css';
 import type { StopFilter } from '../lib/stopFilter';
 
@@ -216,16 +217,6 @@ const ZOOM = { min: 1, max: 32 };
 const NOTHING_WANTED: readonly string[] = [];
 
 /**
- * How much one notch of wheel changes the scale.
- *
- * Exponential in the wheel delta rather than a fixed step per event, which is
- * what makes it feel continuous: a trackpad reports deltas of a few pixels and
- * a mouse notch reports about a hundred, so a fixed factor per *event* gives
- * the trackpad a crawl and the mouse a jump. The same constant d3-zoom uses.
- */
-const WHEEL_RATE = 0.002;
-
-/**
  * How much one press of a zoom control is worth.
  *
  * The one number the wheel and the pinch do not need, because both of those
@@ -272,7 +263,7 @@ const SETTLE_MS = 250;
  */
 const ARRIVAL_MS = SETTLE_MS;
 
-export type Projection = 'globe' | 'mercator';
+export type { Projection } from '../lib/mapGesture';
 
 /** The three projections `fit` keeps up to date, shared by the canvas and the SVG. */
 type Places = { globe: GeoProjection; glass: GeoProjection; mercator: GeoProjection };
@@ -801,8 +792,6 @@ export function RouteMap({
   }, [places, arrivalFade, zoom, zoomTarget]);
 
   const gesture = useRef<MapGesture | null>(null);
-  // Insertion order keeps a third pointer from displacing either finger in a pinch.
-  const touches = useRef(new Map<number, { x: number; y: number }>());
 
   /**
    * How long past the end of a rotate drag, or a zoom glide, `forcesDegrade`
@@ -1535,26 +1524,9 @@ export function RouteMap({
    */
   const arriving = [...painted.fades.values()].some((fade) => fade < 1);
 
-  /**
-   * The three functions the frame loop and the wheel listener reach for, each
-   * through a ref.
-   *
-   * Both of those are set up once — the loop is started when something begins
-   * moving, the listener is attached on mount — while all three functions are
-   * rebuilt on every render. Called directly, the loop would freeze on
-   * whichever copy of `stepZoom` existed when the gesture started, and the
-   * listener would have to detach and reattach sixty times a second during a
-   * drag, on the one component whose whole point is that a drag stays smooth.
-   * All three are hoisted declarations, so the initial value here is already
-   * the real function; the layout effect below keeps them current after that.
-   *
-   * Declared above the two effects that read them, which is what lets those
-   * writes be seen for what they are — see `gesture` and `coarseUntil` for the
-   * same reason in the other direction.
-   */
+  // The animation loop and its stop timer use the last committed camera callbacks.
   const latestStep = useRef(stepZoom);
   const latestEnd = useRef(endGlide);
-  const latestWheel = useRef(onWheel);
 
   /*
    * A frame loop only while something is actually moving, or arriving.
@@ -1618,7 +1590,7 @@ export function RouteMap({
    * subdivisions to draw. Rebuilding the instant the gesture ends would land
    * that cost, and the jump to full detail, inside the very frame that stops
    * it: one more flip rather than the gesture settling. See `forcesDegrade`.
-   * Called from `endGesture` for a rotate or pan drag and from `stepZoom`/`endGlide`
+   * Called on pointer release for a rotate or pan drag and from `stepZoom`/`endGlide`
    * for a zoom glide — the two places that ever notice one just ended.
    */
   const scheduleSettle = useCallback(() => {
@@ -1643,138 +1615,6 @@ export function RouteMap({
       if (settleTimer.current) clearTimeout(settleTimer.current);
     };
   }, []);
-
-  // Pointer capture retargets clicks to the stage, so remember the route on pointer down.
-  const pressed = useRef<{ route: string | null; x: number; y: number } | null>(null);
-
-  function beginDrag(at: [number, number]): boolean {
-    if (projection === 'globe') {
-      const inverted = places.globe.invert?.(at);
-      if (!inverted) return false;
-      gesture.current = {
-        kind: 'rotate',
-        rotation: [...rotation.current],
-        anchor: globeAnchor(rotation.current, inverted),
-      };
-      return true;
-    }
-    // A flat map has no rotation to speak of, so dragging moves it instead.
-    gesture.current = { kind: 'pan', x: at[0], y: at[1], from: { ...pan.current } };
-    return true;
-  }
-
-  function beginPinch(): boolean {
-    const pinch = measurePinch(touches.current);
-    if (!pinch) return false;
-    gesture.current = { kind: 'pinch', span: pinch.span };
-    return true;
-  }
-
-  function onPointerDown(event: React.PointerEvent<HTMLDivElement>) {
-    cancelCamera();
-    const { offsetX, offsetY } = event.nativeEvent;
-    touches.current.set(event.pointerId, { x: offsetX, y: offsetY });
-    // A new drag starting inside a previous gesture's settle window replaces
-    // it outright: `gesture.current` being set again is already enough for
-    // `forcesDegrade` to answer `true`, so the pending redraw at the old
-    // `coarseUntil` would only repaint a frame nothing changed for.
-    if (settleTimer.current) {
-      clearTimeout(settleTimer.current);
-      settleTimer.current = null;
-    }
-
-    if (touches.current.size > 1) {
-      // A second finger is never a press. Whatever the first one landed on,
-      // the reader is scaling the map now rather than choosing a route, and
-      // clearing this is what stops the pinch ending in an opened route.
-      pressed.current = null;
-      if (!beginPinch()) return;
-      event.currentTarget.setPointerCapture(event.pointerId);
-      setMoving(true);
-      return;
-    }
-
-    const target = event.target as Element | null;
-    pressed.current = {
-      route:
-        target?.closest('[data-airport-route]')?.getAttribute('data-airport-route') ??
-        target?.getAttribute?.('data-route') ??
-        null,
-      x: offsetX,
-      y: offsetY,
-    };
-    if (!beginDrag([offsetX, offsetY])) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    setMoving(true);
-  }
-
-  function onPointerMove(event: React.PointerEvent<HTMLDivElement>) {
-    const held = gesture.current;
-    if (!held) return;
-    const { offsetX, offsetY } = event.nativeEvent;
-
-    const finger = touches.current.get(event.pointerId);
-    if (finger) {
-      if (held.kind !== 'pinch' && (finger.x !== offsetX || finger.y !== offsetY)) {
-        manuallyMoved.current[projection] = true;
-      }
-      finger.x = offsetX;
-      finger.y = offsetY;
-    }
-
-    if (held.kind === 'pinch') {
-      const pinch = measurePinch(touches.current);
-      if (!pinch) return;
-      // Advance the baseline even at a zoom limit so reversing direction works immediately.
-      gesture.current = { kind: 'pinch', span: pinch.span };
-      aimZoom(pinch.span / held.span, pinch.midpoint);
-      return;
-    }
-
-    if (held.kind === 'pan') {
-      // Free in both directions; `fit` clamps it to the map's own edges, which
-      // at the default zoom leaves only up and down reachable.
-      pan.current = { x: held.from.x + (offsetX - held.x), y: held.from.y + (offsetY - held.y) };
-      return;
-    }
-
-    const inverted = places.globe.rotate(held.rotation).invert?.([offsetX, offsetY]);
-    if (inverted) rotation.current = rotateToPoint(held.anchor, inverted);
-  }
-
-  /** A press that has not travelled far enough to be a drag. */
-  const STILL = 4;
-
-  function endGesture(event: React.PointerEvent<HTMLDivElement>) {
-    touches.current.delete(event.pointerId);
-    const press = pressed.current;
-    pressed.current = null;
-    if (press && event.type === 'pointerup') {
-      const { offsetX, offsetY } = event.nativeEvent;
-      if (Math.hypot(offsetX - press.x, offsetY - press.y) <= STILL) {
-        onSelect(press.route);
-        if (press.route && press.route === selectedId) setFocusRequest((count) => count + 1);
-      }
-    }
-    const held = gesture.current;
-    if (!held) return;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
-
-    // Re-anchor to the fingers that remain after the lift.
-    if (held.kind === 'pinch') {
-      if (touches.current.size > 1 && beginPinch()) return;
-      const [surviving] = touches.current.values();
-      if (surviving && beginDrag([surviving.x, surviving.y])) return;
-    }
-
-    gesture.current = null;
-    setMoving(false);
-    // The last phone pointer may finish as a drag after its partner lifted.
-    if (held.kind === 'pinch' || (narrow && touches.current.size === 0)) endGlide();
-    scheduleSettle();
-    draw();
-    commit();
-  }
 
   /**
    * Put the scale at `next` and bring the anchored place back under its point.
@@ -1845,7 +1685,7 @@ export function RouteMap({
     if (zoom.current === zoomTarget.current) {
       anchor.current = null;
       // The glide just reached its target on its own — the same "a gesture
-      // that changed rotation just stopped" moment `endGesture` notices for a
+      // that changed rotation just stopped" moment a pointer release signals for a
       // drag. See `forcesDegrade` for why the rebuild this unblocks has to
       // wait one settle beat rather than land in this frame.
       scheduleSettle();
@@ -1920,13 +1760,9 @@ export function RouteMap({
   const wheelStop = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useLayoutEffect(() => {
-    const pointers = touches.current;
     return () => {
       if (wheelStop.current) clearTimeout(wheelStop.current);
       if (settleTimer.current) clearTimeout(settleTimer.current);
-      pointers.clear();
-      pressed.current = null;
-      gesture.current = null;
       anchor.current = null;
       zoomTarget.current = zoom.current;
       setMoving(false);
@@ -2082,43 +1918,44 @@ export function RouteMap({
     return true;
   }
 
-  function onWheel(event: WheelEvent) {
-    event.preventDefault();
-    // Exponential in the delta, so a trackpad's few pixels and a mouse notch's
-    // hundred read as the same gesture at different speeds.
-    const factor = Math.exp(-event.deltaY * WHEEL_RATE);
-    zoomAndSettle(factor, [event.offsetX, event.offsetY]);
-  }
-
-  /*
-   * The three above brought up to date once the render they belong to has
-   * committed, rather than partway through it.
-   *
-   * Same reason as `drawn` and `resolvedEver`: a render that writes to a ref
-   * is a render with a side effect. Nothing can read a stale one in between —
-   * a layout effect runs before the browser paints, and the only readers are a
-   * `requestAnimationFrame` callback and a `setTimeout`, neither of which can
-   * be reached without the browser getting a turn first.
-   */
   useLayoutEffect(() => {
     latestStep.current = stepZoom;
     latestEnd.current = endGlide;
-    latestWheel.current = onWheel;
   });
 
-  useEffect(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
-    // Attached by hand rather than through `onWheel`: React registers wheel
-    // listeners passively, and a passive listener cannot stop the page
-    // scrolling underneath the map.
-    const listener = (event: WheelEvent) => latestWheel.current(event);
-    stage.addEventListener('wheel', listener, { passive: false });
-    return () => {
-      stage.removeEventListener('wheel', listener);
-      if (wheelStop.current) clearTimeout(wheelStop.current);
-    };
-  }, []);
+  const pointerHandlers = useMapGestures({
+    stageRef,
+    projection,
+    globe: places.globe,
+    rotation,
+    pan,
+    gesture,
+    aimZoom,
+    zoomAndSettle,
+    onStart() {
+      cancelCamera();
+      if (settleTimer.current) {
+        clearTimeout(settleTimer.current);
+        settleTimer.current = null;
+      }
+    },
+    onMoveStart: () => setMoving(true),
+    onDrag: () => {
+      manuallyMoved.current[projection] = true;
+    },
+    onPress(route) {
+      onSelect(route);
+      if (route && route === selectedId) setFocusRequest((count) => count + 1);
+    },
+    onEnd(kind, remainingPointers) {
+      setMoving(false);
+      // On phones the last pointer can finish as a drag after its partner lifted.
+      if (kind === 'pinch' || (narrow && remainingPointers === 0)) endGlide();
+      scheduleSettle();
+      draw();
+      commit();
+    },
+  });
 
   function stepFromCentre(factor: number) {
     const rect = stageRef.current?.getBoundingClientRect();
@@ -2374,10 +2211,7 @@ export function RouteMap({
         data-airfare-map
         data-projection={projection}
         className={`${styles.stage} ${styles.grabbable}`}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endGesture}
-        onPointerCancel={endGesture}
+        {...pointerHandlers}
         onKeyDown={onKeyDown}
         tabIndex={0}
         role="application"

@@ -2,14 +2,14 @@ import { readRecoveryOptions } from '@/shared/api/readRecovery';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
+import { subscribeToAuth } from '@/shared/auth/neonAuth';
 import { createWriteQueue, type WriteQueue, type WriteState } from '@/shared/storage/writeQueue';
 import type { StorageKey } from '@/shared/storage/keys';
 import {
   readRemoteDocument,
   type RemoteDocument,
   writeRemoteDocument,
-} from '@/shared/storage/supabaseStorage';
+} from '@/shared/storage/remoteDocuments';
 
 const noop = () => undefined;
 
@@ -54,7 +54,7 @@ export type StoredDocument<T> = {
 type CachedDocument<T> = Pick<RemoteDocument<T>, 'payload' | 'revision'>;
 
 /**
- * A whole-document store backed by revisioned Supabase owner documents.
+ * A whole-document store backed by revisioned Neon owner documents.
  *
  * Two failure modes are handled here rather than in each feature, because both
  * were real bugs before this existed:

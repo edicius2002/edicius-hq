@@ -7,7 +7,7 @@ const auth = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
-vi.mock('@/shared/auth/supabaseAuth', () => auth);
+vi.mock('@/shared/auth/neonAuth', () => auth);
 
 import { AccountControls } from '@/features/auth/AccountControls';
 
@@ -36,7 +36,7 @@ describe('AccountControls', () => {
     expect(auth.registerPasskey).toHaveBeenCalledExactlyOnceWith();
   });
 
-  it('signs out through the Supabase adapter', async () => {
+  it('signs out through the Neon adapter', async () => {
     const user = userEvent.setup();
     render(<AccountControls />);
 

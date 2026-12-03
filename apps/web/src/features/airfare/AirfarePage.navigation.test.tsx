@@ -10,7 +10,6 @@ import type { RouteMap } from './ui/RouteMap';
 import { AirfarePage } from './AirfarePage';
 
 const state = vi.hoisted(() => ({
-  fetchPage: vi.fn(),
   fetchMonth: vi.fn(),
   fetchHistory: vi.fn(),
   mapRenders: 0,
@@ -32,8 +31,7 @@ const state = vi.hoisted(() => ({
     ],
   },
 }));
-vi.mock('./data/supabaseAirfare', () => ({
-  fetchFareFlightPage: state.fetchPage,
+vi.mock('./data/airfare', () => ({
   fetchFareMonthProjection: state.fetchMonth,
   fetchFareHistory: state.fetchHistory,
 }));
@@ -46,9 +44,6 @@ vi.mock('./hooks/useRouteCollection', () => ({
     notices: state.empty,
     progress: new Map(),
   }),
-}));
-vi.mock('./hooks/useHorizonCollection', () => ({
-  useHorizonCollection: () => ({ collecting: state.empty }),
 }));
 vi.mock('./hooks/useFareCalendar', () => ({
   useFareCalendar: () => ({ data: { horizon: state.curve }, isPending: false, error: null }),
@@ -175,7 +170,6 @@ beforeEach(() => {
   state.fetchMonth
     .mockReset()
     .mockImplementation((_from, _to, month: string) => Promise.resolve(projection(month)));
-  state.fetchPage.mockReset();
 });
 
 it('keeps the full price history while Flights seen and the current offer follow the filter', async () => {
@@ -597,7 +591,7 @@ it('chart month navigation skips the unrelated map render', async () => {
   expect(state.mapRenders).toBe(before);
 });
 
-it('keeps the displayed month until its replacement arrives without requesting a flight table', async () => {
+it('keeps the displayed month until its replacement arrives', async () => {
   const month = deferred<FareMonthProjection>();
   state.fetchMonth.mockImplementation((_from, _to, requested: string) =>
     requested === '2027-04'
@@ -613,7 +607,6 @@ it('keeps the displayed month until its replacement arrives without requesting a
     await screen.findByRole('heading', { name: 'ARI → SCL · April 2027' }),
   ).toBeInTheDocument();
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(state.fetchPage).not.toHaveBeenCalled();
 });
 
 it('keeps skeletons for a failed first history read until the automatic retry succeeds', async () => {

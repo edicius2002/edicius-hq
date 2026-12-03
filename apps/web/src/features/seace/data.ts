@@ -1,4 +1,4 @@
-import { supabase } from '@/shared/supabase/client';
+import { dataApi } from '@/shared/data/client';
 import { apiFetch } from '@/shared/api/http';
 
 export type SeaceKind = 'notices' | 'processes' | 'contracts';
@@ -161,7 +161,7 @@ export async function loadSeacePage(
   query: SeacePageQuery,
   signal?: AbortSignal,
 ): Promise<SeacePageResult> {
-  const request = supabase.rpc('read_owner_seace_page', {
+  const request = dataApi.rpc('read_owner_seace_page', {
     p_region: query.region,
     p_year: query.year,
     p_view: query.view,
@@ -210,7 +210,7 @@ export async function loadSeacePage(
 }
 
 export async function loadSeaceSync(region: string, year: number): Promise<SeaceSync[]> {
-  const { data, error } = await supabase
+  const { data, error } = await dataApi
     .from('seace_sync_state')
     .select('kind,fetched_at,record_count,new_count')
     .eq('region', region)
@@ -218,7 +218,7 @@ export async function loadSeaceSync(region: string, year: number): Promise<Seace
   if (!error) return data ?? [];
 
   // The UI can still show the timestamp before the new_count migration is applied.
-  const legacy = await supabase
+  const legacy = await dataApi
     .from('seace_sync_state')
     .select('kind,fetched_at,record_count')
     .eq('region', region)
@@ -228,7 +228,7 @@ export async function loadSeaceSync(region: string, year: number): Promise<Seace
 }
 
 // PostgREST in-list literals need embedded quotes and backslashes escaped.
-// Equality values are sent raw by postgrest-js, including JSON-shaped keys.
+// Equality filters take raw values, including JSON-shaped keys.
 function recordKeyListLiteral(key: string): string {
   return '"' + key.replaceAll('\\', '\\\\').replaceAll('"', '\\"') + '"';
 }
@@ -264,11 +264,11 @@ export class SeacePartialRestoreError extends Error {
 
 export async function setExcluded(key: string, excluded: boolean): Promise<void> {
   if (excluded) {
-    const { error } = await supabase.from('seace_exclusions').insert({ record_key: key });
+    const { error } = await dataApi.from('seace_exclusions').insert({ record_key: key });
     if (error?.code === '23505') return;
     if (error) throw new Error('Could not exclude record');
   } else {
-    const { error } = await supabase.from('seace_exclusions').delete().eq('record_key', key);
+    const { error } = await dataApi.from('seace_exclusions').delete().eq('record_key', key);
     if (error) throw new Error('Could not restore record');
   }
 }
@@ -276,7 +276,7 @@ export async function setExcluded(key: string, excluded: boolean): Promise<void>
 export async function setExcludedMany(keys: string[], excluded: boolean): Promise<void> {
   if (!keys.length) return;
   if (excluded) {
-    const { error } = await supabase.from('seace_exclusions').upsert(
+    const { error } = await dataApi.from('seace_exclusions').upsert(
       keys.map((record_key) => ({ record_key })),
       {
         onConflict: 'owner_id,record_key',
@@ -287,7 +287,7 @@ export async function setExcludedMany(keys: string[], excluded: boolean): Promis
     if (error) throw new Error('Could not exclude selected records');
   } else {
     for (const [index, batch] of restoreBatches(keys).entries()) {
-      const deletion = supabase.from('seace_exclusions').delete();
+      const deletion = dataApi.from('seace_exclusions').delete();
       const { error } =
         batch.length === 1
           ? await deletion.eq('record_key', batch[0])

@@ -1,93 +1,20 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
-import {
-  fareCalendarOptions,
-  fareProjectionOptions,
-  fareFlightPageOptions,
-} from './fareQueryOptions';
-import { DEFAULT_SORT, NO_FILTERS } from '../lib/flightTable';
+import { fareCalendarOptions, fareProjectionOptions } from './fareQueryOptions';
 
 const remote = vi.hoisted(() => ({
   month: vi.fn(),
   history: vi.fn(),
   calendar: vi.fn(),
-  page: vi.fn(),
 }));
-vi.mock('./supabaseAirfare', () => ({
+vi.mock('./airfare', () => ({
   fetchFareMonthProjection: remote.month,
-  fetchFareFlightPage: remote.page,
 }));
 vi.mock('@/shared/api/fares', () => ({
   fetchFareHistory: remote.history,
   fetchFareCalendar: remote.calendar,
 }));
 afterEach(() => vi.resetAllMocks());
-
-const pageInput = {
-  origin: 'AQP',
-  destination: 'LIM',
-  month: '2027-01',
-  revision: 'r1',
-  from: '2026-11-01',
-  to: '2026-11-30',
-  departure: 'January 2027',
-  filters: NO_FILTERS,
-  sort: DEFAULT_SORT,
-  page: 1,
-};
-
-it('reuses the prepared flight page and its label, with independent page, filter and period keys', async () => {
-  const client = new QueryClient();
-  remote.page.mockResolvedValue({ revision: 'r1', rows: [] });
-  const options = fareFlightPageOptions(client, pageInput);
-  await client.fetchQuery(options);
-  const observer = new QueryObserver(client, options);
-  const stop = observer.subscribe(() => {});
-  expect(observer.getCurrentResult().data).toEqual({
-    data: { revision: 'r1', rows: [] },
-    departure: 'January 2027',
-  });
-  expect(remote.page).toHaveBeenCalledTimes(1);
-  for (const changed of [
-    { page: 2 },
-    { filters: { ...NO_FILTERS, minPrice: 50 } },
-    { from: '2026-11-23' },
-  ]) {
-    await client.fetchQuery(fareFlightPageOptions(client, { ...pageInput, ...changed }));
-  }
-  expect(remote.page).toHaveBeenCalledTimes(4);
-  stop();
-  client.clear();
-});
-
-it('rejects incompatible flight revisions and invalidates the owning projection', async () => {
-  const client = new QueryClient();
-  const projection = fareProjectionOptions('AQP', 'LIM', '2027-01');
-  client.setQueryData(projection.queryKey, {
-    origin: 'AQP',
-    destination: 'LIM',
-    month: '2027-01',
-    revision: 'r1',
-    latestCapture: null,
-    priceDays: [],
-    providerDays: [],
-    unsoldDays: [],
-    latestBoards: [],
-    currentBoards: [],
-    departureChecks: [],
-    availabilityKnown: true,
-    viaSequences: [],
-    pairReference: null,
-    health: { lastCheckedAt: null, checks: 0, errors: 0, changes: 0 },
-  });
-  remote.page.mockResolvedValue({ revision: 'r2', rows: [] });
-  await expect(client.fetchQuery(fareFlightPageOptions(client, pageInput))).rejects.toThrow(
-    'Saved fares changed',
-  );
-  expect(client.getQueryState(projection.queryKey)?.isInvalidated).toBe(true);
-  expect(client.getQueryData(fareFlightPageOptions(client, pageInput).queryKey)).toBeUndefined();
-  client.clear();
-});
 
 it('shares a pending projection with its visible observer and reuses the fresh result', async () => {
   const client = new QueryClient();

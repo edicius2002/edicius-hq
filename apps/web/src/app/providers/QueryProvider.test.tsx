@@ -6,7 +6,7 @@ import { QueryProvider } from './QueryProvider';
 
 const auth = vi.hoisted(() => ({ subscribe: vi.fn() }));
 const clearBars = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
-vi.mock('@/shared/auth/supabaseAuth', () => ({ subscribeToAuth: auth.subscribe }));
+vi.mock('@/shared/auth/neonAuth', () => ({ subscribeToAuth: auth.subscribe }));
 vi.mock('@/features/investing/data/marketBarCache', () => ({
   marketBarCache: { clear: clearBars },
 }));
@@ -32,7 +32,7 @@ it('drops market bar memory and browser history when the signed-in owner changes
   client.setQueryData(['seace', 'page', 'recent', 1], { rows: [1] });
   client.setQueryData(['storage', 'investing-watchlist'], { entries: [] });
 
-  act(() => emit('TOKEN_REFRESHED', { user: { id: 'owner-a' } }));
+  act(() => emit('SIGNED_IN', { user: { id: 'owner-a' } }));
   expect(client.getQueryData(['market', 'bars', 'AAPL', '1d', false])).toBeDefined();
   expect(client.getQueryData(['seace', 'page', 'recent', 1])).toBeDefined();
   act(() => emit('SIGNED_OUT', null));

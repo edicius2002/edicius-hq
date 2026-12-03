@@ -460,7 +460,7 @@ class MarketWorker:
                 continue
             rows.append(self._tick_row(tick))
         if rows:
-            # Do not throw away the latest ticks if Supabase is temporarily
+            # Do not throw away the latest ticks if Neon is temporarily
             # unavailable: leaving them pending lets the next window retry.
             self._run_stats.seen += len(rows)
             try:

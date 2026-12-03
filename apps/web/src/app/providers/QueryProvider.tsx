@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { marketBarCache } from '@/features/investing/data/marketBarCache';
-import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
+import { subscribeToAuth } from '@/shared/auth/neonAuth';
 
 type QueryProviderProps = {
   children: ReactNode;

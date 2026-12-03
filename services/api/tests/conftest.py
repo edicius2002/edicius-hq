@@ -23,37 +23,33 @@ import pytest
 # Some retained Airfare adapters select their backend while test modules import.
 # Give that test process an explicit rollback selection before collection begins;
 # individual selector tests remove it when exercising missing configuration.
-os.environ.setdefault("AIRFARE_SYNC_BACKEND", "supabase")
+os.environ.setdefault("AIRFARE_SYNC_BACKEND", "neon")
 
-TEST_SUPABASE_TOKEN = "test-supabase-access-token"
+TEST_ACCESS_TOKEN = "test-access-token"
 
 
 @pytest.fixture(autouse=True)
 def _isolated_api_verifier(monkeypatch):
     """Keep test credentials out of the production JWKS verifier."""
     from app import auth
-    from app.services.supabase_jwt import AuthenticatedUser, SupabaseTokenError
+    from app.services.access_token import AuthenticatedUser, InvalidAccessToken
 
-    class TestSupabaseVerifier:
+    class TestAccessTokenVerifier:
         def verify(self, token: str) -> AuthenticatedUser:
-            if token != TEST_SUPABASE_TOKEN:
-                raise SupabaseTokenError()
+            if token != TEST_ACCESS_TOKEN:
+                raise InvalidAccessToken()
             return AuthenticatedUser(user_id=UUID("11111111-1111-1111-1111-111111111111"))
 
-    verifier = TestSupabaseVerifier()
+    verifier = TestAccessTokenVerifier()
     monkeypatch.setattr(auth, "configured_verifier", lambda: verifier)
 
 
 @pytest.fixture(autouse=True)
 def _own_data_directory(tmp_path, monkeypatch):
     monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path / "local-data"))
-    monkeypatch.setenv("API_AUTH_BACKEND", "supabase")
-    monkeypatch.setenv("COLLECTOR_DATA_BACKEND", "supabase")
-    monkeypatch.setenv("AIRFARE_SYNC_BACKEND", "supabase")
-    # JWT issuer validation is strict in production. Tests use the public,
-    # fixed project identity and the suite verifier above; verifier-focused
-    # tests provide their own MockTransport and never use this fake.
-    monkeypatch.setenv("SUPABASE_URL", "https://abndifkxpfppmllgxfnu.supabase.co")
+    monkeypatch.setenv("API_AUTH_BACKEND", "neon")
+    monkeypatch.setenv("COLLECTOR_DATA_BACKEND", "neon")
+    monkeypatch.setenv("AIRFARE_SYNC_BACKEND", "neon")
     # Lifespan tests must never reach the real X profile or launch Chromium.
     # Individual lifecycle tests opt in and replace the watcher at its boundary.
     monkeypatch.setenv("X_TWEET_WATCH_ON_START", "false")
@@ -80,7 +76,7 @@ def _unpaced_between_tests():
 @pytest.fixture(autouse=True)
 def _a_bearer_token_on_every_request(request, _own_data_directory, monkeypatch):
     """
-    Every route needs a Supabase bearer token now, so every `TestClient` request carries one.
+    Every route needs a bearer token now, so every `TestClient` request carries one.
 
     The production gate is strict JWT verification. The test verifier accepts
     this fixed token at its configured-verifier seam, so no request reaches a
@@ -97,7 +93,7 @@ def _a_bearer_token_on_every_request(request, _own_data_directory, monkeypatch):
     def request_with_a_bearer_token(self, method, url, **kwargs):
         headers = dict(kwargs.pop("headers", None) or {})
         if not any(name.lower() == "authorization" for name in headers):
-            headers["Authorization"] = f"Bearer {TEST_SUPABASE_TOKEN}"
+            headers["Authorization"] = f"Bearer {TEST_ACCESS_TOKEN}"
         return original(self, method, url, headers=headers, **kwargs)
 
     monkeypatch.setattr(TestClient, "request", request_with_a_bearer_token)

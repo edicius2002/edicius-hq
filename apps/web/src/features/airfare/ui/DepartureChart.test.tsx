@@ -881,8 +881,6 @@ describe('pinning the reading', () => {
   });
 
   it('stays put when the pointer leaves the chart and when the chart loses focus', () => {
-    // Which is the point of it: the reader pinned a fare so they could go and
-    // read the flight table under it.
     const { container } = chart();
     const { svg } = pinTheDearest(container);
 

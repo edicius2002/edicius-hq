@@ -6,7 +6,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const source = resolve(root, 'services/api/app/data/airport_coordinates.tsv');
 const destination = resolve(
   root,
-  'supabase/migrations/20260919020000_airport_coordinate_reference.sql',
+  'database/migrations/20260919020000_airport_coordinate_reference.sql',
 );
 const rows = readFileSync(source, 'utf8').trimEnd().split(/\r?\n/);
 if (rows.shift() !== 'iata\tlatitude\tlongitude') throw new Error('Unexpected coordinate header.');

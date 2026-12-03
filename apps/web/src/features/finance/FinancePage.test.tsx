@@ -44,7 +44,7 @@ function stubPageDocuments({ conflictReadFails = false }: { conflictReadFails?: 
     if (key !== 'finance') throw new Error(`Unexpected Finance document key: ${key}`);
     financeReads += 1;
     if (financeReads === 1) return remoteDocument(local, 7);
-    if (conflictReadFails) throw new Error('Supabase is unavailable');
+    if (conflictReadFails) throw new Error('Neon is unavailable');
     return remoteDocument(remoteCopy, 8);
   });
   remote.write.mockImplementation(
@@ -74,7 +74,7 @@ function stubCameraConflictDocuments({
     if (key !== 'finance-camera-views') throw new Error(`Unexpected Finance document key: ${key}`);
     cameraReads += 1;
     if (cameraReads === 1) return remoteDocument(initial, 3);
-    if (conflictReadFails) throw new Error('Supabase is unavailable');
+    if (conflictReadFails) throw new Error('Neon is unavailable');
     return remoteDocument(remoteCopy, 4);
   });
   remote.write.mockImplementation(
@@ -100,7 +100,7 @@ async function createConflict() {
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Pending…'));
   window.dispatchEvent(new Event('pagehide'));
   return screen.findByText(
-    "Finance changed in another session. Your unsaved version is still in this tab. Choose the Supabase version or deliberately replace it with this tab's version.",
+    "Finance changed in another session. Your unsaved version is still in this tab. Choose the Neon version or deliberately replace it with this tab's version.",
   );
 }
 
@@ -115,7 +115,7 @@ async function createCameraConflict() {
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Pending…'));
   window.dispatchEvent(new Event('pagehide'));
   return screen.findByText(
-    "Diagram view changed in another session. Your unsaved view is still in this tab. Choose the Supabase version or deliberately replace it with this tab's version.",
+    "Diagram view changed in another session. Your unsaved view is still in this tab. Choose the Neon version or deliberately replace it with this tab's version.",
   );
 }
 
@@ -194,7 +194,7 @@ describe('FinancePage', () => {
     }
   });
 
-  it('loads Finance and camera documents in parallel from Supabase', async () => {
+  it('loads Finance and camera documents in parallel from Neon', async () => {
     const waiting = new Map<string, (value: unknown) => void>();
     remote.read.mockImplementation(
       (key: string) =>
@@ -229,13 +229,13 @@ describe('FinancePage', () => {
     });
     remote.read.mockImplementation(async (key: string) => {
       if (key === 'finance') return remoteDocument(createEmptyDocument('default'), 7);
-      if (key === 'finance-camera-views') throw new Error('Supabase is unavailable');
+      if (key === 'finance-camera-views') throw new Error('Neon is unavailable');
       throw new Error(`Unexpected Finance document key: ${key}`);
     });
     remote.write.mockResolvedValue(undefined);
     renderPage();
 
-    expect(await screen.findByText('Could not load the diagram view from Supabase.')).toBeVisible();
+    expect(await screen.findByText('Could not load the diagram view from Neon.')).toBeVisible();
     expect(screen.getByRole('status')).toHaveTextContent('Saving unavailable');
     expect(screen.getByRole('button', { name: 'Add account' })).toBeDisabled();
     stubPageDocuments();
@@ -263,21 +263,21 @@ describe('FinancePage', () => {
     expect(screen.getByRole('article', { name: 'Account Account' })).toBeInTheDocument();
     expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add account' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Use Supabase version' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use Neon version' })).toBeEnabled();
     expect(screen.getByRole('button', { name: "Replace with this tab's version" })).toBeEnabled();
   });
 
-  it('accepts the fetched Supabase version only after the user chooses it', async () => {
+  it('accepts the fetched Neon version only after the user chooses it', async () => {
     stubPageDocuments();
     renderPage();
     await createConflict();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use Supabase version' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use Neon version' }));
 
     await waitFor(() =>
       expect(
         screen.queryByText(
-          "Finance changed in another session. Your unsaved version is still in this tab. Choose the Supabase version or deliberately replace it with this tab's version.",
+          "Finance changed in another session. Your unsaved version is still in this tab. Choose the Neon version or deliberately replace it with this tab's version.",
         ),
       ).not.toBeInTheDocument(),
     );
@@ -297,13 +297,13 @@ describe('FinancePage', () => {
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   });
 
-  it('offers a Supabase retry without reconciliation choices when loading a conflict copy fails', async () => {
+  it('offers a Neon retry without reconciliation choices when loading a conflict copy fails', async () => {
     stubPageDocuments({ conflictReadFails: true });
     renderPage();
     await createConflict();
 
-    expect(screen.getByRole('button', { name: 'Retry loading Supabase version' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Use Supabase version' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry loading Neon version' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Use Neon version' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: "Replace with this tab's version" }),
     ).not.toBeInTheDocument();
@@ -317,21 +317,21 @@ describe('FinancePage', () => {
 
     expect(screen.queryByText('Saved')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add account' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Use Supabase view' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Use Neon view' })).toBeEnabled();
     expect(screen.getByRole('button', { name: "Replace with this tab's view" })).toBeEnabled();
   });
 
-  it('accepts the camera Supabase version only after the user chooses it', async () => {
+  it('accepts the camera Neon version only after the user chooses it', async () => {
     stubCameraConflictDocuments();
     renderPage();
     await createCameraConflict();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use Supabase view' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use Neon view' }));
 
     await waitFor(() =>
       expect(
         screen.queryByText(
-          "Diagram view changed in another session. Your unsaved view is still in this tab. Choose the Supabase version or deliberately replace it with this tab's version.",
+          "Diagram view changed in another session. Your unsaved view is still in this tab. Choose the Neon version or deliberately replace it with this tab's version.",
         ),
       ).not.toBeInTheDocument(),
     );
@@ -356,8 +356,8 @@ describe('FinancePage', () => {
     renderPage();
     await createCameraConflict();
 
-    expect(screen.getByRole('button', { name: 'Retry loading Supabase view' })).toBeEnabled();
-    expect(screen.queryByRole('button', { name: 'Use Supabase view' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Retry loading Neon view' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Use Neon view' })).not.toBeInTheDocument();
     expect(
       screen.queryByRole('button', { name: "Replace with this tab's view" }),
     ).not.toBeInTheDocument();

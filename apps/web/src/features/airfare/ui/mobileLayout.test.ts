@@ -60,10 +60,6 @@ describe('Airfare mobile layout contracts', () => {
     ['RouteList', '.monthTab'],
     ['RouteEditor', '.monthChip'],
     ['RouteEditor', '.form input'],
-    ['FlightTable', '.filter select'],
-    ['FlightTable', '.flightLink'],
-    ['FlightTable', '.sort'],
-    ['FlightTable', '.pager button'],
   ])('%s keeps %s compact but at least 32px tall on phones', (file, selector) => {
     expect(rule(file, selector)).toMatch(/min-height:\s*32px/);
   });
@@ -79,12 +75,6 @@ describe('Airfare mobile layout contracts', () => {
     expect(rule('RouteList', '.actions')).toMatch(/grid-column:\s*2/);
   });
 
-  it('keeps the flight table scroll local and filters within their tracks', () => {
-    expect(rule('FlightTable', '.scroller')).toMatch(/overflow-x:\s*auto/);
-    expect(rule('FlightTable', '.head')).toMatch(/display:\s*grid/);
-    expect(rule('FlightTable', '.filters')).toMatch(/repeat\(2, minmax\(0, 1fr\)\)/);
-  });
-
   it('leaves vertical scrolling and page zoom available on the band plot', () => {
     expect(rule('PriceBandChart', '.chart')).toMatch(/touch-action:\s*pan-y pinch-zoom/);
   });
@@ -92,14 +82,6 @@ describe('Airfare mobile layout contracts', () => {
   it('draws band-chart crosshair readouts over the plot without a reserved row', () => {
     expect(rule('PriceBandChart', '.readout')).not.toMatch(/position:\s*static/);
     expect(rule('PriceBandChart', '.readout')).not.toMatch(/min-height/);
-  });
-  it('keeps airport fields tappable and flight filters on compact inline tracks', () => {
-    expect(rule('RouteEditor', '.form input')).toMatch(/min-height:\s*32px/);
-    expect(rule('FlightTable', '.filter')).toMatch(
-      /grid-template-columns:\s*auto minmax\(0, 1fr\)/,
-    );
-    expect(rule('FlightTable', '.filter input')).toMatch(/font-size:\s*0.6rem/);
-    expect(rule('FlightTable', '.filter > span')).toMatch(/font-size:\s*0.6rem/);
   });
   it('keeps the globe projection control inside the map on phones', () => {
     expect(rule('RouteMap', '.switch button')).toMatch(/min-height:\s*32px/);

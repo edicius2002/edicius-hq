@@ -6,7 +6,7 @@ const { deleteRemoteDocument, readRemoteDocument, writeRemoteDocument } = vi.hoi
   writeRemoteDocument: vi.fn(),
 }));
 
-vi.mock('@/shared/storage/supabaseStorage', () => ({
+vi.mock('@/shared/storage/remoteDocuments', () => ({
   deleteRemoteDocument,
   readRemoteDocument,
   writeRemoteDocument,
@@ -39,7 +39,7 @@ describe('storage facade', () => {
     expect(deleteRemoteDocument).toHaveBeenCalledWith('prefs', 1);
   });
 
-  it('rejects unknown keys before calling Supabase', async () => {
+  it('rejects unknown keys before calling Neon', async () => {
     await expect(writeStorage('not-allowed' as never, 1)).rejects.toThrow(/not allowlisted/);
     expect(readRemoteDocument).not.toHaveBeenCalled();
   });

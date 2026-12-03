@@ -3,7 +3,7 @@ import {
   deleteRemoteDocument,
   readRemoteDocument,
   writeRemoteDocument,
-} from '@/shared/storage/supabaseStorage';
+} from '@/shared/storage/remoteDocuments';
 
 function assertStorageKey(key: string): asserts key is StorageKey {
   if (!isStorageKey(key)) {

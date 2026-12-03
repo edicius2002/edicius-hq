@@ -144,7 +144,7 @@ def test_npm_exposes_fx_collect_through_the_api_dispatcher() -> None:
 def test_runbook_documents_fx_activation_history_start_and_rollback() -> None:
     text = " ".join(unescape(RUNBOOK.read_text(encoding="utf-8")).split())
     section = text[text.index("<h2>USD/PEN collector activation</h2>") :]
-    assert "20260929000000_fx_observations.sql" in section
+    assert "public.fx_observations" in section
     assert "verify.sh --live fx" in section
     assert "systemctl enable --now edicius-fx.timer" in section
     assert "No upstream historical backfill" in section

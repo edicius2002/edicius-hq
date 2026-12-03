@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 const storage = vi.hoisted(() => ({ read: vi.fn(), write: vi.fn() }));
-vi.mock('@/shared/storage/supabaseStorage', () => ({
+vi.mock('@/shared/storage/remoteDocuments', () => ({
   readRemoteDocument: storage.read,
   writeRemoteDocument: storage.write,
 }));

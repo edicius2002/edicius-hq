@@ -8,8 +8,8 @@ const mocks = vi.hoisted(() => ({
   filter: vi.fn(),
   rpc: vi.fn(),
 }));
-vi.mock('@/shared/supabase/client', () => ({
-  supabase: {
+vi.mock('@/shared/data/client', () => ({
+  dataApi: {
     from: () => ({ upsert: mocks.upsert, delete: mocks.delete }),
     rpc: mocks.rpc,
   },

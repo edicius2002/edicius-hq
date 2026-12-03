@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { hash } from 'node:crypto';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { geoArea, geoBounds } from 'd3-geo';
 import { feature } from 'topojson-client';
@@ -95,6 +95,7 @@ export function publishNationalBorders(root, destination) {
   const rows = 180 / step;
   const cells = Array.from({ length: rows * columns }, () => new Set());
   const zones = [];
+  const hashes = new Map();
   mkdirSync(destination, { recursive: true });
   for (const shape of source.objects.countries.geometries) {
     const indices = new Map();
@@ -116,8 +117,10 @@ export function publishNationalBorders(root, destination) {
         arcs: [...indices.keys()].map((index) => arcs[index]),
       };
       const body = JSON.stringify(topology);
-      const file = createHash('sha256').update(body).digest('hex').slice(0, 20) + '.json';
-      writeFileSync(join(destination, file), body);
+      const digest = hash('sha256', body);
+      const file = digest.slice(0, 20) + '.json';
+      if (!hashes.has(file)) writeFileSync(join(destination, file), body);
+      hashes.set(file, digest);
       const decoded = feature(topology, geometry).geometry;
       const polygons = decoded.type === 'Polygon' ? [decoded.coordinates] : decoded.coordinates;
       const points = polygons.reduce(
@@ -165,9 +168,13 @@ export function publishNationalBorders(root, destination) {
       }
     }
   }
-  writeFileSync(
-    join(destination, 'index.json'),
-    JSON.stringify({ step, zones, cells: cells.map((cell) => [...cell]) }),
-  );
+  const index = JSON.stringify({ step, zones, cells: cells.map((cell) => [...cell]) });
+  writeFileSync(join(destination, 'index.json'), index);
+  hashes.set('index.json', hash('sha256', index));
+  for (const name of readdirSync(destination)) {
+    if (name.endsWith('.json') && !hashes.has(name))
+      rmSync(join(destination, name), { force: true });
+  }
   console.log(`Published ${zones.length} national border zones.`);
+  return hashes;
 }

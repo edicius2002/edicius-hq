@@ -4,7 +4,6 @@ import {
   byAirline,
   cheapestDeparture,
   cheapestOffer,
-  cheapestSeries,
   daysBeforeDeparture,
   departureClock,
   departureDay,
@@ -14,7 +13,6 @@ import {
   latestPerDeparture,
   median,
   monthInsights,
-  priceStats,
   snapshotsFor,
   snapshotsForMonths,
 } from '@/features/airfare/lib/series';
@@ -80,8 +78,7 @@ describe('snapshotsFor', () => {
      * The whole of what a focus date does to the read side — 12.131. It is the
      * same filter and the same call; only the prefix is a character longer,
      * because `2026-10-17` starts with `2026-10` the way the calendar says it
-     * should. Everything downstream — the detail panel's board, the chart, the
-     * flight table — follows without knowing a focus exists.
+     * should. The detail panel and chart use the same filtered snapshots.
      */
     const all = [
       snapshot('2026-08-17T12:00:00+00:00', [125], { flightDate: '2026-10-16' }),
@@ -236,63 +233,6 @@ describe('monthInsights', () => {
 
     expect(monthInsights([cheapest], cheapest)).toBeNull();
     expect(monthInsights([], null)).toBeNull();
-  });
-});
-
-describe('cheapestSeries', () => {
-  it('takes one point per observation and sorts by when it was observed', () => {
-    const points = cheapestSeries([
-      snapshot('2026-08-19T12:00:00+00:00', [180, 150]),
-      snapshot('2026-08-17T12:00:00+00:00', [125, 200]),
-    ]);
-    expect(points.map((point) => point.price)).toEqual([125, 150]);
-  });
-
-  it('skips an observation with no offers instead of charting a zero', () => {
-    // Zero is a price, and a chart would draw it as the best deal ever found.
-    const points = cheapestSeries([
-      snapshot('2026-08-17T12:00:00+00:00', [125]),
-      snapshot('2026-08-18T12:00:00+00:00', []),
-    ]);
-    expect(points).toHaveLength(1);
-  });
-
-  it('skips an unavailable observation instead of charting a zero', () => {
-    const points = cheapestSeries([
-      snapshot('2026-08-17T12:00:00+00:00', [125]),
-      snapshot('2026-08-18T12:00:00+00:00', [null]),
-    ]);
-    expect(points).toHaveLength(1);
-  });
-});
-
-describe('priceStats', () => {
-  it('summarises a series against its own median', () => {
-    const points = cheapestSeries([
-      snapshot('2026-08-17T12:00:00+00:00', [100]),
-      snapshot('2026-08-18T12:00:00+00:00', [200]),
-      snapshot('2026-08-19T12:00:00+00:00', [150]),
-    ]);
-    const stats = priceStats(points);
-    expect(stats).toMatchObject({
-      latest: 150,
-      lowest: 100,
-      highest: 200,
-      median: 150,
-      deltaVsMedian: 0,
-      observations: 3,
-    });
-  });
-
-  it('withholds the median comparison until there is something to compare with', () => {
-    // One observation is its own median, so the delta would read a confident
-    // zero from a single data point.
-    const points = cheapestSeries([snapshot('2026-08-17T12:00:00+00:00', [125])]);
-    expect(priceStats(points)?.deltaVsMedian).toBeNull();
-  });
-
-  it('is null for an empty series', () => {
-    expect(priceStats([])).toBeNull();
   });
 });
 

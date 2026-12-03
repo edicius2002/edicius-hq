@@ -1,4 +1,4 @@
-"""Fetch one normalized sentiment snapshot and acknowledge it to Supabase."""
+"""Fetch one normalized sentiment snapshot and acknowledge it to Neon."""
 
 from __future__ import annotations
 

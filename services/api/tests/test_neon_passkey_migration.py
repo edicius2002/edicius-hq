@@ -17,7 +17,7 @@ from neon_import_passkeys import (
 )
 
 
-def test_copy_bytea_decodes_supabase_credential_bytes():
+def test_copy_bytea_decodes_exported_credential_bytes():
     assert decode_copy_bytea(b"\\\\x0102ff") == bytes.fromhex("0102ff")
     for malformed in (b"plain", b"\\\\x0", b"\\\\xzz"):
         with pytest.raises(ValueError):

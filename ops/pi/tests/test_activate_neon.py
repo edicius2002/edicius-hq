@@ -19,8 +19,10 @@ def run_rewrite(
     url_file.write_text(url, encoding="utf-8")
     env_file = tmp_path / "collectors.env"
     env_file.write_text(
-        "SUPABASE_URL=https://example.invalid\n"
-        "SUPABASE_SECRET_KEY=legacy-example\n"
+        "RETIRED_URL=https://example.invalid\n"
+        "RETIRED_KEY=legacy-example\n"
+        "RETIRED_TIMEOUT_SECONDS=15\n"
+        "MARKET_LIVE_KEY=example-live-key\n"
         "EDICIUS_OWNER_ID=11111111-1111-1111-1111-111111111111\n"
         "AIRFARE_SYNC_ENABLED=false\n",
         encoding="utf-8",
@@ -35,7 +37,7 @@ def run_rewrite(
     return result, env_file
 
 
-def test_neon_cutover_preserves_rollback_values_and_enables_neon(
+def test_neon_cutover_removes_retired_credentials_and_preserves_live_key(
     tmp_path: Path,
 ) -> None:
     result, env_file = run_rewrite(
@@ -44,7 +46,9 @@ def test_neon_cutover_preserves_rollback_values_and_enables_neon(
     )
     assert result.returncode == 0
     content = env_file.read_text(encoding="utf-8")
-    assert "SUPABASE_SECRET_KEY=legacy-example" in content
+    assert "RETIRED_" not in content
+    assert "legacy-example" not in result.stdout + result.stderr
+    assert "MARKET_LIVE_KEY=example-live-key" in content
     assert "COLLECTOR_DATA_BACKEND=neon" in content
     assert "AIRFARE_SYNC_BACKEND=neon" in content
     assert "AIRFARE_SYNC_ENABLED=true" in content

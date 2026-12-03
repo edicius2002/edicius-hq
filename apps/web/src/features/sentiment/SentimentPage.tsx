@@ -1,5 +1,5 @@
 import type { SentimentClassification, SentimentMetric } from '@/shared/api/sentiment';
-import { NoSentimentSnapshotError } from '@/features/sentiment/data/supabaseSentiment';
+import { NoSentimentSnapshotError } from '@/features/sentiment/data/sentiment';
 import { hasSentimentHistory, useSentiment } from '@/features/sentiment/hooks/useSentiment';
 import { chartLayout, historySpansMoreThanYear } from '@/features/sentiment/lib/chart';
 import { SentimentChart } from '@/features/sentiment/ui/SentimentChart';

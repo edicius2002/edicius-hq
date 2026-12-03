@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const auth = vi.hoisted(() => {
   const callbacks = new Set<(event: string, session: { user: { id: string } } | null) => void>();
   return {
-    clearLocalSession: vi.fn(),
+    signOut: vi.fn(),
     subscribeToAuth: (
       callback: (event: string, session: { user: { id: string } } | null) => void,
     ) => {
@@ -22,17 +22,15 @@ const auth = vi.hoisted(() => {
 const tweetData = vi.hoisted(() => ({
   TWEET_WINDOW_MS: 48 * 60 * 60 * 1000,
   fetchTweets: vi.fn(),
-  subscribeTweets: vi.fn<(handle: string, onInsert: () => void) => () => void>(() => () => {}),
 }));
 
-vi.mock('@/shared/auth/supabaseAuth', () => auth);
+vi.mock('@/shared/auth/neonAuth', () => auth);
 const codex = vi.hoisted(() => ({ fetchCodexResets: vi.fn() }));
 
-vi.mock('./data/supabaseTweets', () => tweetData);
+vi.mock('./data/tweets', () => tweetData);
 vi.mock('./fx/data', () => ({
   fetchLatest: async () => [],
   fetchHistory: async () => ({ points: [], aggregation: 'observations' }),
-  subscribeFxObservations: () => () => {},
 }));
 // The card reads codex-resets.com through this client, which has tests of its
 // own; this page test is about the layout it draws, not the provider's wire.
@@ -135,18 +133,17 @@ function stubApi(resets: Response | object = RESETS) {
 }
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
-  return render(
+  const view = render(
     <QueryClientProvider client={client}>
       <DashboardPage />
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
   tweetData.fetchTweets.mockReset();
   codex.fetchCodexResets.mockReset();
-  tweetData.subscribeTweets.mockReset();
-  tweetData.subscribeTweets.mockImplementation(() => () => {});
 });
 
 afterEach(() => {
@@ -176,7 +173,7 @@ it('separates captured posts and replies with links', async () => {
   expect(screen.getAllByRole('img', { name: '@thsottiaux' })).toHaveLength(2);
 });
 
-it('shows a newly captured post with an entry animation after the live insert event', async () => {
+it('shows a newly captured post with an entry animation after a refresh', async () => {
   stubApi();
   const firstPost = { ...TWEETS.tweets[0], date: new Date().toISOString() };
   const newPost = {
@@ -188,16 +185,12 @@ it('shows a newly captured post with an entry animation after the live insert ev
   tweetData.fetchTweets
     .mockResolvedValueOnce([firstPost])
     .mockResolvedValueOnce([newPost, firstPost]);
-  renderPage();
+  const { client } = renderPage();
 
   const firstArticle = (await screen.findByText('post anon')).closest('article');
   expect(firstArticle).not.toHaveClass(styles.tweetEntering);
 
-  await act(async () => {
-    const onInsert = tweetData.subscribeTweets.mock.calls[0]?.[1];
-    expect(onInsert).toBeDefined();
-    onInsert?.();
-  });
+  await act(() => client.refetchQueries({ queryKey: ['tweets'] }));
 
   const newArticle = (await screen.findByText('new live post')).closest('article');
   await waitFor(() => expect(newArticle).toHaveClass(styles.tweetEntering));
@@ -216,13 +209,13 @@ it('animates the first captured post after an empty dashboard', async () => {
   tweetData.fetchTweets
     .mockResolvedValueOnce([])
     .mockResolvedValueOnce([{ ...TWEETS.tweets[0], date: new Date().toISOString() }]);
-  renderPage();
+  const { client } = renderPage();
 
   await waitFor(() =>
     expect(screen.queryByRole('status', { name: 'Loading posts' })).not.toBeInTheDocument(),
   );
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
-  await act(async () => tweetData.subscribeTweets.mock.calls[0]?.[1]?.());
+  await act(() => client.refetchQueries({ queryKey: ['tweets'] }));
 
   const article = (await screen.findByText('post anon')).closest('article');
   expect(article).toHaveClass(styles.tweetEntering);
@@ -408,8 +401,6 @@ it('shows the winter clock groups around UTC and keeps a hidden page heading', (
 
 it('does not display a prior owner’s tweets during an account switch', async () => {
   stubApi();
-  const unsubscribe = vi.fn();
-  tweetData.subscribeTweets.mockImplementation(() => unsubscribe);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderPage(client);
   expect(await screen.findByText('post anon')).toBeInTheDocument();
@@ -424,7 +415,6 @@ it('does not display a prior owner’s tweets during an account switch', async (
     auth.emit('SIGNED_IN', { user: { id: 'next-owner' } });
   });
   expect(screen.queryByText('post anon')).not.toBeInTheDocument();
-  expect(unsubscribe).toHaveBeenCalledOnce();
   expect(client.getQueryData(['tweets', 'owner', 'thsottiaux'])).toBeUndefined();
   await act(async () => {
     resolveNext([

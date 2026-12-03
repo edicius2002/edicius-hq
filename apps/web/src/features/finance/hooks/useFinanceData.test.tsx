@@ -44,7 +44,7 @@ type RemoteOptions = {
   readFails?: boolean;
 };
 
-/** A revisioned Supabase document fake, including the compare-and-swap boundary. */
+/** A revisioned Neon document fake, including the compare-and-swap boundary. */
 function stubFinanceDocuments(options: RemoteOptions = {}) {
   let stored = options.initial ? structuredClone(options.initial) : null;
   let revision = options.revision ?? 0;
@@ -52,7 +52,7 @@ function stubFinanceDocuments(options: RemoteOptions = {}) {
 
   remote.read.mockImplementation(async (key: string) => {
     if (key !== 'finance') throw new Error(`Unexpected Finance document key: ${key}`);
-    if (options.readFails) throw new Error('Supabase is unavailable');
+    if (options.readFails) throw new Error('Neon is unavailable');
     return stored
       ? { payload: structuredClone(stored), revision, updatedAt: '2026-09-16T12:00:00.000Z' }
       : null;
@@ -102,7 +102,7 @@ function quiet(): Promise<void> {
 }
 
 describe('useFinanceData', () => {
-  it('starts from one empty diagram when Supabase has no Finance row', async () => {
+  it('starts from one empty diagram when Neon has no Finance row', async () => {
     stubFinanceDocuments();
     const { result } = await mounted();
 
@@ -110,7 +110,7 @@ describe('useFinanceData', () => {
     expect(result.current.document.diagrams).toHaveLength(1);
   });
 
-  it('writes a node against the revision fetched from Supabase', async () => {
+  it('writes a node against the revision fetched from Neon', async () => {
     const api = stubFinanceDocuments({ initial: createEmptyDocument('default'), revision: 7 });
     const rendered = await mounted();
 
@@ -157,7 +157,7 @@ describe('useFinanceData', () => {
     expect(api.writes.at(-1)?.payload.diagrams[0]?.nodeOrder).toHaveLength(2);
   });
 
-  it('reports a refusal and spends no Supabase write on it', async () => {
+  it('reports a refusal and spends no Neon write on it', async () => {
     const api = stubFinanceDocuments();
     const rendered = await mounted();
 
@@ -206,7 +206,7 @@ describe('useFinanceData', () => {
     await nodesSettle(rendered, 2); // the account and exactly one holding
   });
 
-  it('refuses to write when the Supabase read failed, rather than saving an empty document', async () => {
+  it('refuses to write when the Neon read failed, rather than saving an empty document', async () => {
     const api = stubFinanceDocuments({ readFails: true });
     const { result } = renderHook(() => useFinanceData(), { wrapper });
 

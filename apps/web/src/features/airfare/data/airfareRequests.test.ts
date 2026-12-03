@@ -10,14 +10,6 @@ const state = vi.hoisted(() => {
   const operationEq = vi.fn(() => ({ in: activeIn, eq: requestEq }));
   const select = vi.fn(() => ({ eq: operationEq }));
   const from = vi.fn(() => ({ select }));
-  const subscribe = vi.fn(() => ({ id: 'airfare-requests' }));
-  let handler: ((event: { new: unknown }) => void) | undefined;
-  const on = vi.fn((_event, _filter, callback) => {
-    handler = callback;
-    return { subscribe };
-  });
-  const channel = vi.fn(() => ({ on }));
-  const removeChannel = vi.fn();
   return {
     rpc,
     from,
@@ -28,15 +20,10 @@ const state = vi.hoisted(() => {
     activeOrder,
     requestEq,
     maybeSingle,
-    channel,
-    on,
-    subscribe,
-    removeChannel,
-    emit: (row: unknown) => handler?.({ new: row }),
   };
 });
 
-vi.mock('@/shared/supabase/client', () => ({ supabase: state }));
+vi.mock('@/shared/data/client', () => ({ dataApi: state }));
 
 import {
   AirfareRequestError,
@@ -44,7 +31,6 @@ import {
   enqueueAirfareRequest,
   fetchActiveAirfareRequests,
   fetchAirfareRequest,
-  subscribeAirfareRequests,
 } from './airfareRequests';
 
 const ROW = {
@@ -157,27 +143,5 @@ describe('Airfare request boundary', () => {
     await expect(fetchAirfareRequest(ROW.request_id)).rejects.toMatchObject({
       code: 'request_unavailable',
     });
-  });
-
-  it('subscribes to owner-visible Airfare rows, ignores malformed events, and disposes once', () => {
-    const receive = vi.fn();
-    const dispose = subscribeAirfareRequests(receive);
-    state.emit(ROW);
-    state.emit({ ...ROW, payload: { bad: true } });
-    dispose();
-    dispose();
-
-    expect(state.on).toHaveBeenCalledWith(
-      'postgres_changes',
-      expect.objectContaining({
-        event: '*',
-        schema: 'public',
-        table: 'collector_requests',
-        filter: 'operation=eq.airfare-route',
-      }),
-      expect.any(Function),
-    );
-    expect(receive).toHaveBeenCalledOnce();
-    expect(state.removeChannel).toHaveBeenCalledOnce();
   });
 });

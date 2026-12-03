@@ -1,9 +1,7 @@
 import os
-from dataclasses import dataclass, field
-from math import isfinite
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, cast
-from uuid import UUID
+from typing import Literal
 
 # Path A user-state keys (expand as features land).
 ALLOWED_KV_KEYS = frozenset(
@@ -32,104 +30,31 @@ CORS_ORIGINS = [
 
 
 @dataclass(frozen=True, slots=True)
-class AirfareSupabaseConfig:
-    url: str
-    secret_key: str = field(repr=False)
-    timeout_seconds: float
-    batch_size: int
-
-
-@dataclass(frozen=True, slots=True)
-class SupabaseJwtConfig:
+class JwtConfig:
     issuer: str
     jwks_url: str
     audience: str
-    algorithms: tuple[str, ...] = ("ES256", "RS256")
+    algorithms: tuple[str, ...] = ("ES256",)
 
 
-@dataclass(frozen=True, slots=True)
-class CollectorConfig:
-    """The Pi-only configuration for service-role collector writes."""
-
-    url: str
-    secret_key: str = field(repr=False)
-    owner_id: UUID
-    timeout_seconds: float = 15.0
+def _require_backend(name: str, expected: str, default: str = "") -> None:
+    if os.getenv(name, default).strip().casefold() != expected:
+        raise ValueError(f"{name} must be set to '{expected}'")
 
 
-def _required(name: str) -> str:
-    value = os.getenv(name, "").strip()
-    if not value:
-        raise ValueError(f"{name} must be configured")
-    return value
+def api_jwt_config() -> JwtConfig:
+    _require_backend("API_AUTH_BACKEND", "neon")
+    origin = "https://edicius-hq-web.vercel.app"
+    return JwtConfig(issuer=origin, audience=origin, jwks_url=f"{origin}/api/auth/jwks")
 
 
-def _positive_float(name: str, default: float) -> float:
-    try:
-        value = float(os.getenv(name, str(default)))
-    except ValueError:
-        raise ValueError(f"{name} must be positive") from None
-    if not isfinite(value) or value <= 0:
-        raise ValueError(f"{name} must be positive")
-    return value
-
-
-def collector_config() -> CollectorConfig:
-    """Read the mandatory, fail-closed configuration for Pi collectors."""
-    try:
-        owner_id = UUID(_required("EDICIUS_OWNER_ID"))
-    except ValueError:
-        raise ValueError("EDICIUS_OWNER_ID must be a UUID") from None
-    return CollectorConfig(
-        url=_required("SUPABASE_URL").rstrip("/"),
-        secret_key=_required("SUPABASE_SECRET_KEY"),
-        owner_id=owner_id,
-        timeout_seconds=_positive_float("COLLECTOR_SUPABASE_TIMEOUT_SECONDS", 15.0),
-    )
-
-
-def supabase_jwt_config() -> SupabaseJwtConfig:
-    """Return the one Supabase issuer FastAPI is allowed to trust."""
-    try:
-        url = os.environ["SUPABASE_URL"].rstrip("/")
-    except KeyError:
-        raise ValueError("SUPABASE_URL must be configured for Supabase JWT verification") from None
-    if url != "https://abndifkxpfppmllgxfnu.supabase.co":
-        raise ValueError("SUPABASE_URL must name the edicius-hq HTTPS project host")
-    issuer = f"{url}/auth/v1"
-    return SupabaseJwtConfig(
-        issuer=issuer,
-        jwks_url=f"{issuer}/.well-known/jwks.json",
-        audience="authenticated",
-    )
-
-
-def api_jwt_config() -> SupabaseJwtConfig:
-    """Select one trusted issuer for private API routes at process startup."""
-    backend = os.getenv("API_AUTH_BACKEND", "").strip().casefold()
-    if backend == "supabase":
-        return supabase_jwt_config()
-    if backend == "neon":
-        origin = "https://edicius-hq-web.vercel.app"
-        return SupabaseJwtConfig(
-            issuer=origin,
-            audience=origin,
-            jwks_url=f"{origin}/api/auth/jwks",
-            algorithms=("ES256",),
-        )
-    raise ValueError("API_AUTH_BACKEND must be explicitly set to 'supabase' or 'neon'")
-
-
-def airfare_data_backend() -> Literal["local", "supabase"]:
-    """The durable Airfare read store; local remains the one-restart rollback."""
-    backend = os.getenv("AIRFARE_DATA_BACKEND", "local").strip().casefold()
-    if backend not in {"local", "supabase"}:
-        raise ValueError("AIRFARE_DATA_BACKEND must be 'local' or 'supabase'")
-    return cast(Literal["local", "supabase"], backend)
+def airfare_data_backend() -> Literal["local"]:
+    _require_backend("AIRFARE_DATA_BACKEND", "local", "local")
+    return "local"
 
 
 def airfare_sync_enabled() -> bool:
-    """Whether completed local Airfare passes may replicate to Supabase."""
+    """Whether completed local Airfare passes may replicate to Neon."""
     raw = os.getenv("AIRFARE_SYNC_ENABLED", "false").strip().casefold()
     if raw in {"1", "true", "yes", "on"}:
         return True
@@ -138,61 +63,14 @@ def airfare_sync_enabled() -> bool:
     raise ValueError("AIRFARE_SYNC_ENABLED must be a boolean")
 
 
-def airfare_sync_backend() -> Literal["supabase", "neon"]:
-    """Select the server-side destination for Airfare replication."""
-    backend = os.getenv("AIRFARE_SYNC_BACKEND", "").strip().casefold()
-    if backend not in {"supabase", "neon"}:
-        raise ValueError("AIRFARE_SYNC_BACKEND must be explicitly set to 'supabase' or 'neon'")
-    return cast(Literal["supabase", "neon"], backend)
+def airfare_sync_backend() -> Literal["neon"]:
+    _require_backend("AIRFARE_SYNC_BACKEND", "neon")
+    return "neon"
 
 
-def collector_data_backend() -> Literal["supabase", "neon"]:
-    """Require an explicit destination before any collector opens a client."""
-    backend = os.getenv("COLLECTOR_DATA_BACKEND", "").strip().casefold()
-    if backend not in {"supabase", "neon"}:
-        raise ValueError("COLLECTOR_DATA_BACKEND must be explicitly set to 'supabase' or 'neon'")
-    return cast(Literal["supabase", "neon"], backend)
-
-
-def airfare_supabase_config() -> AirfareSupabaseConfig | None:
-    """Return cloud configuration only when a cloud Airfare feature is enabled."""
-    if airfare_sync_backend() == "neon":
-        if airfare_data_backend() == "supabase":
-            raise ValueError("Supabase Airfare reads cannot use a Neon sync destination")
-        return None
-    if airfare_data_backend() == "local" and not airfare_sync_enabled():
-        return None
-
-    url = os.getenv("SUPABASE_URL", "").strip()
-    secret_key = os.getenv("SUPABASE_SECRET_KEY", "").strip()
-    missing = [
-        name
-        for name, value in (("SUPABASE_URL", url), ("SUPABASE_SECRET_KEY", secret_key))
-        if not value
-    ]
-    if missing:
-        raise ValueError(f"{', '.join(missing)} must be configured for cloud Airfare features")
-
-    try:
-        timeout_seconds = float(os.getenv("AIRFARE_SUPABASE_TIMEOUT_SECONDS", "15"))
-    except ValueError:
-        raise ValueError("AIRFARE_SUPABASE_TIMEOUT_SECONDS must be positive") from None
-    if not isfinite(timeout_seconds) or timeout_seconds <= 0:
-        raise ValueError("AIRFARE_SUPABASE_TIMEOUT_SECONDS must be positive")
-
-    try:
-        batch_size = int(os.getenv("AIRFARE_SUPABASE_BATCH_SIZE", "250"))
-    except ValueError:
-        raise ValueError("AIRFARE_SUPABASE_BATCH_SIZE must be between 1 and 500") from None
-    if not 1 <= batch_size <= 500:
-        raise ValueError("AIRFARE_SUPABASE_BATCH_SIZE must be between 1 and 500")
-
-    return AirfareSupabaseConfig(
-        url=url,
-        secret_key=secret_key,
-        timeout_seconds=timeout_seconds,
-        batch_size=batch_size,
-    )
+def collector_data_backend() -> Literal["neon"]:
+    _require_backend("COLLECTOR_DATA_BACKEND", "neon")
+    return "neon"
 
 
 def sky_official_lookup_enabled() -> bool:

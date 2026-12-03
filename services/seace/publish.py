@@ -1,4 +1,4 @@
-"""Idempotent Supabase upload for one incremental SEACE source pass."""
+"""Idempotent collector upload for one incremental SEACE source pass."""
 
 import json
 from datetime import datetime, timezone

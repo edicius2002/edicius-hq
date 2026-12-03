@@ -2,7 +2,7 @@ import { readRecoveryOptions } from '@/shared/api/readRecovery';
 import type { SentimentResponse } from '@/shared/api/sentiment';
 import { useQuery } from '@tanstack/react-query';
 
-import { getLatestSentiment } from '@/features/sentiment/data/supabaseSentiment';
+import { getLatestSentiment } from '@/features/sentiment/data/sentiment';
 
 export const SENTIMENT_STALE_TIME_MS = 4 * 60 * 60 * 1000;
 

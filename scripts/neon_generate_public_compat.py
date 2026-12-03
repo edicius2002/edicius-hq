@@ -3,7 +3,7 @@
 The dump contains schema definitions, not table rows. Existing selected tables
 are created by neon-migration-trial.py; this adds omitted empty operational and
 history tables, functions, indexes, constraints, and triggers. It deliberately
-does not import history rows or Supabase role/default-privilege grants.
+does not import history rows or source role/default-privilege grants.
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def generate(source: Path, target: Path) -> None:
         raise ValueError("source schema sections incomplete")
 
     sections = [
-        "-- Generated from the public-only Supabase schema dump. No rows or secrets.",
+        "-- Generated from the public schema export. No rows or secrets.",
         "-- The six omitted history/operational tables start empty.",
         "SET check_function_bodies = false;",
         "CREATE OR REPLACE FUNCTION public.neon_owner_id() RETURNS uuid "

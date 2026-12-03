@@ -28,7 +28,7 @@ from app.routers.fares import close_client as close_fares_client
 from app.routers.market import close_client
 from app.routers.seace_documents import close_document_client
 from app.routers.sentiment import close_client as close_sentiment_client
-from app.services.airfare_supabase import close_airfare_supabase_client, configured_airfare_supabase
+from app.services.airfare_data import AIRFARE_DATA
 from app.services.calendar_job import CALENDAR_RUNNER
 from app.services.collection_job import RUNNER
 from app.services.kv_store import ensure_kv_dir
@@ -49,11 +49,8 @@ logger = logging.getLogger(__name__)
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    # Validate all enabled cloud configuration before this process starts any
-    # long-lived local services. Local mode returns immediately without reading
-    # credentials, preserving the one-restart rollback path.
+    # Validate the API token issuer before starting long-lived services.
     configured_verifier()
-    configured_airfare_supabase()
     ensure_kv_dir()
     # One upstream socket for the whole process, however many tabs listen. It
     # follows nothing until someone asks, so an idle API opens no connection.
@@ -84,7 +81,7 @@ async def lifespan(_app: FastAPI):
     await close_sentiment_client()
     await close_codex_resets_client()
     await close_document_client()
-    close_airfare_supabase_client()
+    AIRFARE_DATA.disconnect()
 
 
 app = FastAPI(title="Edicius HQ API", version="0.0.0", lifespan=lifespan)
@@ -129,7 +126,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1024)
 # The gate, in one place. Every router below is included with it, so a router
 # added later is added next to a visible example and cannot arrive unprotected
 # — `tests/test_gate.py` walks this route table and insists on it. Every route,
-# including Server-Sent Events, supplies its Supabase access token only through
+# including Server-Sent Events, supplies its Better Auth access token only through
 # the `Authorization: Bearer` header. A route-level dependency can only add to
 # this requirement; it can never create a query-string-token exception.
 #

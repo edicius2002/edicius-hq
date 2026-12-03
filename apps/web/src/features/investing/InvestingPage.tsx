@@ -3,7 +3,6 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { CandleChart } from '@/features/investing/chart/CandleChart';
 import { initiallySessionless, useCandles } from '@/features/investing/chart/useCandles';
-import { isNeonBackend } from '@/shared/backend';
 import { useAssetPreload } from '@/features/investing/chart/useAssetPreload';
 import { alertsFor } from '@/features/investing/data/priceAlerts';
 import { PRIORITY, quoteBus } from '@/features/investing/data/quoteBus';
@@ -17,7 +16,6 @@ import {
 } from '@/features/investing/data/portfolio';
 import { useIndicatorSeries } from '@/features/investing/hooks/useIndicatorSeries';
 import { useIndicators } from '@/features/investing/hooks/useIndicators';
-import { useMarketInterest } from '@/features/investing/hooks/useMarketInterest';
 import { usePortfolio } from '@/features/investing/hooks/usePortfolio';
 import { usePriceAlerts } from '@/features/investing/hooks/usePriceAlerts';
 import { useQuoteStream } from '@/features/investing/hooks/useQuoteStream';
@@ -107,18 +105,7 @@ export function InvestingPage() {
   }, [watchlist.symbols, holdings.symbols, symbol]);
   // Prices arrive by push. Asked before the sweep is set up, because how often
   // to sweep depends on whether the stream is carrying — and not the reverse.
-  const {
-    ticks,
-    bars,
-    live: quoteStreamLive,
-    discardTicksBefore,
-  } = useQuoteStream(
-    wanted,
-    isNeonBackend ? symbol : undefined,
-    isNeonBackend ? timeframe : undefined,
-  );
-  const broadcastLive = useMarketInterest(!isNeonBackend && quoteStreamLive, wanted);
-  const live = isNeonBackend ? quoteStreamLive : broadcastLive;
+  const { ticks, bars, live, discardTicksBefore } = useQuoteStream(wanted, symbol, timeframe);
   const selectedTick = ticks.get(symbol);
   const candles = useCandles(symbol, timeframe, selectedTick, bars, {
     preloadTimeframes: true,

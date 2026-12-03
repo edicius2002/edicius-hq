@@ -12,8 +12,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "services" / "api"))
 
 from app.config import airfare_sync_backend, local_data_dir
+from app.services.airfare_errors import AirfareRemoteError
 from app.services.airfare_retention_runner import RetentionRunner
-from app.services.airfare_supabase import AirfareRemoteError
 from app.services.neon_airfare import NeonAirfare
 
 
@@ -25,10 +25,8 @@ def main(argv: list[str] | None = None) -> int:
         "--apply", action="store_true", help="Start or resume the fenced retention run"
     )
     args = parser.parse_args(argv)
-    if airfare_sync_backend() != "neon":
-        print(json.dumps({"phase": "unavailable", "error": "Neon Airfare is not configured"}))
-        return 1
     try:
+        airfare_sync_backend()
         remote = NeonAirfare.from_environment()
     except ValueError:
         print(

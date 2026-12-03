@@ -3,7 +3,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { useFareCalendar } from './useFareCalendar';
-import { useFareHistory } from './useFareHistory';
+import { useFareProjections } from './useFareProjections';
 import { sharedQueryWrapper } from '@/test/queryWrapper';
 
 const route = { origin: 'LIM', destination: 'MAD', months: ['2027-03'], currency: 'USD' };
@@ -63,7 +63,7 @@ afterEach(() => {
 });
 
 describe.each([
-  ['history', () => useFareHistory(route, '2027-03')],
+  ['history', () => useFareProjections(route, '2027-03').primary],
   ['calendar', () => useFareCalendar(route)],
 ] as const)('%s archive loading', (_name, useArchive) => {
   const history = _name === 'history';
@@ -78,10 +78,14 @@ describe.each([
   });
   const empty = history ? historyDocument(emptyArchive) : emptyArchive;
   const saved = history ? historyDocument(savedArchive) : savedArchive;
-  // Exercise the real Supabase HTTP adapter with the actual bounded protocol.
+  const expectedSaved = history
+    ? { revision: 'archive', archiveSnapshots: saved.snapshots, health: saved.health }
+    : saved;
+  // Exercise the real Neon HTTP adapter with the actual bounded protocol.
   function response(document: typeof empty | typeof saved) {
     return async (input: RequestInfo | URL) => {
       if (!history) return Response.json(document);
+      if (String(input).endsWith('/read_owner_fare_month_projection')) return Response.json(null);
       const header = { protocolVersion: 1, queryKey: 'a'.repeat(32), revision: '1' };
       if (String(input).endsWith('/read_owner_airfare_history_meta')) {
         const { snapshots, baseline, ...metadata } = document;
@@ -116,9 +120,9 @@ describe.each([
     fetcher.mockImplementation(response(saved));
     await act(() => vi.advanceTimersByTimeAsync(60_000));
     await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(fetcher).toHaveBeenCalledTimes(history ? 5 : 2);
+    expect(fetcher).toHaveBeenCalledTimes(history ? 7 : 2);
     expect(result.current.data?.health.checks).toBe(1);
-    expect(result.current.data).toEqual(saved);
+    expect(result.current.data).toMatchObject(expectedSaved);
     wrapper.client.clear();
   });
 
@@ -134,7 +138,7 @@ describe.each([
     fetcher.mockImplementation(response(saved));
     await act(() => vi.advanceTimersByTimeAsync(500));
     expect(result.current.isSuccess).toBe(true);
-    expect(result.current.data).toEqual(saved);
+    expect(result.current.data).toMatchObject(expectedSaved);
     wrapper.client.clear();
   });
 
@@ -150,7 +154,7 @@ describe.each([
     const second = renderHook(() => useArchive(), { wrapper });
     expect(second.result.current.data).toBeDefined();
     await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(fetcher).toHaveBeenCalledTimes(history ? 2 : 1);
+    expect(fetcher).toHaveBeenCalledTimes(history ? 3 : 1);
     wrapper.client.clear();
   });
 
@@ -161,12 +165,12 @@ describe.each([
     const wrapper = sharedQueryWrapper();
     const { result } = renderHook(() => useArchive(), { wrapper });
     await act(() => vi.advanceTimersByTimeAsync(10));
-    expect(result.current.data).toEqual(saved);
+    expect(result.current.data).toMatchObject(expectedSaved);
     fetcher.mockRejectedValue(new TypeError('Network unavailable'));
     await act(async () => {
       await result.current.refetch();
     });
-    expect(result.current.data).toEqual(saved);
+    expect(result.current.data).toMatchObject(expectedSaved);
     wrapper.client.clear();
   });
 

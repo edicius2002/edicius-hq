@@ -8,7 +8,7 @@ import {
   writeFinanceDocument,
   type FinanceDocumentKey,
 } from '@/features/finance/data/financeDocuments';
-import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
+import { subscribeToAuth } from '@/shared/auth/neonAuth';
 import { createWriteQueue, type WriteQueue, type WriteState } from '@/shared/storage/writeQueue';
 
 const noop = () => undefined;
@@ -44,7 +44,7 @@ export type RemoteStoredDocument<T> = {
 };
 
 /**
- * An optimistic, whole-document Finance store backed directly by Supabase.
+ * An optimistic, whole-document Finance store backed directly by Neon.
  *
  * The revision is deliberately not React state: rendering a newer local value
  * does not mean it has been acknowledged. It changes only when an ordinary

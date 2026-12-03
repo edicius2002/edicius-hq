@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
-vi.mock('@/shared/supabase/client', () => ({ supabase: { rpc } }));
-import { fetchFareCalendar } from '@/features/airfare/data/supabaseAirfare';
+vi.mock('@/shared/data/client', () => ({ dataApi: { rpc } }));
+import { fetchFareCalendar } from '@/features/airfare/data/airfare';
 import { fetchFareCalendar as fetchCalendar } from '@/shared/api/fares';
 
 describe('useFareCalendar transport', () => {

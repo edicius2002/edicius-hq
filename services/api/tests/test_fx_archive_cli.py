@@ -36,8 +36,6 @@ def test_offline_backup_requires_only_local_owner(tmp_path: Path):
         store.import_rows([_row(0)])
     output = tmp_path / "fx-backup.sqlite"
     env = {**os.environ, "LOCAL_DATA_DIR": str(root), "EDICIUS_OWNER_ID": str(OWNER)}
-    env.pop("SUPABASE_SECRET_KEY", None)
-    env.pop("SUPABASE_URL", None)
     run = subprocess.run(
         [sys.executable, str(SCRIPT), "backup", "--output", str(output)],
         capture_output=True,
@@ -65,7 +63,7 @@ def test_cli_import_replay_drain_lock_and_compare(tmp_path: Path, monkeypatch, c
 
     class Cloud:
         owner_id = OWNER
-        _project_url = "https://example.supabase.co"
+        replica_origin = "https://fixture.neon.tech"
 
         def __init__(self):
             self.rows = {row_key(row): row for row in [_row(0), _row(1)]}
@@ -109,7 +107,7 @@ def test_cli_invalid_checkpoint_has_no_payload_or_secret(tmp_path: Path, monkeyp
 
     class Cloud:
         owner_id = OWNER
-        _project_url = "https://example.supabase.co"
+        replica_origin = "https://fixture.neon.tech"
 
         def close(self):
             pass
@@ -123,18 +121,16 @@ def test_cli_invalid_checkpoint_has_no_payload_or_secret(tmp_path: Path, monkeyp
     assert module["main"](["import", "--checkpoint", str(checkpoint)]) == 1
     output = capsys.readouterr()
     assert "private-fx-payload" not in output.out + output.err
-    assert "example.supabase.co" not in output.out + output.err
+    assert "fixture.neon.tech" not in output.out + output.err
 
 
-def test_cli_uses_configured_neon_cloud_without_supabase_credentials(
-    tmp_path: Path, monkeypatch, capsys
-):
+def test_cli_uses_configured_neon_cloud(tmp_path: Path, monkeypatch, capsys):
     module = runpy.run_path(str(SCRIPT))
     globals_ = module["main"].__globals__
 
     class Cloud:
         owner_id = OWNER
-        _project_url = "https://ep-test.neon.tech"
+        replica_origin = "https://ep-test.neon.tech"
 
         def list_fx(self, *, after=None, limit=500):
             return []
@@ -145,8 +141,6 @@ def test_cli_uses_configured_neon_cloud_without_supabase_credentials(
     with Store(tmp_path / "fx" / "outbox.sqlite", OWNER):
         pass
     monkeypatch.setenv("LOCAL_DATA_DIR", str(tmp_path))
-    monkeypatch.delenv("SUPABASE_URL", raising=False)
-    monkeypatch.delenv("SUPABASE_SECRET_KEY", raising=False)
     monkeypatch.setitem(globals_, "new_collector_cloud", Cloud)
     assert module["main"](["compare"]) == 0
     assert "matches" in capsys.readouterr().out

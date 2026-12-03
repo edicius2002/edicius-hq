@@ -4,8 +4,6 @@ import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 
-import { devSessionPlugin } from './dev/devSession';
-
 const rootDir = path.dirname(fileURLToPath(import.meta.url));
 
 /*
@@ -85,7 +83,6 @@ const CSS_INCLUDE = [
   /DepartureChart\.module\.css/,
   /PeriodSwitch\.module\.css/,
   /PriceBandChart\.module\.css/,
-  /FlightTable\.module\.css/,
   // The month strip: six tracks and twelve children are what make it two
   // rows, and the height those two rows cost is what `routesScroll`
   // spends against the map. Neither is observable from the rendered tree.
@@ -139,7 +136,7 @@ const sharedTestOptions = {
 };
 
 export default defineConfig({
-  plugins: [react(), devSessionPlugin()],
+  plugins: [react()],
   envDir: path.resolve(rootDir, '../..'),
   resolve: {
     alias: {
@@ -204,7 +201,7 @@ export default defineConfig({
         test: {
           ...sharedTestOptions,
           name: 'node',
-          include: ['src/**/*.test.ts', 'dev/**/*.test.ts'],
+          include: ['src/**/*.test.ts'],
           exclude: ['**/node_modules/**', '**/dist/**', ...BROWSER_TESTS],
           environment: 'node',
           setupFiles: ['./src/test/setup.node.ts'],

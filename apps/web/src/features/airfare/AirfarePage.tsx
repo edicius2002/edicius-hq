@@ -13,7 +13,6 @@ import { Skeleton } from '@/shared/ui/Skeleton';
 import { useFareProjections } from '@/features/airfare/hooks/useFareProjections';
 import { useFarePreload } from '@/features/airfare/hooks/useFarePreload';
 import { useFareRoutes } from '@/features/airfare/hooks/useFareRoutes';
-import { useHorizonCollection } from '@/features/airfare/hooks/useHorizonCollection';
 import { useRouteCollection } from '@/features/airfare/hooks/useRouteCollection';
 import { useRouteView } from '@/features/airfare/hooks/useRouteView';
 import { bucketKey, periodBounds, type Granularity } from '@/features/airfare/lib/buckets';
@@ -90,9 +89,6 @@ export function AirfarePage() {
   // Manual requests are the only collection state this page presents. The Pi's
   // scheduled pass runs independently and adds no operational chrome here.
   const rowCollection = useRouteCollection();
-  /* Pi-scheduled collection has no browser-triggered horizon pass. */
-  const horizon = useHorizonCollection();
-
   /*
    * Which way each pair's arc flows, and which watch collected most recently.
    *
@@ -114,8 +110,8 @@ export function AirfarePage() {
    * city pair at a time and is fetched for the open route alone, so learning
    * this from the server would be one request per watched route on every page
    * load, to move a dash pattern. What the page *does* already know is the
-   * exact moment a pass it started came to an end — both collection hooks poll
-   * their pass to completion and drop the route from `collecting` when it
+   * exact moment a pass it started came to an end — the collection hook tracks
+   * the request to completion and drops the route from `collecting` when it
    * stops — and that is the only moment in a session when a leg's fares
    * genuinely become newer than the other leg's. So the direction is read off
    * the passes this tab watched, in memory, with no refresh and no extra call.
@@ -145,7 +141,7 @@ export function AirfarePage() {
    */
   const passing = useRef<readonly string[]>([]);
   useEffect(() => {
-    const running = new Set([...rowCollection.collecting, ...horizon.collecting]);
+    const running = new Set(rowCollection.collecting);
     const ended = passing.current.filter((id) => !running.has(id));
     passing.current = [...running];
     if (ended.length === 0) return;
@@ -166,7 +162,7 @@ export function AirfarePage() {
       }
       return { legs, freshest };
     });
-  }, [horizon.collecting, rowCollection.collecting, watchlist.routes]);
+  }, [rowCollection.collecting, watchlist.routes]);
 
   const selected: FareRoute | null =
     watchlist.routes.find((route) => routeId(route) === selectedId) ?? null;
@@ -227,10 +223,6 @@ export function AirfarePage() {
     unavailableMonths,
     fetchedMonths,
   } = useFareProjections(selected, activeMonth);
-  // Beside the archive rather than inside the panel that draws it: the two are
-  // the same kind of thing — one route's data, fetched where the route is
-  // chosen — and the panel stays a component that is handed everything it
-  // draws. `useFareCalendar` records why it is not gated on the open view.
   const calendar = useFareCalendar(selected);
   const historyLoading = selected !== null && history.data === undefined;
 
@@ -570,7 +562,6 @@ export function AirfarePage() {
               const nextId = routeId(next);
               if (nextId !== id) {
                 rowCollection.forget(id);
-                horizon.forget(id);
                 if (selectedId === id) setSelectedId(nextId);
                 setEditingId(nextId);
                 // The new id has no record, so the departure chart is seeded by
@@ -612,7 +603,6 @@ export function AirfarePage() {
               // Transient request state goes with the row. Route ids are
               // content rather than handles, so removing one must forget it.
               rowCollection.forget(id);
-              horizon.forget(id);
               void watchlist.remove(id);
             }}
             /* Adding edits only the owner watch document; the Pi timer collects it. */

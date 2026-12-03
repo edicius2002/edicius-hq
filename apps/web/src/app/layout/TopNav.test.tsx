@@ -12,7 +12,7 @@ const auth = vi.hoisted(() => ({
   signOut: vi.fn(),
 }));
 
-vi.mock('@/shared/auth/supabaseAuth', () => auth);
+vi.mock('@/shared/auth/neonAuth', () => auth);
 
 import { TopNav } from '@/app/layout/TopNav';
 import { EDGE_ZONE, SWIPE_THRESHOLD } from '@/app/layout/TopNav';

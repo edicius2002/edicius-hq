@@ -8,20 +8,18 @@ import { AuthenticatedOwnerContext } from '@/shared/auth/AuthenticatedOwnerConte
 const state = vi.hoisted(() => ({
   month: vi.fn(),
   calendar: vi.fn(),
-  page: vi.fn(),
   empty: [],
   airports: new Map(),
   routes: [{ origin: 'AQP', destination: 'LIM', months: ['2027-01', '2027-02'], currency: 'USD' }],
 }));
-vi.mock('@/shared/auth/supabaseAuth', () => ({
+vi.mock('@/shared/auth/neonAuth', () => ({
   subscribeToAuth: (cb: (event: string, session: unknown) => void) => {
     cb('INITIAL_SESSION', { user: { id: 'owner' } });
     return () => {};
   },
 }));
-vi.mock('./data/supabaseAirfare', () => ({
+vi.mock('./data/airfare', () => ({
   fetchFareMonthProjection: state.month,
-  fetchFareFlightPage: state.page,
 }));
 vi.mock('@/shared/api/fares', () => ({ fetchFareCalendar: state.calendar }));
 vi.mock('./hooks/useFareRoutes', () => ({
@@ -33,9 +31,6 @@ vi.mock('./hooks/useRouteCollection', () => ({
     notices: state.empty,
     progress: new Map(),
   }),
-}));
-vi.mock('./hooks/useHorizonCollection', () => ({
-  useHorizonCollection: () => ({ collecting: state.empty }),
 }));
 vi.mock('./hooks/useAirports', () => ({ useAirports: () => ({ data: state.airports }) }));
 vi.mock('./ui/RouteMap', () => ({ RouteMap: () => <div /> }));
@@ -123,7 +118,6 @@ it('prepares both charts before selection and renders them without another fresh
   expect(state.month).toHaveBeenCalledTimes(2);
   expect(state.calendar).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole('table')).not.toBeInTheDocument();
-  expect(state.page).not.toHaveBeenCalled();
   unmount();
   client.clear();
 });

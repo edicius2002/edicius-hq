@@ -20,8 +20,8 @@ const { readRemoteDocument, writeRemoteDocument, authListeners } = vi.hoisted(()
   >(),
 }));
 
-vi.mock('@/shared/storage/supabaseStorage', () => ({ readRemoteDocument, writeRemoteDocument }));
-vi.mock('@/shared/auth/supabaseAuth', () => ({
+vi.mock('@/shared/storage/remoteDocuments', () => ({ readRemoteDocument, writeRemoteDocument }));
+vi.mock('@/shared/auth/neonAuth', () => ({
   subscribeToAuth: (
     listener: (event: string, session: { user: { id: string } } | null) => void,
   ) => {

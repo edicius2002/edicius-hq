@@ -1,4 +1,4 @@
-"""Load the selected Supabase tables into a specified empty Neon branch.
+"""Load the selected source tables into a specified empty Neon branch.
 
 This is an inventory and import rehearsal, not a production migration. It
 requires private pg_dump files and an ignored Neon branch env file. It never
@@ -82,7 +82,7 @@ def run(schema_dump: Path, data_dump: Path, env_file: Path, target_branch: str) 
     missing = TABLES - table_ddl.keys()
     if missing:
         raise ValueError("missing table definitions")
-    # A source default relies on Supabase Auth; all imported rows supply owner_id.
+    # A source default requires an authenticated source session; all imported rows supply owner_id.
     table_ddl["seace_exclusions"] = table_ddl["seace_exclusions"].replace(
         ' DEFAULT "auth"."uid"()', ""
     )

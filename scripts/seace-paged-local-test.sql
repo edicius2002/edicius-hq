@@ -1,5 +1,5 @@
--- Minimal local PostgreSQL fixture for running supabase/tests/seace_paged_read.sql
--- when the full Supabase stack is unavailable. Create a fresh isolated database,
+-- Minimal local PostgreSQL fixture for running database/tests/seace_paged_read.sql
+-- when the full schema is unavailable. Create a fresh isolated database,
 -- apply this file, then apply the SEACE paged-read migration and test file.
 do $$
 begin

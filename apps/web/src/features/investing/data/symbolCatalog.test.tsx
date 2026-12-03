@@ -7,8 +7,8 @@ const { select, neq, maybeSingle } = vi.hoisted(() => ({
   neq: vi.fn(),
   maybeSingle: vi.fn(),
 }));
-vi.mock('@/shared/supabase/client', () => ({
-  supabase: { from: () => ({ select }) },
+vi.mock('@/shared/data/client', () => ({
+  dataApi: { from: () => ({ select }) },
 }));
 
 const apple = { symbol: 'AAPL', name: 'Apple', kind: 'equity', exchange: 'Nasdaq' };

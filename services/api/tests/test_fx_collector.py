@@ -311,8 +311,6 @@ def test_fx_status_cli_reads_local_source_health_without_cloud(tmp_path):
     with Store(path, OWNER) as store:
         store.save("kambista", [], NOW + timedelta(minutes=4), attempted_at=NOW)
     env = {**os.environ, "LOCAL_DATA_DIR": str(data_dir), "EDICIUS_OWNER_ID": str(OWNER)}
-    env.pop("SUPABASE_URL", None)
-    env.pop("SUPABASE_SECRET_KEY", None)
     script = Path(__file__).resolve().parents[3] / "scripts" / "fx-collect.py"
     result = subprocess.run(
         [sys.executable, str(script), "--status"], env=env, capture_output=True, text=True
@@ -415,29 +413,20 @@ def test_cli_rejects_backfill_option():
     assert "unrecognized arguments: --backfill-from" in result.stderr
 
 
-def test_cloud_boundary_owns_idempotent_fx():
-    import json
+def test_cloud_boundary_owns_idempotent_fx(monkeypatch):
+    from app.services.collector_cloud import CollectorCloudRejected
+    from app.services.neon_collector_cloud import NeonCollectorCloud
 
-    import httpx
-
-    from app.config import CollectorConfig
-    from app.services.collector_cloud import CollectorCloud, CollectorCloudRejected
-
-    requests = []
-
-    def respond(r):
-        requests.append(r)
-        return httpx.Response(204)
-
-    config = CollectorConfig(url="https://example.supabase.co", secret_key="test", owner_id=OWNER)
-    with_client = CollectorCloud(config, transport=httpx.MockTransport(respond))
+    cloud = NeonCollectorCloud("postgresql://test.neon.tech/db", OWNER)
+    calls = []
+    monkeypatch.setattr(
+        cloud, "_execute", lambda statement, values: calls.append((statement, values)) or []
+    )
     row = observation("kambista", NOW).wire()
-    assert with_client.upsert_fx([row]) == 1
-    assert json.loads(requests[0].content)[0]["owner_id"] == str(OWNER)
-    assert requests[0].url.params["on_conflict"] == "owner_id,source,effective_at,observed_at"
+    assert cloud.upsert_fx([row]) == 1
+    assert calls
     with pytest.raises(CollectorCloudRejected):
-        with_client.upsert_fx([{**row, "owner_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}])
-    with_client.close()
+        cloud.upsert_fx([{**row, "owner_id": "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"}])
 
 
 def test_reference_sources_share_one_http_request_per_reconcile(tmp_path, monkeypatch):

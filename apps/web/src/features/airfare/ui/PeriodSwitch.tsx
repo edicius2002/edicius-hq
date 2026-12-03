@@ -13,7 +13,7 @@ type PeriodSwitchProps = {
   onChange: (granularity: Granularity) => void;
 };
 
-/** Selects the period shown in the departure chart and flight table. */
+/** Selects the period shown in the departure chart. */
 export function PeriodSwitch({ granularity, onChange }: PeriodSwitchProps) {
   return (
     <div className={styles.switch} role="group" aria-label="How much time one period covers">

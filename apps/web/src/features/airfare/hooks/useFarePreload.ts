@@ -1,7 +1,7 @@
 import { useContext, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
-import { subscribeToAuth } from '@/shared/auth/supabaseAuth';
+import { subscribeToAuth } from '@/shared/auth/neonAuth';
 import { AuthenticatedOwnerContext } from '@/shared/auth/AuthenticatedOwnerContext';
 import { createFarePreloader } from '../data/farePreloader';
 import type { FareRoute } from '../data/fareRoutes';

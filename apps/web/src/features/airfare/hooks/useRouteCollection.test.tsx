@@ -6,21 +6,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AirfareRequest } from '@/features/airfare/data/airfareRequests';
 import { routeId } from '@/features/airfare/data/fareRoutes';
 
-const api = vi.hoisted(() => {
-  let receive: ((request: unknown) => void) | undefined;
-  const dispose = vi.fn();
-  return {
-    enqueueAirfareRequest: vi.fn(),
-    fetchActiveAirfareRequests: vi.fn(),
-    fetchAirfareRequest: vi.fn(),
-    subscribeAirfareRequests: vi.fn((callback: (request: unknown) => void) => {
-      receive = callback;
-      return dispose;
-    }),
-    emit: (request: unknown) => receive?.(request),
-    dispose,
-  };
-});
+const api = vi.hoisted(() => ({
+  enqueueAirfareRequest: vi.fn(),
+  fetchActiveAirfareRequests: vi.fn(),
+  fetchAirfareRequest: vi.fn(),
+}));
+
+async function poll(row: AirfareRequest, elapsed = 5_000) {
+  const active = row.status === 'queued' || row.status === 'running';
+  api.fetchActiveAirfareRequests.mockResolvedValue(active ? [row] : []);
+  api.fetchAirfareRequest.mockResolvedValue(row);
+  await act(async () => void (await vi.advanceTimersByTimeAsync(elapsed)));
+}
 
 vi.mock('@/features/airfare/data/airfareRequests', () => api);
 
@@ -62,7 +59,7 @@ function setup() {
 
 afterEach(() => {
   vi.useRealTimers();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
 });
 
 describe('useRouteCollection', () => {
@@ -77,16 +74,16 @@ describe('useRouteCollection', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
     expect(api.fetchActiveAirfareRequests).toHaveBeenCalledTimes(1);
 
-    act(() => api.emit(request()));
+    await poll(request(), 55_000);
     expect(result.current.collecting).toEqual([MONTH_KEY]);
     await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
-    expect(api.fetchActiveAirfareRequests).toHaveBeenCalledTimes(2);
-
-    act(() => api.emit(request({ status: 'failed' })));
-    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
-    expect(api.fetchActiveAirfareRequests).toHaveBeenCalledTimes(2);
-    await act(async () => void (await vi.advanceTimersByTimeAsync(55_000)));
     expect(api.fetchActiveAirfareRequests).toHaveBeenCalledTimes(3);
+
+    await poll(request({ status: 'failed' }));
+    await act(async () => void (await vi.advanceTimersByTimeAsync(5_000)));
+    expect(api.fetchActiveAirfareRequests).toHaveBeenCalledTimes(4);
+    await act(async () => void (await vi.advanceTimersByTimeAsync(55_000)));
+    expect(api.fetchActiveAirfareRequests).toHaveBeenCalledTimes(5);
   });
 
   it('keeps simultaneous months of one route independent', async () => {
@@ -135,24 +132,28 @@ describe('useRouteCollection', () => {
   });
 
   it('keeps a new submission visible when an old request event arrives late', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     api.fetchActiveAirfareRequests.mockResolvedValue([]);
     api.enqueueAirfareRequest.mockImplementation(() => new Promise(() => {}));
     const { result, unmount } = setup();
+    await act(async () => {});
     await waitFor(() => expect(api.fetchActiveAirfareRequests).toHaveBeenCalled());
 
-    act(() => api.emit(request({ status: 'running' })));
-    act(() => api.emit(request({ status: 'complete' })));
-    act(() => result.current.collect(ROUTE, '2026-11'));
+    await poll(request({ status: 'running' }), 60_000);
+    await poll(request({ status: 'complete' }));
+    await act(async () => result.current.collect(ROUTE, '2026-11'));
     expect(result.current.progress.get(MONTH_KEY)?.stage).toBe('submitting');
 
-    act(() => api.emit(request({ status: 'running' })));
+    await poll(request({ status: 'running' }));
     expect(result.current.progress.get(MONTH_KEY)?.stage).toBe('submitting');
     unmount();
   });
 
   it('adopts an active request and maps queued, collecting, and syncing progress', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     api.fetchActiveAirfareRequests.mockResolvedValue([request()]);
     const { result, unmount } = setup();
+    await act(async () => {});
 
     await waitFor(() => expect(result.current.collecting).toEqual([MONTH_KEY]));
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
@@ -161,13 +162,11 @@ describe('useRouteCollection', () => {
       total: null,
     });
 
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'collecting', completed: 2, total: 5 },
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'collecting', completed: 2, total: 5 },
+      }),
     );
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
       stage: 'collecting',
@@ -175,13 +174,11 @@ describe('useRouteCollection', () => {
       total: 5,
     });
 
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'syncing', completed: 3, total: 5 },
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'syncing', completed: 3, total: 5 },
+      }),
     );
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
       stage: 'syncing',
@@ -189,13 +186,11 @@ describe('useRouteCollection', () => {
       total: 5,
     });
     // A late row cannot make a known sync denominator disappear.
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'syncing', completed: 3, total: null },
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'syncing', completed: 3, total: null },
+      }),
     );
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
       stage: 'syncing',
@@ -203,31 +198,29 @@ describe('useRouteCollection', () => {
       total: 5,
     });
     unmount();
-    expect(api.dispose).toHaveBeenCalledOnce();
   });
 
-  it('keeps the newest database progress when Realtime and polling arrive out of order', async () => {
+  it('keeps the newest database progress when polled results arrive out of order', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     api.fetchActiveAirfareRequests.mockResolvedValue([]);
     const { result, unmount } = setup();
+    await act(async () => {});
     await waitFor(() => expect(api.fetchActiveAirfareRequests).toHaveBeenCalled());
 
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'collecting', completed: 4, total: 5 },
-          updatedAt: '2026-09-19T12:02:00.000Z',
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'collecting', completed: 4, total: 5 },
+        updatedAt: '2026-09-19T12:02:00.000Z',
+      }),
+      60_000,
     );
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'collecting', completed: 1, total: 5 },
-          updatedAt: '2026-09-19T12:01:00.000Z',
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'collecting', completed: 1, total: 5 },
+        updatedAt: '2026-09-19T12:01:00.000Z',
+      }),
     );
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
       stage: 'collecting',
@@ -235,14 +228,12 @@ describe('useRouteCollection', () => {
       total: 5,
     });
 
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'collecting', completed: 4, total: null },
-          updatedAt: '2026-09-19T12:02:00.000Z',
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'collecting', completed: 4, total: null },
+        updatedAt: '2026-09-19T12:02:00.000Z',
+      }),
     );
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
       stage: 'collecting',
@@ -250,14 +241,12 @@ describe('useRouteCollection', () => {
       total: 5,
     });
 
-    act(() =>
-      api.emit(
-        request({
-          status: 'running',
-          progress: { stage: 'syncing', completed: 0, total: null },
-          updatedAt: '2026-09-19T12:03:00.000Z',
-        }),
-      ),
+    await poll(
+      request({
+        status: 'running',
+        progress: { stage: 'syncing', completed: 0, total: null },
+        updatedAt: '2026-09-19T12:03:00.000Z',
+      }),
     );
     expect(result.current.progress.get(MONTH_KEY)).toEqual({
       stage: 'syncing',
@@ -267,7 +256,7 @@ describe('useRouteCollection', () => {
     unmount();
   });
 
-  it('recovers collection and sync percentages by polling when Realtime is unavailable', async () => {
+  it('recovers collection and sync percentages by polling', async () => {
     vi.useFakeTimers();
     api.fetchActiveAirfareRequests
       .mockResolvedValueOnce([request()])
@@ -309,13 +298,15 @@ describe('useRouteCollection', () => {
   });
 
   it('enqueues once, shows accepted/success notices, and invalidates completed data once', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     api.fetchActiveAirfareRequests.mockResolvedValue([]);
     api.enqueueAirfareRequest.mockResolvedValue(request());
     const { client, result } = setup();
+    await act(async () => {});
     const invalidate = vi.spyOn(client, 'invalidateQueries');
     await waitFor(() => expect(api.fetchActiveAirfareRequests).toHaveBeenCalled());
 
-    act(() => result.current.collect(ROUTE, '2026-11'));
+    await act(async () => result.current.collect(ROUTE, '2026-11'));
     await waitFor(() => expect(api.enqueueAirfareRequest).toHaveBeenCalledOnce());
     await waitFor(() => expect(result.current.notices[0]?.kind).toBe('accepted'));
     expect(result.current.notices[0]?.routeId).toBe(ROW_ID);
@@ -335,23 +326,19 @@ describe('useRouteCollection', () => {
         synced: true,
       },
     });
-    act(() => {
-      api.emit(complete);
-      api.emit(complete);
-    });
+    await poll(complete);
+    await poll(complete, 60_000);
     await waitFor(() => expect(result.current.notices[0]?.kind).toBe('success'));
 
     for (const queryKey of [
       ['fares', 'latestRequest', 'LIM', 'CUZ', '2026-11'],
-      ['fares', 'history', 'LIM', 'CUZ'],
       ['fares', 'projection', 'LIM', 'CUZ'],
-      ['fares', 'flightPage', 'LIM', 'CUZ'],
       ['fares', 'calendar', 'LIM', 'CUZ'],
       ['fares', 'airports'],
     ]) {
       expect(invalidate).toHaveBeenCalledWith({ queryKey });
     }
-    expect(invalidate).toHaveBeenCalledTimes(6);
+    expect(invalidate).toHaveBeenCalledTimes(4);
     expect(result.current.collecting).toEqual([]);
   });
 
@@ -375,10 +362,8 @@ describe('useRouteCollection', () => {
     expect(result.current.notices[0]?.text).not.toContain('provider_secret_detail');
 
     const expiring = request({ requestId: '22222222-2222-4222-8222-222222222222' });
-    act(() => {
-      api.emit(expiring);
-      api.emit({ ...expiring, status: 'expired' });
-    });
+    await poll(expiring, 60_000);
+    await poll({ ...expiring, status: 'expired' });
     expect(result.current.notices.at(-1)?.text).toBe('Collection request expired. Try again.');
   });
 
@@ -402,26 +387,25 @@ describe('useRouteCollection', () => {
     expect(result.current.progress.has(MONTH_KEY)).toBe(false);
     expect(result.current.notices.at(-1)?.text).toBe('Collection request expired. Try again.');
 
-    act(() =>
-      api.emit(
-        request({
-          status: 'complete',
-          expiresAt: '2026-09-19T12:00:01.000Z',
-          result: {
-            origin: 'LIM',
-            destination: 'CUZ',
-            month: '2026-11',
-            lookedAt: 3,
-            changed: 2,
-            failed: 0,
-            skipped: 0,
-            synced: true,
-          },
-        }),
-      ),
+    await poll(
+      request({
+        status: 'complete',
+        expiresAt: '2026-09-19T12:00:01.000Z',
+        result: {
+          origin: 'LIM',
+          destination: 'CUZ',
+          month: '2026-11',
+          lookedAt: 3,
+          changed: 2,
+          failed: 0,
+          skipped: 0,
+          synced: true,
+        },
+      }),
+      60_000,
     );
     expect(result.current.notices.at(-1)?.kind).toBe('success');
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(5);
   });
 
   it('checks the database at local expiry so a missed completion still refreshes fares', async () => {
@@ -462,7 +446,7 @@ describe('useRouteCollection', () => {
     await act(async () => void (await vi.advanceTimersByTimeAsync(1_001)));
     expect(api.fetchAirfareRequest).toHaveBeenCalledWith(REQUEST_ID);
     expect(result.current.notices.at(-1)?.kind).toBe('success');
-    expect(invalidate).toHaveBeenCalledTimes(7);
+    expect(invalidate).toHaveBeenCalledTimes(5);
   });
 
   it('forgets all state belonging to a removed route', async () => {

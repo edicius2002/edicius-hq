@@ -6,7 +6,7 @@ import { createAppBrowserRouter } from '@/app/router/createAppRouter';
 import { LoginScreen } from '@/features/auth/LoginScreen';
 import { NeonPasskeyTrial } from '@/features/auth/NeonPasskeyTrial';
 import { PriceAlertsWatcher } from '@/features/investing/PriceAlertsWatcher';
-import { useSupabaseSession } from '@/shared/auth/useSupabaseSession';
+import { useSession } from '@/shared/auth/useSession';
 import { AuthenticatedOwnerContext } from '@/shared/auth/AuthenticatedOwnerContext';
 import { ToastHost } from '@/shared/ui/ToastHost';
 import { PageLoader } from '@/shared/ui/PageLoader';
@@ -21,7 +21,7 @@ export function App() {
 }
 
 function MainApp() {
-  const { status, ownerId, retry } = useSupabaseSession();
+  const { status, ownerId, retry } = useSession();
 
   return (
     <AppErrorBoundary>

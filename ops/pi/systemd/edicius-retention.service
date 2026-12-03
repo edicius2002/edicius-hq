@@ -1,5 +1,5 @@
 [Unit]
-Description=Prune terminal Edicius Supabase operational history
+Description=Prune terminal Edicius Neon operational history
 Wants=network-online.target
 After=network-online.target
 

@@ -3,9 +3,9 @@
 from fastapi import HTTPException, Request, status
 
 from app.config import api_jwt_config
-from app.services.supabase_jwt import AuthenticatedUser, SupabaseJwtVerifier, SupabaseTokenError
+from app.services.access_token import AccessTokenVerifier, AuthenticatedUser, InvalidAccessToken
 
-_verifier: SupabaseJwtVerifier | None = None
+_verifier: AccessTokenVerifier | None = None
 
 
 def _unauthenticated() -> HTTPException:
@@ -25,12 +25,12 @@ def bearer_token(request: Request) -> str:
     return token.strip()
 
 
-def configured_verifier() -> SupabaseJwtVerifier:
+def configured_verifier() -> AccessTokenVerifier:
     """Build the process-wide verifier only after the exact issuer is validated."""
     global _verifier
     if _verifier is None:
         config = api_jwt_config()
-        _verifier = SupabaseJwtVerifier(
+        _verifier = AccessTokenVerifier(
             issuer=config.issuer,
             audience=config.audience,
             jwks_url=config.jwks_url,
@@ -46,7 +46,7 @@ def require_session(request: Request) -> AuthenticatedUser:
         raise _unauthenticated()
     try:
         return configured_verifier().verify(token)
-    except SupabaseTokenError as error:
+    except InvalidAccessToken as error:
         raise _unauthenticated() from error
 
 

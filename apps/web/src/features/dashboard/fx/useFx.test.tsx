@@ -11,18 +11,14 @@ const mocks = vi.hoisted(() => ({
   subscribe: vi.fn(),
   latest: vi.fn(),
   history: vi.fn(),
-  observe: vi.fn(),
-  closed: vi.fn(),
 }));
-vi.mock('@/shared/auth/supabaseAuth', () => ({ subscribeToAuth: mocks.subscribe }));
+vi.mock('@/shared/auth/neonAuth', () => ({ subscribeToAuth: mocks.subscribe }));
 vi.mock('./data', () => ({
   fetchLatest: mocks.latest,
   fetchHistory: mocks.history,
-  subscribeFxObservations: mocks.observe,
 }));
 import { useFx } from './useFx';
 let emit: (event: string, session: { user: { id: string } } | null) => void;
-const changes = new Map<string, () => void>();
 const row = {
   owner_id: 'A',
   source: 'kambista',
@@ -43,20 +39,12 @@ function mount() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
-  changes.clear();
   mocks.subscribe.mockImplementation((callback) => {
     emit = callback;
     return () => {};
   });
   mocks.latest.mockResolvedValue([row]);
   mocks.history.mockResolvedValue({ points: [row], aggregation: 'observations' });
-  mocks.observe.mockImplementation((owner: string, onChange: () => void) => {
-    changes.set(owner, onChange);
-    return () => {
-      changes.delete(owner);
-      mocks.closed(owner);
-    };
-  });
 });
 afterEach(() => {
   cleanup();
@@ -122,37 +110,6 @@ it('cancels old reads and never exposes late responses after sign-out', async ()
   expect(mocks.latest).toHaveBeenCalledOnce();
   expect(mocks.history).toHaveBeenCalledOnce();
 });
-it('refetches latest and history on a capture, then closes the channel on owner change and unmount', async () => {
-  const { unmount } = mount();
-  act(() => emit('INITIAL_SESSION', { user: { id: 'A' } }));
-  await waitFor(() => expect(mocks.history).toHaveBeenCalledOnce());
-  expect(mocks.observe).toHaveBeenCalledWith('A', expect.any(Function));
-  mocks.latest.mockResolvedValue([{ ...row, observed_at: '2026-09-29T14:51:00Z' }]);
-  act(() => changes.get('A')!());
-  await waitFor(() => expect(mocks.latest).toHaveBeenCalledTimes(2));
-  await waitFor(() => expect(mocks.history).toHaveBeenCalledTimes(2));
-  act(() => emit('SIGNED_IN', { user: { id: 'B' } }));
-  await waitFor(() => expect(mocks.observe).toHaveBeenCalledWith('B', expect.any(Function)));
-  expect(mocks.closed).toHaveBeenCalledWith('A');
-  expect(changes.has('A')).toBe(false);
-  unmount();
-  expect(mocks.closed).toHaveBeenCalledWith('B');
-  expect(changes.has('B')).toBe(false);
-});
-it('coalesces a burst of captures from one collector pass into a single refresh', async () => {
-  mount();
-  act(() => emit('INITIAL_SESSION', { user: { id: 'A' } }));
-  await waitFor(() => expect(mocks.history).toHaveBeenCalledOnce());
-  mocks.latest.mockResolvedValue([{ ...row, observed_at: '2026-09-29T14:51:00Z' }]);
-  act(() => {
-    for (let row = 0; row < 25; row += 1) changes.get('A')!();
-  });
-  await waitFor(() => expect(mocks.latest).toHaveBeenCalledTimes(2));
-  await new Promise((resolve) => setTimeout(resolve, 600));
-  expect(mocks.latest).toHaveBeenCalledTimes(2);
-  expect(mocks.history).toHaveBeenCalledTimes(2);
-});
-
 it('retains fresh FX when leaving and returning to the dashboard', async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: 30_000 } },

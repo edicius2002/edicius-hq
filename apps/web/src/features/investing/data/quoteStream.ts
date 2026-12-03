@@ -1,23 +1,6 @@
 import type { Quote } from '@/shared/api/market';
-import { isNeonBackend } from '@/shared/backend';
-import {
-  subscribeMarketUpdates,
-  ticksFromPayload,
-  liveBarsFromPayload,
-  type QuoteSubscriptionStatus,
-} from '@/features/investing/data/supabaseMarket';
+import { ticksFromPayload, liveBarsFromPayload } from '@/features/investing/data/market';
 import type { LiveBarUpdate } from './liveBars';
-
-/**
- * Live prices, pushed rather than asked for.
- *
- * Owner-private ticks arrive over Supabase Realtime Broadcast. Nothing in this
- * file names a provider; the worker is the only upstream-facing component.
- *
- * **This does not replace polling.** A tick is a trade, so a symbol that does
- * not trade says nothing, and a tick never carries a previous close. The sweep
- * is still what a row is built from; this only moves the price on top of it.
- */
 
 /** What the API sends: deliberately thinner than a quote. */
 export type Tick = {
@@ -108,84 +91,7 @@ export type QuoteStreamOptions = {
   onBars?: (bars: LiveBarUpdate[]) => void;
   onOpen?: () => void;
   onError?: () => void;
-  /** Injected in tests; Supabase Realtime otherwise. */
-  subscribe?: (
-    onTicks: (ticks: Tick[]) => void,
-    onBars: (bars: LiveBarUpdate[]) => void,
-    onStatus: (status: QuoteSubscriptionStatus) => void,
-  ) => () => void;
 };
-
-/**
- * Opens the stream and returns the function that closes it.
- *
- * Batches are handed on unchanged: the API already coalesces to one message per
- * symbol per interval, and the caller decides how often to render.
- */
-export function openQuoteStream(symbols: string[], options: QuoteStreamOptions): () => void {
-  if (!symbols.length) return () => {};
-  if (isNeonBackend && !options.subscribe) {
-    if (import.meta.env.VITE_MARKET_LIVE_ENABLED !== 'true') return () => {};
-    return openNeonStream(symbols, options);
-  }
-  let terminated = false;
-  let close: (() => void) | undefined;
-  let retry: ReturnType<typeof setTimeout> | undefined;
-  let attempt = 0;
-  let generation = 0;
-  const stop = () => {
-    if (terminated) return;
-    terminated = true;
-    if (retry) clearTimeout(retry);
-    close?.();
-  };
-  const wanted = new Set(symbols.map((symbol) => symbol.trim().toUpperCase()));
-  const reconnect = () => {
-    if (terminated || retry) return;
-    generation++;
-    close?.();
-    close = undefined;
-    options.onError?.();
-    const delay = Math.min(1000 * 2 ** Math.min(attempt++, 5), 30_000);
-    retry = setTimeout(() => {
-      retry = undefined;
-      connect();
-    }, delay);
-  };
-  const connect = () => {
-    if (terminated) return;
-    const current = ++generation;
-    try {
-      const dispose = (options.subscribe ?? subscribeMarketUpdates)(
-        (ticks) => {
-          if (terminated || current !== generation) return;
-          const incoming = ticks.filter((tick) => wanted.has(tick.symbol));
-          if (incoming.length) options.onTicks(incoming);
-        },
-        (bars) => {
-          if (terminated || current !== generation) return;
-          const incoming = bars.filter((bar) => wanted.has(bar.symbol));
-          if (incoming.length) options.onBars?.(incoming);
-        },
-        (status) => {
-          if (terminated || current !== generation) return;
-          if (status === 'SUBSCRIBED') {
-            attempt = 0;
-            options.onOpen?.();
-            return;
-          }
-          reconnect();
-        },
-      );
-      if (terminated || current !== generation) dispose();
-      else close = dispose;
-    } catch {
-      reconnect();
-    }
-  };
-  connect();
-  return stop;
-}
 
 function readEvent(event: MessageEvent<unknown>): unknown {
   if (typeof event.data !== 'string') return null;
@@ -196,7 +102,8 @@ function readEvent(event: MessageEvent<unknown>): unknown {
   }
 }
 
-function openNeonStream(symbols: string[], options: QuoteStreamOptions): () => void {
+export function openQuoteStream(symbols: string[], options: QuoteStreamOptions): () => void {
+  if (!symbols.length || import.meta.env.VITE_MARKET_LIVE_ENABLED !== 'true') return () => {};
   const sources: EventSource[] = [];
   const ready = new Set<EventSource>();
   let retry: ReturnType<typeof setTimeout> | undefined;

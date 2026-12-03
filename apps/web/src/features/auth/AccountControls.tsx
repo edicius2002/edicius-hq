@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { registerPasskey, signOut } from '@/shared/auth/supabaseAuth';
+import { registerPasskey, signOut } from '@/shared/auth/neonAuth';
 import { Button } from '@/shared/ui/Button';
 
 import styles from './AccountControls.module.css';

@@ -28,8 +28,7 @@ export type { ClientBox, PlotSize };
  * actually is in the units the drawing is drawn in, which period that is
  * nearest, what that period actually holds, and where a label can sit without
  * hanging off the edge of the plot. The component does the drawing and the
- * event handling; everything a test would want to assert about is here, for the
- * same reason `flightTable.ts` and `series.ts` are.
+ * event handling. The coordinate calculations can be tested independently.
  */
 
 /* ------------------------------------------ the pointer, in view units -- */

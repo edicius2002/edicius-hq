@@ -1,29 +1,15 @@
-import { apiRequest } from '@/shared/api/http';
 import {
-  fetchAirports as fetchSupabaseAirports,
-  fetchFareCalendar as fetchSupabaseFareCalendar,
-  fetchFareHistory as fetchSupabaseFareHistory,
-  searchAirports as searchSupabaseAirports,
-} from '@/features/airfare/data/supabaseAirfare';
+  fetchAirports as fetchNeonAirports,
+  fetchFareCalendar as fetchNeonFareCalendar,
+  fetchFareHistory as fetchNeonFareHistory,
+  searchAirports as searchNeonAirports,
+} from '@/features/airfare/data/airfare';
 
 /**
  * Airfare prices — Path B, and the same rule as `market.ts`: which upstream
  * answered is the API's business. Nothing here names a provider, and nothing
  * that imports it can tell one from another except by reading `source` back.
  */
-
-/**
- * A live search paces itself against an upstream that is neither documented nor
- * fast, so the default 5s deadline would abort it while the server was still
- * working.
- *
- * There was a five-minute companion to this for `/collect`, and it is gone with
- * 12.210 — that deadline was what decided how much of a watchlist one press
- * could cover, because forty paced requests was as much as would fit inside it.
- * A press that starts a pass and returns needs no more patience than any other
- * call.
- */
-const FARES_TIMEOUT_MS = 20_000;
 
 export type FareOffer = {
   /** Marketing carrier, IATA. */
@@ -212,117 +198,6 @@ export type FareCalendarResponse = {
   health: WatchHealth;
 };
 
-export type FareSearchResponse = {
-  origin: string;
-  destination: string;
-  flightDate: string;
-  returnDate: string | null;
-  source: string;
-  offers: FareOffer[];
-};
-
-/** One route's outcome in a collection pass — including the ones that failed. */
-export type CollectRouteResult = {
-  origin: string;
-  destination: string;
-  flightDate: string;
-  returnDate: string | null;
-  ok: boolean;
-  /** Whether this look wrote a snapshot. False when the board had not moved. */
-  changed: boolean;
-  /** Days of provider history folded in — non-zero only on a first look. */
-  seeded: number;
-  offers: number;
-  cheapest: number | null;
-  currency: string | null;
-  errorCode: string | null;
-  errorMessage: string | null;
-};
-
-/**
- * One departure the pass decided not to poll, and why.
- *
- * `what` is `LIM-SCL 2027-03-09` — a sentence for a human rather than a key.
- * Routinely the longer of the two lists since a watched month expands to
- * thirty-one departures and a daily cadence polls one of them at a time.
- */
-export type SkippedRoute = {
-  what: string;
-  reason: string;
-};
-
-/**
- * How far a collection pass has got — 12.210.
- *
- * `idle` is a machine that has never collected, which is an ordinary state and
- * not a failure. `failed` is the pass itself falling over; a route the provider
- * refused is not that, and travels in `results` with its own reason.
- */
-export type CollectState = 'idle' | 'running' | 'finished' | 'failed';
-
-/**
- * A collection pass, finished or not — 12.210.
- *
- * One shape answers both the press that starts a pass and every poll that
- * follows it, which is why `describeCollection` can stay the function it was:
- * `results` and `skipped` mean exactly what they always meant, and the fields
- * above them describe a pass that is still going.
- */
-export type CollectResponse = {
-  state: CollectState;
-  /** Null only while `state` is `idle`. */
-  startedAt: string | null;
-  /** Null until the pass ends. */
-  finishedAt: string | null;
-  source: string;
-  /**
-   * What this pass covers, as `ARI-SCL 2027-03`. A press whose own route is
-   * missing from here met a pass that was already running and was answered
-   * with that one rather than served with its own — the row has no other way
-   * to tell, and a row that reported somebody else's pass as its own would be
-   * the quietest possible lie.
-   */
-  watching: string[];
-  /** How many departures the pass means to poll. Null until the plan is settled. */
-  polling: number | null;
-  /** How many have come back so far. */
-  completed: number;
-  collected: number;
-  changed: number;
-  failed: number;
-  results: CollectRouteResult[];
-  /** Departures deliberately not polled, and why. */
-  skipped: SkippedRoute[];
-  /** Why the pass fell over, when it did. */
-  error: string | null;
-};
-
-/** One watched route as `POST /collect` takes it: a city pair and a month. */
-export type RouteRequest = {
-  origin: string;
-  destination: string;
-  /** `YYYY-MM`. The server expands it into the departures inside it. */
-  month: string;
-  /*
-   * `focusDate` was here and is gone from both sides at once — 12.266. It was
-   * the one reading preference this client ever sent a collector, and the only
-   * thing the collector did with it was keep that day first when a pass ran out
-   * of budget. With no focus in the model nothing can set it, so the field and
-   * the ordering it fed went together rather than one of them becoming a
-   * branch the other could no longer reach.
-   */
-  currency?: string;
-};
-
-/** One route on one day, as a live search takes it. */
-export type SearchRequest = {
-  origin: string;
-  destination: string;
-  flightDate: string;
-  returnDate?: string | null;
-  currency?: string;
-};
-
 export function fetchFareHistory(
   origin: string,
   destination: string,
@@ -334,7 +209,7 @@ export function fetchFareHistory(
     signal?: AbortSignal;
   } = {},
 ): Promise<FareHistoryResponse> {
-  return fetchSupabaseFareHistory(origin, destination, options);
+  return fetchNeonFareHistory(origin, destination, options);
 }
 
 /**
@@ -351,7 +226,7 @@ export function fetchFareCalendar(
   destination: string,
   options: { signal?: AbortSignal } = {},
 ): Promise<FareCalendarResponse> {
-  return fetchSupabaseFareCalendar(origin, destination, options.signal);
+  return fetchNeonFareCalendar(origin, destination, options.signal);
 }
 
 /**
@@ -365,7 +240,7 @@ export function fetchAirports(
   codes: readonly string[] = [],
   options: { signal?: AbortSignal } = {},
 ): Promise<{ airports: Airport[] }> {
-  return fetchSupabaseAirports(codes, options);
+  return fetchNeonAirports(codes, options);
 }
 
 /** One airport a search box can offer. */
@@ -392,247 +267,5 @@ export function searchAirports(
   query: string,
   options: { limit?: number; signal?: AbortSignal } = {},
 ): Promise<{ query: string; matches: AirportMatch[] }> {
-  return searchSupabaseAirports(query, options);
-}
-
-export function searchFares(
-  route: SearchRequest,
-  options: { signal?: AbortSignal } = {},
-): Promise<FareSearchResponse> {
-  const query = new URLSearchParams({
-    origin: route.origin,
-    destination: route.destination,
-    flightDate: route.flightDate,
-    currency: route.currency ?? 'USD',
-  });
-  if (route.returnDate) query.set('returnDate', route.returnDate);
-
-  return apiRequest<FareSearchResponse>(`/api/fares/search?${query}`, {
-    signal: options.signal,
-    timeoutMs: FARES_TIMEOUT_MS,
-  });
-}
-
-/**
- * Start a collection pass. Answers as soon as it has started — 12.210.
- *
- * The ordinary request deadline is right for this again: the call no longer
- * waits for minutes of paced upstream requests, it waits for a task to be
- * created. `fetchCollectionProgress` is where the rest of the pass is.
- *
- * `force` polls every departure in the month whether or not its turn has come
- * — `a-press-collects-the-month-it-is-on`. It is sent on every call rather than
- * only when true, because the server takes it as a field with a default and a
- * body that omits it is asking for the schedule: writing the word both ways
- * means a reader of a network log can see which of the two was asked for. The
- * server refuses it with anything but one route, so this is only ever set by a
- * press on one row.
- */
-export function collectFares(
-  routes: RouteRequest[],
-  options: { signal?: AbortSignal; force?: boolean } = {},
-): Promise<CollectResponse> {
-  return apiRequest<CollectResponse>('/api/fares/collect', {
-    method: 'POST',
-    body: { routes, force: options.force ?? false },
-    signal: options.signal,
-  });
-}
-
-/**
- * One city pair's whole-horizon curve, as a collection pass reports it.
- *
- * A different document from `CollectRouteResult` because it is a different unit
- * of work: that one is a board for a departure date, this is one number per
- * departure date across a year. `dates` is how many came back at all and
- * `priced` how many carried a fare — a date the provider answered about and had
- * nothing to sell is counted in the first and not the second, which is the
- * distinction the whole horizon is built to keep.
- */
-export type CalendarRouteResult = {
-  origin: string;
-  destination: string;
-  ok: boolean;
-  /** Whether this look wrote a curve. False when nothing in the year moved. */
-  changed: boolean;
-  dates: number;
-  priced: number;
-  cheapest: number | null;
-  cheapestOn: string | null;
-  currency: string | null;
-  /**
-   * Upstream requests spent on this pair. Two where both windows answer first
-   * time, and more where a far end was refused and walked back — 12.245.
-   */
-  requests: number;
-  errorCode: string | null;
-  errorMessage: string | null;
-};
-
-/**
- * A horizon collection pass, finished or not.
- *
- * Same shape from the press that starts one and from every poll that follows,
- * for `CollectResponse`'s reason: a client that can read the first can read the
- * second. It counts in its own units, though, and that is where the two part:
- * a board pass polls departures, and this one polls none. What it spends is
- * requests and what it achieves is windows priced.
- */
-export type CalendarCollectResponse = {
-  state: CollectState;
-  startedAt: string | null;
-  finishedAt: string | null;
-  source: string;
-  /** What this pass covers, as `LIM-SCL`. */
-  watching: string[];
-  completed: number;
-  /**
-   * How many date windows this pass means to price. Null until the plan
-   * settles, which is a different fact from zero — zero is a pair already
-   * collected inside its cadence, and a bar drawn at zero for the other one
-   * would be claiming a denominator nobody has yet.
-   */
-  windows: number | null;
-  /** Windows that have come back. The numerator for `windows`. */
-  windowsPriced: number;
-  /**
-   * Upstream requests sent so far. Above `windowsPriced` whenever a far window
-   * was refused and asked for again with a nearer end — 12.245. The two are
-   * separate because one is what the pass is spending and the other is what it
-   * is achieving, and a reader watching only one cannot tell a retry from a hang.
-   */
-  requests: number;
-  /** Departure dates priced so far, across every window that has landed. */
-  dates: number;
-  collected: number;
-  changed: number;
-  failed: number;
-  results: CalendarRouteResult[];
-  skipped: SkippedRoute[];
-  /** Why the pass fell over, when it did. A refused route is not this. */
-  error: string | null;
-};
-
-/**
- * Start collecting one city pair's whole booking horizon — 12.247.
- *
- * Answers as soon as the pass has started, exactly as `collectFares` does, and
- * for the stronger version of the same reason: this call is fired by *adding a
- * route*, and a form that waited four seconds on an upstream before the row
- * appeared would make the watchlist feel like it was talking to the internet.
- * `fetchCalendarCollection` is where the rest of the pass is.
- */
-export function collectCalendar(
-  route: { origin: string; destination: string; currency?: string },
-  options: { signal?: AbortSignal } = {},
-): Promise<CalendarCollectResponse> {
-  return apiRequest<CalendarCollectResponse>('/api/fares/calendar/collect', {
-    method: 'POST',
-    body: {
-      origin: route.origin,
-      destination: route.destination,
-      ...(route.currency ? { currency: route.currency } : {}),
-    },
-    signal: options.signal,
-  });
-}
-
-/** How the current horizon pass is getting on, or how the last one ended. */
-export function fetchCalendarCollection(
-  options: { signal?: AbortSignal } = {},
-): Promise<CalendarCollectResponse> {
-  return apiRequest<CalendarCollectResponse>('/api/fares/calendar/collect', {
-    signal: options.signal,
-  });
-}
-
-/** How many of today's requests one kind of look accounts for. */
-export type SpendKind = {
-  /** `board` or `calendar`, as the ledger wrote it — not a closed set. */
-  kind: string;
-  requests: number;
-};
-
-/**
- * What this address has already sent today — `spend-is-read-back-not-only-written`.
- *
- * The one figure on this page that is about **us** rather than about a fare.
- * The collector has kept a ledger since `a-day-is-what-the-budget-bounds` and
- * nothing read it back, so a scheduled pass spending badly would first show up
- * as the upstream declining to answer — and 12.9 records that the address it
- * would decline is a residential one with no replacement.
- */
-export type FareSpend = {
-  /**
-   * The day these figures cover, `YYYY-MM-DD`, in **UTC**.
-   *
-   * Not the reader's today everywhere: the ledger names its file after the UTC
-   * date, so in Lima the count starts again at seven in the evening. Render
-   * `resetsAt` rather than this if the question is when.
-   */
-  day: string;
-  /** When the count starts again, as an instant to be shown in the reader's zone. */
-  resetsAt: string;
-  /**
-   * Requests recorded today, or `null` when the ledger cannot be read.
-   *
-   * **`null` is not zero, and rendering it as zero is the one thing this field
-   * must never do.** The day's figure is not known: a `0` would draw a quiet
-   * morning over a collector whose record of itself is broken — and, where a
-   * `ceiling` is set, over a stopped one, because an unknown day is treated as
-   * fully spent and nothing collects until the file can be read.
-   */
-  spent: number | null;
-  /**
-   * The day's ceiling, or `null` when there is none — **which is the default**.
-   *
-   * `null` is not zero and is nearly its opposite: no ceiling means every due
-   * departure is polled, where zero would mean none is. The API's `config.py`
-   * records why the old 600 went: it was a judgement rather than a measured
-   * limit, the real limit is how much this address can send before Google stops
-   * answering, and that is unknown and deliberately unprobed — so a count
-   * nobody had measured no longer stops a pass, while the pacing and the
-   * one-pass-at-a-time lock that actually protect the address are untouched.
-   */
-  ceiling: number | null;
-  /**
-   * What a pass starting now could still spend, or `null` when no ceiling
-   * leaves anything to be left of. Zero on an unreadable ledger under a ceiling.
-   */
-  remaining: number | null;
-  /**
-   * The most this address has ever sent in one day, measured at 329 from 494
-   * heartbeat lines across four days.
-   *
-   * **With no ceiling this is the only number here to judge `spent` against**,
-   * which is why it is always sent. It is a high-water mark and not a limit: a
-   * gauge, a percentage or a bar filling towards it would reinvent exactly the
-   * unmeasured maximum that was removed.
-   */
-  busiestOnRecord: number;
-  /**
-   * Requests by kind, largest first. Can sum to **less** than `spent`: the total
-   * is counted in lines and this is parsed, and a line a crash cut in half is
-   * still a request that left.
-   */
-  kinds: SpendKind[];
-};
-
-/**
- * Today's request spend.
- *
- * Its own call rather than a field on the pass document, because the passes
- * that matter most are the ones nobody pressed: a scheduler runs one every
- * fifteen minutes with this page shut, and a figure carried on `/collect` would
- * only ever be as fresh as the last press somebody made.
- */
-export function fetchFareSpend(options: { signal?: AbortSignal } = {}): Promise<FareSpend> {
-  return apiRequest<FareSpend>('/api/fares/spend', { signal: options.signal });
-}
-
-/** How the current pass is getting on, or how the last one ended — 12.210. */
-export function fetchCollectionProgress(
-  options: { signal?: AbortSignal } = {},
-): Promise<CollectResponse> {
-  return apiRequest<CollectResponse>('/api/fares/collect', { signal: options.signal });
+  return searchNeonAirports(query, options);
 }

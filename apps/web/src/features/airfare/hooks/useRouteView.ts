@@ -22,13 +22,7 @@ import type { Viewport } from '@/features/airfare/lib/viewport';
  * remembers its own reading does not need to be cleared, it needs to be looked
  * up. So this replaces the clearing rather than sitting beside it.
  *
- * **In memory, and only for the session.** There is no client-side store in
- * this app — no `localStorage` anywhere — and the only key-value facade is
- * `shared/api/kv`, which is an HTTP round-trip to the API and lands in
- * `.local-data`. A camera position changes on every wheel notch, so writing it
- * there would be a request per notch against the file the collector's archive
- * lives in. Surviving a reload is worth having and is not worth that; it wants
- * a client store this app has not needed yet.
+ * Camera changes stay in memory for the life of the page.
  */
 export type RouteView = {
   /**
@@ -48,7 +42,7 @@ export type RouteView = {
    *    `useState`, for the session, gone on reload — the same home and the same
    *    reasoning as the granularity beside it.
    * 2. **Not a day.** It picks one of the months the watch already holds; the
-   *    chart, the flight table and the detail panel still show a whole month of
+   *    chart and the detail panel still show a whole month of
    *    departures. 12.260 was reversing a narrowing onto one *departure*, which
    *    is a precision the reader does not have.
    * 3. **The form does not ask for it.** The editor asks which months to
@@ -60,7 +54,7 @@ export type RouteView = {
    *    focused day first when a pass ran short — a view state spending the
    *    request budget. This reaches nothing: the collect payload is built from
    *    the document, every month goes in one pass, and this value appears
-   *    nowhere in `useRouteCollection` or `rowReport`.
+   *    nowhere in `useRouteCollection`.
    */
   month: string | null;
   granularity: Granularity;

@@ -244,8 +244,24 @@
 }
 
 @media (max-width: 640px) {
+  .body {
+    --plot-height: 75cqi;
+  }
+
   .monthSteps button {
     width: 32px;
     height: 32px;
+  }
+}
+
+@container (max-width: 340px) {
+  .head {
+    column-gap: 4px;
+  }
+  .filters {
+    gap: 3px;
+  }
+  .chartToggle {
+    font-size: 0.72rem;
   }
 }

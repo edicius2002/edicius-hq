@@ -527,7 +527,7 @@
   }
   .routeCell {
     grid-template-columns: minmax(0, 100px) minmax(0, 1fr);
-    grid-template-rows: 32px;
+    grid-template-rows: minmax(32px, auto);
     min-height: 32px;
   }
   .route {
@@ -565,6 +565,8 @@
     flex-wrap: nowrap;
     gap: 4px;
     overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: thin;
   }
   .monthTab {
     flex: none;

@@ -534,8 +534,7 @@
   border-radius: 2px;
 }
 
-.muted,
-.flag {
+.muted {
   color: var(--color-accent);
 }
 

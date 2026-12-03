@@ -100,7 +100,6 @@ const PRICE_GAP = 8;
 
 const MINUTES_PER_DAY = 1440;
 
-/** The view stays 308 units tall so pointer coordinates and phone sizing stay stable. */
 const VIEW: Plot = {
   width: 760,
   height: 308,
@@ -111,7 +110,7 @@ const VIEW: Plot = {
   pad: { top: 14, right: 16, bottom: 28, left: marginForPrices(PRICE_GAP) },
 };
 
-const PLOT_BOTTOM = VIEW.height - VIEW.pad.bottom;
+const PHONE_VIEW: Plot = { ...VIEW, height: VIEW.width * 0.75 };
 /** The two edges the frame is drawn between, and the width they leave. */
 const LEFT = VIEW.pad.left;
 const RIGHT = VIEW.width - VIEW.pad.right;
@@ -130,10 +129,6 @@ const TRACK = RIGHT - LEFT;
 function anchorOf(x: number): number {
   return (x - LEFT) / (TRACK || 1);
 }
-
-/** Where a departure date with no answer of any kind is marked, under the plot floor. */
-const RAIL_Y = PLOT_BOTTOM + 7;
-const AXIS_BASELINE = VIEW.height - 8;
 
 /*
  * The two marks the cloud draws, as one pair of numbers rather than two.
@@ -433,6 +428,11 @@ export function DepartureChart({
   /** The clip the zoom draws inside — an id per instance, since two charts can be mounted. */
   const clip = useId();
 
+  const narrow = useIsNarrow();
+  const plot = narrow ? PHONE_VIEW : VIEW;
+  const plotBottom = plot.height - plot.pad.bottom;
+  const railY = plotBottom + 7;
+  const axisBaseline = plot.height - 8;
   const period = useMemo(
     () => (periodKey === null ? null : scatterWindow(periodKey, granularity)),
     [periodKey, granularity],
@@ -475,7 +475,7 @@ export function DepartureChart({
     onViewportChange(isFull(next, frameSpan) ? null : next);
   };
 
-  const svg = useChartWheelZoom(period !== null && frameSpan > 0, VIEW, (factor, anchor) => {
+  const svg = useChartWheelZoom(period !== null && frameSpan > 0, plot, (factor, anchor) => {
     write(zoomAt(view, frameSpan, factor, anchor));
   });
   /*
@@ -537,8 +537,8 @@ export function DepartureChart({
   const ends = useMemo(() => observedEnds(framePrices), [framePrices]);
 
   const placed = useMemo(
-    () => (period === null || span === null ? [] : placePoints(points, period, span, VIEW, view)),
-    [points, period, span, view],
+    () => (period === null || span === null ? [] : placePoints(points, period, span, plot, view)),
+    [points, period, span, plot, view],
   );
   const line = useMemo(() => cheapestPerDay(points), [points]);
 
@@ -791,9 +791,8 @@ export function DepartureChart({
    * store a coordinate would be paying for a frame nobody sees.
    */
   const touches = useRef(new Map<number, { clientX: number; clientY: number }>());
-  const narrow = useIsNarrow();
   const [figure, size] = useElementSize<HTMLElement>(period !== null);
-  const fontSize = axisFontSize(VIEW.width, size.width, 24);
+  const fontSize = axisFontSize(plot.width, size.width, 24);
   const fontScale = fontSize / 10;
   const tagHeight = fontSize * 1.22 + 3;
   const tagBaseline = fontSize + 1;
@@ -844,7 +843,7 @@ export function DepartureChart({
   const previous = keys.indexOf(period.key) > 0;
   const next = keys.indexOf(period.key) >= 0 && keys.indexOf(period.key) < keys.length - 1;
   const separators = dayBoundaries(period);
-  const path = span === null ? '' : cheapestPath(points, period, span, VIEW, view);
+  const path = span === null ? '' : cheapestPath(points, period, span, plot, view);
   const caption = boundsLabel({ from: period.from, to: period.to });
 
   /*
@@ -870,7 +869,7 @@ export function DepartureChart({
           { key: 'low', value: ends.low },
         ] as const);
   const labelGap =
-    span === null ? 0 : ((span.high - span.low) * (fontSize + 2)) / (PLOT_BOTTOM - VIEW.pad.top);
+    span === null ? 0 : ((span.high - span.low) * (fontSize + 2)) / (plotBottom - plot.pad.top);
   const gridTicks = span === null ? [] : niceTicks(span.low, span.high);
   const labelled = new Set(
     ticksClear(
@@ -895,7 +894,7 @@ export function DepartureChart({
       : {
           label: formatMoney(reference.value, currency),
           fall: referenceFall(reference.value, span),
-          y: referenceY(reference.value, span, { top: VIEW.pad.top, bottom: PLOT_BOTTOM }),
+          y: referenceY(reference.value, span, { top: plot.pad.top, bottom: plotBottom }),
         };
   const referenceTag = {
     width: tagWidth(referenceAt?.label ?? '') * fontScale,
@@ -908,23 +907,23 @@ export function DepartureChart({
    * with no price gets no plate at all rather than a number the reader's hand
    * chose.
    */
-  const hair = reading === null ? null : hairFor(reading, period, span, view);
+  const hair = reading === null ? null : hairFor(reading, period, span, view, plot);
   const priceTagY =
-    hair?.y === undefined ? 0 : clampToTrack(hair.y, tagHeight, VIEW.pad.top, PLOT_BOTTOM);
+    hair?.y === undefined ? 0 : clampToTrack(hair.y, tagHeight, plot.pad.top, plotBottom);
   const priceTag = priceAxisTag(
-    VIEW.pad.left - PRICE_GAP,
+    plot.pad.left - PRICE_GAP,
     hair?.price === undefined ? '' : formatMoney(hair.price, currency),
     fontScale,
   );
-  const timeTag = timeAxisTag(hair?.x ?? 0, hair?.label ?? '', VIEW.pad.left, RIGHT, fontScale);
+  const timeTag = timeAxisTag(hair?.x ?? 0, hair?.label ?? '', plot.pad.left, RIGHT, fontScale);
   const cheapest = reading?.kind === 'flight' && reading.placed.point.cheapestOfDay;
 
   // Fit the static labels first so moving the crosshair only hides its neighbours.
   const ticks = [];
   let previousEnd = -Infinity;
   for (const tick of axisTicks(period, view)) {
-    const centre = xOf(tick.offset, period, VIEW, view);
-    const bounds = timeAxisTag(centre, tick.label, 0, VIEW.width, fontScale);
+    const centre = xOf(tick.offset, period, plot, view);
+    const bounds = timeAxisTag(centre, tick.label, 0, plot.width, fontScale);
     if (bounds.x < previousEnd) continue;
     previousEnd = bounds.x + bounds.width;
     if (hair && bounds.x < timeTag.x + timeTag.width && previousEnd > timeTag.x) continue;
@@ -971,7 +970,7 @@ export function DepartureChart({
     }
 
     const box = event.currentTarget.getBoundingClientRect();
-    const at = pointerInView(box, VIEW, event.clientX, event.clientY);
+    const at = pointerInView(box, plot, event.clientX, event.clientY);
     if (at === null) return;
 
     /*
@@ -1027,7 +1026,7 @@ export function DepartureChart({
       // being dragged *around*: the reader pinned a fare precisely so they could
       // go and put another stretch of the frame beside it.
       if (!pinned) setCursor(null);
-      const fraction = (travelled * viewUnitsPerPixel(box, VIEW)) / (TRACK || 1);
+      const fraction = (travelled * viewUnitsPerPixel(box, plot)) / (TRACK || 1);
       write(clampViewport({ start: held.from - fraction * view.span, span: view.span }, frameSpan));
       return;
     }
@@ -1063,13 +1062,13 @@ export function DepartureChart({
    */
   const pinAt = (event: MouseEvent<SVGSVGElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
-    const press = pointerInView(box, VIEW, event.clientX, event.clientY);
+    const press = pointerInView(box, plot, event.clientX, event.clientY);
     if (press === null) return;
 
     const found = readingAt(press.x, press.y);
     if (found === null) return;
-    const at = hairFor(found, period, span, view);
-    if (reachOf(found, at, press.x, press.y) > PIN_REACH) return;
+    const at = hairFor(found, period, span, view, plot);
+    if (reachOf(found, at, press.x, press.y, railY) > PIN_REACH) return;
 
     event.preventDefault();
     if (pinned && reading !== null && sameReading(found, reading)) {
@@ -1116,7 +1115,7 @@ export function DepartureChart({
       const box = event.currentTarget.getBoundingClientRect();
       const middle = pointerInView(
         box,
-        VIEW,
+        plot,
         (first.clientX + second.clientX) / 2,
         (first.clientY + second.clientY) / 2,
       );
@@ -1167,7 +1166,7 @@ export function DepartureChart({
     ) {
       const at = pointerInView(
         event.currentTarget.getBoundingClientRect(),
-        VIEW,
+        plot,
         event.clientX,
         event.clientY,
       );
@@ -1432,7 +1431,7 @@ export function DepartureChart({
           ref={svg}
           className={styles.chart}
           style={{ fontSize }}
-          viewBox={`0 0 ${VIEW.width} ${VIEW.height}`}
+          viewBox={`0 0 ${plot.width} ${plot.height}`}
           role="img"
           tabIndex={0}
           aria-label={`${label}. ${unreadFrame ? 'Flight data not loaded for this frame.' : accessibleTail(source, placed.length, marks, currency, caption, ends, reference, referenceAt?.fall ?? null)}`}
@@ -1518,17 +1517,17 @@ export function DepartureChart({
           by date and would otherwise paint over the axis words.
         */}
           <clipPath id={clip}>
-            <rect x={LEFT} y={VIEW.pad.top} width={TRACK} height={RAIL_Y + 5 - VIEW.pad.top} />
+            <rect x={LEFT} y={plot.pad.top} width={TRACK} height={railY + 5 - plot.pad.top} />
           </clipPath>
           {span === null
             ? null
             : gridTicks.map((value) => (
                 <g key={value}>
                   <line
-                    x1={VIEW.pad.left}
-                    x2={VIEW.width - VIEW.pad.right}
-                    y1={yOf(value, span, VIEW)}
-                    y2={yOf(value, span, VIEW)}
+                    x1={plot.pad.left}
+                    x2={plot.width - plot.pad.right}
+                    y1={yOf(value, span, plot)}
+                    y2={yOf(value, span, plot)}
                     className={styles.grid}
                     data-testid="price-grid"
                   />
@@ -1544,7 +1543,7 @@ export function DepartureChart({
                         priceAxisTag(LEFT - PRICE_GAP, formatMoney(value, currency), fontScale)
                           .textX
                       }
-                      y={yOf(value, span, VIEW) + fontSize / 3}
+                      y={yOf(value, span, plot) + fontSize / 3}
                       className={`${styles.axis} ${styles.tagEnd}`}
                     >
                       {formatMoney(value, currency)}
@@ -1575,13 +1574,13 @@ export function DepartureChart({
             ? null
             : endPlates.map((end) => {
                 const y = clampToTrack(
-                  yOf(end.value, span, VIEW),
+                  yOf(end.value, span, plot),
                   tagHeight,
-                  VIEW.pad.top,
-                  PLOT_BOTTOM,
+                  plot.pad.top,
+                  plotBottom,
                 );
                 const tag = priceAxisTag(
-                  VIEW.pad.left - PRICE_GAP,
+                  plot.pad.left - PRICE_GAP,
                   formatMoney(end.value, currency),
                   fontScale,
                 );
@@ -1611,10 +1610,10 @@ export function DepartureChart({
             {separators.map((offset) => (
               <line
                 key={offset}
-                x1={xOf(offset, period, VIEW, view)}
-                x2={xOf(offset, period, VIEW, view)}
-                y1={VIEW.pad.top}
-                y2={PLOT_BOTTOM}
+                x1={xOf(offset, period, plot, view)}
+                x2={xOf(offset, period, plot, view)}
+                y1={plot.pad.top}
+                y2={plotBottom}
                 className={styles.separator}
                 aria-hidden="true"
               />
@@ -1641,10 +1640,10 @@ export function DepartureChart({
             {seams.map((offset) => (
               <line
                 key={offset}
-                x1={xOf(offset, period, VIEW, view)}
-                x2={xOf(offset, period, VIEW, view)}
-                y1={VIEW.pad.top}
-                y2={AXIS_BASELINE + 4}
+                x1={xOf(offset, period, plot, view)}
+                x2={xOf(offset, period, plot, view)}
+                y1={plot.pad.top}
+                y2={axisBaseline + 4}
                 className={styles.seam}
                 data-testid="source-seam"
                 aria-hidden="true"
@@ -1654,10 +1653,10 @@ export function DepartureChart({
 
           {/* The floor keeps the absence marks visibly outside the price plot. */}
           <line
-            x1={VIEW.pad.left}
-            x2={VIEW.width - VIEW.pad.right}
-            y1={PLOT_BOTTOM}
-            y2={PLOT_BOTTOM}
+            x1={plot.pad.left}
+            x2={plot.width - plot.pad.right}
+            y1={plotBottom}
+            y2={plotBottom}
             className={styles.floor}
           />
 
@@ -1665,7 +1664,7 @@ export function DepartureChart({
             <text
               key={tick.offset}
               x={tick.x}
-              y={AXIS_BASELINE}
+              y={axisBaseline}
               className={`${styles.axis} ${styles.tagMiddle}`}
             >
               {tick.label}
@@ -1696,16 +1695,16 @@ export function DepartureChart({
                   </desc>
                   {day.answered ? (
                     <rect
-                      x={xOf(day.offset, period, VIEW, view) - 1.6}
-                      y={RAIL_Y - 1.6}
+                      x={xOf(day.offset, period, plot, view) - 1.6}
+                      y={railY - 1.6}
                       width={3.2}
                       height={3.2}
                       className={styles.unsold}
                     />
                   ) : (
                     <circle
-                      cx={xOf(day.offset, period, VIEW, view)}
-                      cy={RAIL_Y}
+                      cx={xOf(day.offset, period, plot, view)}
+                      cy={railY}
                       r={2}
                       className={styles.unanswered}
                     />
@@ -1747,10 +1746,10 @@ export function DepartureChart({
                           : ''}
                       </desc>
                       <line
-                        x1={xOf(mark.from, period, VIEW, view)}
-                        x2={xOf(mark.to, period, VIEW, view)}
-                        y1={yOf(mark.price, span, VIEW)}
-                        y2={yOf(mark.price, span, VIEW)}
+                        x1={xOf(mark.from, period, plot, view)}
+                        x2={xOf(mark.to, period, plot, view)}
+                        y1={yOf(mark.price, span, plot)}
+                        y2={yOf(mark.price, span, plot)}
                       />
                     </g>
                   ),
@@ -1772,16 +1771,16 @@ export function DepartureChart({
                   </desc>
                   {mark.answered ? (
                     <rect
-                      x={xOf(mark.centre, period, VIEW, view) - 1.6}
-                      y={RAIL_Y - 1.6}
+                      x={xOf(mark.centre, period, plot, view) - 1.6}
+                      y={railY - 1.6}
                       width={3.2}
                       height={3.2}
                       className={styles.unsold}
                     />
                   ) : (
                     <circle
-                      cx={xOf(mark.centre, period, VIEW, view)}
-                      cy={RAIL_Y}
+                      cx={xOf(mark.centre, period, plot, view)}
+                      cy={railY}
                       r={2}
                       className={styles.unanswered}
                     />
@@ -1906,15 +1905,15 @@ export function DepartureChart({
               <line
                 x1={hair.x}
                 x2={hair.x}
-                y1={VIEW.pad.top}
-                y2={RAIL_Y + 5}
+                y1={plot.pad.top}
+                y2={railY + 5}
                 className={styles.hair}
               />
               {hair.y === undefined || hair.price === undefined ? null : (
                 <>
                   <line
-                    x1={VIEW.pad.left}
-                    x2={VIEW.width - VIEW.pad.right}
+                    x1={plot.pad.left}
+                    x2={plot.width - plot.pad.right}
                     y1={hair.y}
                     y2={hair.y}
                     className={styles.hair}
@@ -1945,7 +1944,7 @@ export function DepartureChart({
 
               <CrosshairLabel
                 tag={timeTag}
-                y={AXIS_BASELINE - tagBaseline}
+                y={axisBaseline - tagBaseline}
                 height={tagHeight}
                 plateId="departure-time-plate"
                 textId="departure-time-tag"
@@ -1983,11 +1982,6 @@ export function DepartureChart({
           }}
           data-testid="departure-readout"
         >
-          {pinned ? (
-            <span className={styles.flag} aria-hidden="true">
-              pinned
-            </span>
-          ) : null}
           {reading === null ? null : reading.kind === 'flight' ? (
             <>
               {flightNameNode(reading.placed.point)}
@@ -2029,17 +2023,6 @@ export function DepartureChart({
           : ''}
         {HELP}
       </p>
-      {/*
-        And the same word said out loud, on the end of the sentence rather than
-        in front of it: a reader who is hearing this region is hearing it
-        because the reading changed, and the reading is what they asked for. The
-        pin is the qualification on it, and a qualification belongs after the
-        thing it qualifies — "LA 191 … pinned", not "pinned, LA 191".
-
-        It is on this region and not on a fourth one because pinning does not
-        happen on its own: every press that pins also settles which reading is
-        pinned, so the two would interrupt each other for no gain.
-      */}
       <p id={status} className={styles.srOnly} role="status">
         {reading === null
           ? ''
@@ -2047,7 +2030,7 @@ export function DepartureChart({
               reading.kind === 'flight'
                 ? flightSentence(reading.placed.point, currency)
                 : curveSentence(reading.mark, currency)
-            }${pinned ? ' Pinned; press Escape to let it go.' : ''}`}
+            }${pinned ? ' Press Escape to release the reading.' : ''}`}
       </p>
 
       {/*
@@ -2160,9 +2143,15 @@ function resolve(
  * unpinnable. A date with no price at all is on the rail under the plot floor,
  * and that is the height a press near it has to be near.
  */
-function reachOf(reading: Reading, at: { x: number; y?: number }, x: number, y: number): number {
+function reachOf(
+  reading: Reading,
+  at: { x: number; y?: number },
+  x: number,
+  y: number,
+  railY: number,
+): number {
   if (reading.kind === 'flight') return Math.hypot((at.y ?? y) - y, at.x - x);
-  return Math.abs((at.y ?? RAIL_Y) - y);
+  return Math.abs((at.y ?? railY) - y);
 }
 
 function sameReading(a: Reading, b: Reading): boolean {
@@ -2184,6 +2173,7 @@ function hairFor(
   window: ScatterWindow,
   span: ScatterSpan | null,
   view: Viewport,
+  plot: Plot,
 ): { x: number; y?: number; price?: number; label: string; span?: { from: number; to: number } } {
   if (reading.kind === 'flight') {
     return {
@@ -2193,17 +2183,17 @@ function hairFor(
       label: pointTimeLabel(reading.placed.point, window),
     };
   }
-  const x = xOf(reading.mark.centre, window, VIEW, view);
+  const x = xOf(reading.mark.centre, window, plot, view);
   const label = axisDayLabel(reading.mark.day);
   if (reading.mark.price === null || span === null) return { x, label };
   return {
     x,
-    y: yOf(reading.mark.price, span, VIEW),
+    y: yOf(reading.mark.price, span, plot),
     price: reading.mark.price,
     label,
     span: {
-      from: xOf(reading.mark.from, window, VIEW, view),
-      to: xOf(reading.mark.to, window, VIEW, view),
+      from: xOf(reading.mark.from, window, plot, view),
+      to: xOf(reading.mark.to, window, plot, view),
     },
   };
 }

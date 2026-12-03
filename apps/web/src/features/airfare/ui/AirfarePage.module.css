@@ -23,11 +23,12 @@ main:has(> .page),
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 45%);
   grid-template-rows: 1fr auto;
+  grid-template-areas: 'map routes' 'map charts';
   gap: var(--space-2);
 }
 
 .top > .mapPanel {
-  grid-row: span 2;
+  grid-area: map;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -36,6 +37,7 @@ main:has(> .page),
 }
 
 .top > .routesPanel {
+  grid-area: routes;
   display: flex;
   flex-direction: column;
   min-width: 0;
@@ -47,6 +49,7 @@ main:has(> .page),
 }
 
 .top > .analysisPanel {
+  grid-area: charts;
   align-content: start;
   min-width: 0;
   container-type: inline-size;
@@ -61,14 +64,23 @@ main:has(> .page),
 }
 
 @media (max-width: 820px) {
+  main:has(> .page) {
+    padding-block-start: 4px;
+  }
+  .page {
+    margin-block-start: 0;
+  }
+
   .top {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto;
+    grid-template-areas: 'routes' 'map' 'charts';
+    align-content: start;
+    gap: 4px;
     min-height: 0;
   }
 
   .top > .mapPanel {
-    grid-row: auto;
     height: min(85vw, 420px);
   }
 

@@ -64,7 +64,7 @@ it('keeps compact geometry on a phone after the panel recovers more than 400px',
     chart({ label: 'Phone history' });
     expect(screen.getByRole('img', { name: /Phone history/ })).toHaveAttribute(
       'viewBox',
-      '0 0 505 284',
+      '0 0 505 378.75',
     );
   } finally {
     vi.unstubAllGlobals();
@@ -232,12 +232,12 @@ describe('PriceBandChart crosshair', () => {
       right: 505,
       bottom: 284,
       width: 505,
-      height: 284,
+      height: 378.75,
       toJSON: () => ({}),
     });
     try {
       const svg = chart();
-      expect(svg).toHaveAttribute('viewBox', '0 0 505 284');
+      expect(svg).toHaveAttribute('viewBox', '0 0 505 378.75');
       fireEvent.pointerMove(svg, { clientX: 184, clientY: 100 });
       expect(screen.getByRole('status')).toHaveTextContent('08-17');
       fireEvent.pointerMove(svg, { clientX: 186, clientY: 100 });

@@ -5,6 +5,7 @@ export function EmptyPlot({ label }: { label: string }) {
     <svg
       className={styles.emptyPlot}
       viewBox="0 0 760 308"
+      preserveAspectRatio="none"
       role="img"
       aria-label={label}
       data-testid="analysis-empty-plot"

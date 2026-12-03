@@ -75,6 +75,7 @@ describe('Airfare mobile layout contracts', () => {
     );
     expect(rule('RouteList', '.routeCell .months')).toMatch(/grid-column:\s*2/);
     expect(rule('RouteList', '.routeCell .months')).toMatch(/overflow-x:\s*auto/);
+    expect(rule('RouteList', '.routeCell .months')).toMatch(/overflow-y:\s*hidden/);
     expect(rule('RouteList', '.actions')).toMatch(/grid-column:\s*2/);
   });
 

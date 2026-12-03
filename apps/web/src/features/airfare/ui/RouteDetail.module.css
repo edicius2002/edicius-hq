@@ -68,19 +68,6 @@
   background: var(--color-surface-soft);
 }
 
-.airline {
-  max-width: 100%;
-  font-size: 0.72rem;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.airline b {
-  font-weight: 600;
-}
-
 .range {
   grid-area: range;
   display: grid;
@@ -158,5 +145,11 @@
   }
   .price {
     font-size: 1.05rem;
+  }
+}
+
+@media (max-width: 640px) {
+  .price {
+    font-size: 0.95rem;
   }
 }

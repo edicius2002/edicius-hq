@@ -867,22 +867,17 @@ describe('pinning the reading', () => {
     expect(fireEvent.contextMenu(svg, { clientX: at.x, clientY: 320 })).toBe(true);
   });
 
-  it('says it is pinned in ink, in a word and out loud', () => {
-    /*
-     * A reading that looked the same held as live is the trap: a reader who has
-     * forgotten they pinned it reads a stale fare as the current one. Three
-     * places, because one of them is a colour, one is a word and one is a
-     * control — and a reader who cannot see the first can hear the third.
-     */
+  it('marks the held point and button without adding a label to the reading', () => {
     const { container } = chart();
     pinTheDearest(container);
 
     expect(
       container.querySelector('[data-testid="departure-crosshair"]')?.getAttribute('data-pinned'),
     ).toBe('true');
-    expect(container.textContent).toContain('pinned');
+    expect(readout(container)).toContain('$310.00');
+    expect(container.textContent).not.toMatch(/\bpinned\b/i);
     expect(screen.getByTestId('pin-reading')).toHaveAttribute('aria-pressed', 'true');
-    expect(container.querySelector('[role="status"]')?.textContent).toContain('Pinned');
+    expect(container.querySelector('[role="status"]')?.textContent).toContain('Press Escape');
   });
 
   it('stays put when the pointer leaves the chart and when the chart loses focus', () => {

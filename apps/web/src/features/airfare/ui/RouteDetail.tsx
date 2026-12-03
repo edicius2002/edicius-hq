@@ -26,7 +26,6 @@ export function RouteDetail({
 }: RouteDetailProps) {
   const cheapest = latest && cheapestOffer(latest);
   const price = cheapest?.price ?? null;
-  const airlineName = cheapest ? (cheapest.airlineName ?? cheapest.airline) : null;
   const typical = insights?.typical ?? null;
   const vsUsual = price !== null ? variation(typical, price) : null;
   const tone =
@@ -76,13 +75,10 @@ export function RouteDetail({
             {vsUsual === null ? NO_VALUE : `${vsUsual > 0 ? '+' : ''}${vsUsual.toFixed(1)}%`}
           </span>
         )}
-        {airlineName && route && (
-          <span className={styles.airline} title={airlineName}>
-            on <b>{airlineName}</b>
-          </span>
-        )}
         {route && health?.lastCheckedAt && (
-          <span className={styles.checked}>Last look {formatInstant(health.lastCheckedAt)}</span>
+          <time className={styles.checked} dateTime={health.lastCheckedAt}>
+            {formatInstant(health.lastCheckedAt)}
+          </time>
         )}
       </div>
       <div className={styles.range} role="group" aria-label="Usual fare range for all flights">

@@ -36,13 +36,13 @@ function media(source: string, query: string): string {
 describe('the airfare map and route workspace', () => {
   it('spans the map across the routes and chart rows', () => {
     expect(rule('stage', MAP)).toMatch(/min-height:\s*0/);
-    expect(rule('mapPanel', PAGE)).toMatch(/grid-row:\s*span 2/);
+    expect(rule('top', PAGE)).toContain("grid-template-areas: 'map routes' 'map charts'");
     expect(rule('top', PAGE)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 45%\)/);
   });
 
-  it('stacks the map above routes and analysis on small screens', () => {
+  it('stacks routes, map and analysis in reading order on small screens', () => {
     const stacked = media(PAGE, '(max-width: 820px)');
-    expect(rule('mapPanel', stacked)).toMatch(/grid-row:\s*auto/);
+    expect(rule('top', stacked)).toContain("grid-template-areas: 'routes' 'map' 'charts'");
     expect(rule('top', stacked)).toMatch(/grid-template-columns:\s*minmax\(0, 1fr\)/);
     expect(rule('list', LIST)).toMatch(/overflow-y:\s*auto/);
   });

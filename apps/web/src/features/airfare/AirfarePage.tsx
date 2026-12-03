@@ -525,21 +525,6 @@ export function AirfarePage() {
   return (
     <section className={styles.page} aria-label="Airfare">
       <div className={styles.top}>
-        <Panel className={styles.mapPanel}>
-          {map}
-          {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.isFetching && (
-            <p className={styles.note} role="status">
-              Stop locations unavailable for this flight.
-            </p>
-          )}
-          {undrawn > 0 ? (
-            <p className={styles.note}>
-              {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
-              route&rsquo;s first collection.
-            </p>
-          ) : null}
-        </Panel>
-
         <Panel
           className={styles.routesPanel}
           onClick={(event) => {
@@ -656,6 +641,21 @@ export function AirfarePage() {
               loading={history.isPending}
             />
           </section>
+        </Panel>
+
+        <Panel className={styles.mapPanel}>
+          {map}
+          {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.isFetching && (
+            <p className={styles.note} role="status">
+              Stop locations unavailable for this flight.
+            </p>
+          )}
+          {undrawn > 0 ? (
+            <p className={styles.note}>
+              {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
+              route&rsquo;s first collection.
+            </p>
+          ) : null}
         </Panel>
 
         <Panel

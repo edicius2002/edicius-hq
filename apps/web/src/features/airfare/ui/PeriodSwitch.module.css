@@ -61,3 +61,12 @@
     padding: 3px 8px;
   }
 }
+
+@container (max-width: 340px) {
+  .switch {
+    gap: 1px;
+  }
+  .switch button {
+    padding-inline: 4px;
+  }
+}

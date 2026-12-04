@@ -79,6 +79,29 @@ export function median(values: number[]): number {
   return sorted.length % 2 === 0 ? (sorted[middle - 1] + sorted[middle]) / 2 : sorted[middle];
 }
 
+/** All watched months sharing the lowest current fare for a departure from today onward. */
+export function lowestFareMonths(boards: FareSnapshot[], today: string, currency: string) {
+  const months = new Map<string, number>();
+  let lowest = Infinity;
+  for (const board of boards) {
+    if (board.flightDate < today) continue;
+    for (const offer of board.offers) {
+      const price = offer.price;
+      if (
+        offer.currency !== currency ||
+        price === null ||
+        !Number.isFinite(price) ||
+        price > lowest
+      )
+        continue;
+      if (price < lowest) months.clear();
+      lowest = price;
+      months.set(monthOf(board.flightDate), price);
+    }
+  }
+  return months;
+}
+
 /** Cheapest fare per carrier in one snapshot, cheapest carrier first. */
 export function byAirline(snapshot: FareSnapshot | null): AirlineSummary[] {
   if (!snapshot) return [];

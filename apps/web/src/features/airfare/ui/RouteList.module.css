@@ -347,6 +347,14 @@
   border-color: var(--color-accent);
 }
 
+.monthTabLowest {
+  color: var(--color-income);
+  background: color-mix(in srgb, var(--color-income) 18%, transparent);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .monthTabFetching {
   border-color: var(--color-accent);
   animation: fetchingBorder 1.4s ease-in-out infinite;

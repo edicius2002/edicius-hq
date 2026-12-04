@@ -14,6 +14,7 @@ import { useFareProjections } from '@/features/airfare/hooks/useFareProjections'
 import { useFarePreload } from '@/features/airfare/hooks/useFarePreload';
 import { useFareRoutes } from '@/features/airfare/hooks/useFareRoutes';
 import { useRouteCollection } from '@/features/airfare/hooks/useRouteCollection';
+import { useRouteSelection } from '@/features/airfare/hooks/useRouteSelection';
 import { useRouteView } from '@/features/airfare/hooks/useRouteView';
 import { bucketKey, periodBounds, type Granularity } from '@/features/airfare/lib/buckets';
 import { airportPoint, legKey, pairKey, routeGeometries } from '@/features/airfare/lib/geo';
@@ -22,6 +23,7 @@ import { filterBoards, matchesStops, type StopFilter } from '@/features/airfare/
 import { routeColour } from '@/features/airfare/lib/palette';
 import {
   cheapestDeparture,
+  lowestFareMonths,
   monthInsights,
   snapshotsFor,
   snapshotsForMonths,
@@ -72,9 +74,7 @@ export function AirfarePage() {
       document.removeEventListener('visibilitychange', refreshDay);
     };
   }, []);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  /* The editor follows the selected watch; changing or clearing it discards the draft. */
-  const [editingId, setEditingId] = useState<string | null>(null);
+  const { selectedId, directions, selectRoute } = useRouteSelection();
   const [projection, setProjection] = useState<Projection>('globe');
   const [pinnedFlight, setPinnedFlight] = useState<ScatterPoint | null>(null);
   const [stopFilter, setStopFilter] = useState<StopFilter>('All');
@@ -85,39 +85,7 @@ export function AirfarePage() {
   // Manual requests are the only collection state this page presents. The Pi's
   // scheduled pass runs independently and adds no operational chrome here.
   const rowCollection = useRouteCollection();
-  /*
-   * Which way each pair's arc flows, and which watch collected most recently.
-   *
-   * A pair watched both ways draws one arc — `a-pair-draws-one-arc` — so the
-   * direction its dashes run in is the one thing left to say which of the two
-   * legs was last looked at. `flow-follows-the-last-collected`: the arc runs
-   * the way of the leg whose collection finished most recently, and where no
-   * collection has finished this session it runs the way of whichever watch
-   * sits higher in the watchlist, which is an order the reader owns.
-   *
-   * **This is the second thing that points an arc, not the first.** The open
-   * route points its own arc — `the-open-watch-leads-its-arc` — so what is
-   * recorded here decides every arc the reader does not have open, which is
-   * every arc but one. The two never contend for the same line: the open arc
-   * takes the selection, the rest take this.
-   *
-   * **This is the live signal, and it costs nothing.** The page cannot ask the
-   * archive when each leg was last collected: `/api/fares/history` answers one
-   * city pair at a time and is fetched for the open route alone, so learning
-   * this from the server would be one request per watched route on every page
-   * load, to move a dash pattern. What the page *does* already know is the
-   * exact moment a pass it started came to an end — the collection hook tracks
-   * the request to completion and drops the route from `collecting` when it
-   * stops — and that is the only moment in a session when a leg's fares
-   * genuinely become newer than the other leg's. So the direction is read off
-   * the passes this tab watched, in memory, with no refresh and no extra call.
-   *
-   * What it therefore does not survive is a reload: a fresh page has watched
-   * no passes and every arc goes back to watchlist order. That is honest
-   * rather than cheap — after a reload nothing in this tab has seen a leg
-   * collected, and pretending otherwise would need the per-route figures this
-   * paragraph declines to fetch.
-   */
+  // A pair without a saved direction follows the last collection observed in this tab.
   const [flow, setFlow] = useState<{ legs: Map<string, string>; freshest: string | null }>(() => ({
     legs: new Map<string, string>(),
     freshest: null,
@@ -163,18 +131,6 @@ export function AirfarePage() {
   const selected: FareRoute | null =
     watchlist.routes.find((route) => routeId(route) === selectedId) ?? null;
   const selectedKey = selected ? routeId(selected) : null;
-
-  /*
-   * The watch loaded into the editor, looked up rather than held.
-   *
-   * Held as an id and resolved against the current document, so an edit made in
-   * another tab — or a route removed under it — leaves the form with nothing to
-   * edit rather than with a stale copy of something that has changed.
-   */
-  const editing: FareRoute | null =
-    editingId === null
-      ? null
-      : (watchlist.routes.find((route) => routeId(route) === editingId) ?? null);
 
   /*
    * How this route was last read: its period, its place in the archive, and its
@@ -320,6 +276,10 @@ export function AirfarePage() {
       ),
     [history.data, secondaryBoards, watchedMonths, stopFilter],
   );
+  const lowestMonths = useMemo(
+    () => (selected ? lowestFareMonths(watchedSnapshots, today, selected.currency) : undefined),
+    [watchedSnapshots, today, selected],
+  );
   const confirmedEmptyDates = useMemo(
     () =>
       [...(history.data?.departureChecks ?? []), ...(secondaryChecks ?? [])]
@@ -400,32 +360,26 @@ export function AirfarePage() {
     });
   }, [activeMonth, airports.data, selected, selectedKey, viaSequences, watchlist.routes.length]);
 
-  /*
-   * The arcs, pointed by the open route first and by the last collection after.
-   *
-   * `selectedKey` names the route this page actually shows — the one the
-   * detail panel describes, the watchlist marks and the map thickens. It stays
-   * null until the reader opens a route.
-   *
-   * The selection reaches `lib/geo` rather than `RouteMap` because direction is
-   * a property of the geometry here: the keyframes always travel towards the
-   * path's end, so the only way to turn an arc round is to swap its `from` and
-   * its `to`, and that is done where the arc is built.
-   */
-  const geometries = useMemo(
-    () =>
-      routeGeometries(
-        watchlist.routes.map((route) => ({
-          id: routeId(route),
-          origin: route.origin,
-          destination: route.destination,
-        })),
-        airports.data ?? EMPTY_AIRPORTS,
-        flow.legs,
-        selectedKey,
-      ),
-    [watchlist.routes, airports.data, flow.legs, selectedKey],
-  );
+  // Keep a map press on the same direction as the corresponding watchlist row.
+  const geometries = useMemo(() => {
+    const headings = new Map(flow.legs);
+    for (const route of watchlist.routes) {
+      const pair = pairKey(route.origin, route.destination);
+      if (directions[pair] === routeId(route)) {
+        headings.set(pair, legKey(route.origin, route.destination));
+      }
+    }
+    return routeGeometries(
+      watchlist.routes.map((route) => ({
+        id: routeId(route),
+        origin: route.origin,
+        destination: route.destination,
+      })),
+      airports.data ?? EMPTY_AIRPORTS,
+      headings,
+      selectedKey,
+    );
+  }, [watchlist.routes, airports.data, flow.legs, directions, selectedKey]);
 
   /*
    * A colour per route, by its place in the watchlist.
@@ -493,15 +447,24 @@ export function AirfarePage() {
         selectedId={selectedKey}
         onSelect={(id) => {
           if (id === null) return;
-          setSelectedId(id);
-          setEditingId(id);
+          selectRoute(id);
         }}
         colours={colours}
         projection={projection}
         onProjectionChange={setProjection}
       />
     ),
-    [geometries, stopRoutes, flightFocus, showDirect, stopFilter, selectedKey, colours, projection],
+    [
+      geometries,
+      stopRoutes,
+      flightFocus,
+      showDirect,
+      stopFilter,
+      selectedKey,
+      selectRoute,
+      colours,
+      projection,
+    ],
   );
 
   return (
@@ -511,8 +474,7 @@ export function AirfarePage() {
           className={styles.routesPanel}
           onClick={(event) => {
             if (event.target !== event.currentTarget) return;
-            setSelectedId(null);
-            setEditingId(null);
+            selectRoute(null);
           }}
         >
           {watchlist.saveState === 'failed' && (
@@ -528,29 +490,24 @@ export function AirfarePage() {
             routes={watchlist.routes}
             colours={colours}
             selectedId={selectedKey}
+            directions={directions}
+            lowestMonths={lowestMonths}
             today={today}
             activeMonth={activeMonth}
-            editing={editing}
+            editing={selected}
             collecting={rowCollection.collecting}
             progress={rowCollection.progress}
             notices={rowCollection.notices}
             onCollect={rowCollection.collect}
-            onSelect={(id) => {
-              setSelectedId(id);
-              setEditingId(id);
-            }}
+            onSelect={selectRoute}
             onOpenMonth={(id, month) => {
-              setSelectedId(id);
-              setEditingId(id);
+              selectRoute(id);
               // Named with its route: `setMonth` writes to the route open when
               // this render ran, which is the one being left when the tab is
               // on another row.
               openMonthOf(id, month);
             }}
-            onClearEditing={() => {
-              setEditingId(null);
-              setSelectedId(null);
-            }}
+            onClearEditing={() => selectRoute(null)}
             onSave={(id, next) => {
               const before = watchlist.routes.find((route) => routeId(route) === id);
               void watchlist.update(id, next);
@@ -561,8 +518,7 @@ export function AirfarePage() {
               const nextId = routeId(next);
               if (nextId !== id) {
                 rowCollection.forget(id);
-                if (selectedId === id) setSelectedId(nextId);
-                setEditingId(nextId);
+                selectRoute(nextId);
                 // The new id has no record, so the departure chart is seeded by
                 // `openingView` and lands on the opening month by itself.
                 return;
@@ -597,8 +553,7 @@ export function AirfarePage() {
               if (changed) openOn(openingMonth(next, today));
             }}
             onRemove={(id) => {
-              if (id === editingId) setEditingId(null);
-              if (id === selectedId) setSelectedId(null);
+              if (id === selectedId) selectRoute(null);
               // Transient request state goes with the row. Route ids are
               // content rather than handles, so removing one must forget it.
               rowCollection.forget(id);

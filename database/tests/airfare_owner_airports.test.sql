@@ -2,7 +2,7 @@ begin;
 select plan(20);
 
 select has_table('public'::name, 'airport_coordinate_reference'::name);
-select is((select count(*) from public.airport_coordinate_reference), 9054::bigint,
+select is((select count(*) from public.airport_coordinate_reference), 9055::bigint,
           'the complete checked-in coordinate reference is installed');
 select has_function('public', 'read_owner_fare_airports', array['text[]']);
 select function_returns('public', 'read_owner_fare_airports', array['text[]'], 'jsonb');

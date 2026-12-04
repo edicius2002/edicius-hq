@@ -1,11 +1,15 @@
 begin;
-select plan(18);
+select plan(19);
 
 -- The search once looked only at the airports the archive had collected, so a
 -- code nobody had watched (JFK, BOG, CDG) offered nothing at all.
 select has_table('public'::name, 'airport_catalog'::name);
 select is((select count(*) from public.airport_catalog), 4162::bigint,
           'the complete checked-in airport catalog is installed');
+select is_empty(
+  $$select code from public.airport_catalog except select code from public.airport_coordinate_reference$$,
+  'every selectable catalog airport has coordinates before collection'
+);
 select ok(
   not has_table_privilege('authenticated', 'public.airport_catalog', 'select')
   and not has_table_privilege('anon', 'public.airport_catalog', 'select'),

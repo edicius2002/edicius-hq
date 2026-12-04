@@ -17,11 +17,7 @@ import { useRouteCollection } from '@/features/airfare/hooks/useRouteCollection'
 import { useRouteView } from '@/features/airfare/hooks/useRouteView';
 import { bucketKey, periodBounds, type Granularity } from '@/features/airfare/lib/buckets';
 import { airportPoint, legKey, pairKey, routeGeometries } from '@/features/airfare/lib/geo';
-import {
-  flightPoints,
-  scatterWindow,
-  type ScatterPoint,
-} from '@/features/airfare/lib/flightScatter';
+import type { ScatterPoint } from '@/features/airfare/lib/flightScatter';
 import { filterBoards, matchesStops, type StopFilter } from '@/features/airfare/lib/stopFilter';
 import { routeColour } from '@/features/airfare/lib/palette';
 import {
@@ -261,16 +257,25 @@ export function AirfarePage() {
     () => filterBoards(allBoards, stopFilter),
     [allBoards, stopFilter],
   );
-  const monthFlights = useMemo(
-    () => (reading ? flightPoints(currentSnapshots, scatterWindow(reading, 'month')) : []),
-    [currentSnapshots, reading],
-  );
   const focusedFlight =
     pinnedFlight && matchesStops(pinnedFlight.transfers, stopFilter) ? pinnedFlight : null;
-  const mapFlights = useMemo(
-    () => (focusedFlight ? [focusedFlight] : monthFlights),
-    [focusedFlight, monthFlights],
-  );
+  const mapFlights = useMemo(() => {
+    if (focusedFlight) return [focusedFlight];
+    if (!reading) return [];
+    // Route geometry needs the itinerary even when an offer has no chartable price.
+    const boards =
+      stopFilter === 'All' && history.data?.availabilityKnown === false
+        ? snapshots
+        : snapshotsFor(currentSnapshots, reading);
+    return boards.flatMap((board) => board.offers);
+  }, [
+    focusedFlight,
+    stopFilter,
+    history.data?.availabilityKnown,
+    snapshots,
+    reading,
+    currentSnapshots,
+  ]);
   const viaSequences = useMemo(() => {
     const sequences = new Map<string, string[]>();
     for (const { transfers, viaPoints } of mapFlights) {
@@ -283,11 +288,15 @@ export function AirfarePage() {
   // Keep the month's airport lookup warm as the filter changes. A pinned flight
   // from a neighbouring month can contribute additional airports.
   const monthSequences = history.data?.viaSequences ?? EMPTY_VIA_SEQUENCES;
-  const viaCodes = useMemo(
-    () => [...new Set([...monthSequences.flat(), ...viaSequences.flat()])].sort(),
-    [monthSequences, viaSequences],
+  const airportCodes = useMemo(
+    () => [
+      ...watchlist.routes.flatMap(({ origin, destination }) => [origin, destination]),
+      ...monthSequences.flat(),
+      ...viaSequences.flat(),
+    ],
+    [watchlist.routes, monthSequences, viaSequences],
   );
-  const airports = useAirports(viaCodes);
+  const airports = useAirports(airportCodes);
 
   /*
    * The same archive narrowed to the whole watch, for chart B.
@@ -419,18 +428,6 @@ export function AirfarePage() {
   );
 
   /*
-   * How many watched routes have no arc, counted in watches rather than arcs.
-   *
-   * `geometries.length` was the count before `a-pair-draws-one-arc`, and it
-   * cannot be any more: one arc can now stand for two watches, so subtracting
-   * arcs from routes would report a route "not drawn yet" the moment a return
-   * leg was added — a note about missing coordinates raised by a route whose
-   * coordinates are on screen.
-   */
-  const undrawn =
-    watchlist.routes.length - geometries.reduce((total, arc) => total + arc.watches.length, 0);
-
-  /*
    * A colour per route, by its place in the watchlist.
    *
    * Colour follows the watch so the selected line and endpoint keep a stable
@@ -482,7 +479,9 @@ export function AirfarePage() {
       ? 'direct'
       : 'connection'
     : null;
-  const showDirect = mapFlights.some((flight) => flight.transfers === 0);
+  // The watched endpoints describe the route even when there is no drawable itinerary.
+  const showWatchedPair = stopFilter === 'All' && focusedFlight === null && stopRoutes.length === 0;
+  const showDirect = showWatchedPair || mapFlights.some((flight) => flight.transfers === 0);
   const map = useMemo(
     () => (
       <RouteMap
@@ -630,16 +629,11 @@ export function AirfarePage() {
               Stop locations unavailable for this flight.
             </p>
           )}
-          {airports.loading ? (
+          {airports.loading && (
             <div role="status" aria-label="Loading map routes">
               <Skeleton width="40%" height={12} />
             </div>
-          ) : undrawn > 0 ? (
-            <p className={styles.note}>
-              {undrawn} route{undrawn === 1 ? '' : 's'} not drawn yet — coordinates arrive with a
-              route&rsquo;s first collection.
-            </p>
-          ) : null}
+          )}
         </Panel>
 
         <Panel

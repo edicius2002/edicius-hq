@@ -9,7 +9,7 @@ PyJWT[crypto]==2.15.1
 playwright==1.65.2
 # Arrives with uvicorn[standard], but the streaming adapters import it directly
 # — a transitive dependency you rely on by name is one an upgrade can remove.
-websockets==15.0.1
+websockets==17.4
 # Windows has no system zone database, so `ZoneInfo("America/New_York")` fails without it.
 tzdata==2026.6
 pytest==9.2.0

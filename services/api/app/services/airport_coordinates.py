@@ -1,8 +1,7 @@
 """Coordinates for IATA airports that the provider did not search directly.
 
 The checked-in TSV is a reduced OurAirports ``airports.csv`` (public domain),
-kept separate from the route-search airport catalogue because only the map's
-intermediate stops need this worldwide fallback.
+used for watched endpoints and intermediate stops.
 """
 
 from functools import lru_cache
@@ -30,4 +29,7 @@ def coordinates() -> dict[str, tuple[float, float]]:
             found[code.upper()] = (float(latitude), float(longitude))
         except ValueError:
             continue
+    # The picker and saved watches can still use Palm Beach's earlier code.
+    if "DJT" in found:
+        found.setdefault("PBI", found["DJT"])
     return found

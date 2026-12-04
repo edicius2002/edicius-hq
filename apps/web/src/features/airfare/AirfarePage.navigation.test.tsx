@@ -4,8 +4,8 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('./hooks/useFarePreload', () => ({ useFarePreload: () => {} }));
 import type { FareMonthProjection } from './data/fareProjections';
-import type { FareRoute } from './data/fareRoutes';
-import type { FareSnapshot } from '@/shared/api/fares';
+import { routeId, type FareRoute } from './data/fareRoutes';
+import type { Airport, FareSnapshot } from '@/shared/api/fares';
 import type { RouteMap } from './ui/RouteMap';
 import { AirfarePage } from './AirfarePage';
 
@@ -17,7 +17,7 @@ const state = vi.hoisted(() => ({
     { origin: 'ARI', destination: 'SCL', months: ['2027-03', '2027-04'], currency: 'USD' },
   ] as FareRoute[],
   empty: [],
-  airports: new Map(),
+  airports: new Map<string, Pick<Airport, 'code' | 'latitude' | 'longitude'>>(),
   retry: () => {},
   curve: {
     capturedAt: '2026-09-20T10:00:00Z',
@@ -32,6 +32,9 @@ const state = vi.hoisted(() => ({
   },
 }));
 vi.mock('./data/airfare', () => ({
+  fetchAirports: async (codes: string[]) => ({
+    airports: [...state.airports.values()].filter((airport) => codes.includes(airport.code)),
+  }),
   fetchFareMonthProjection: state.fetchMonth,
   fetchFareHistory: state.fetchHistory,
 }));
@@ -48,16 +51,22 @@ vi.mock('./hooks/useRouteCollection', () => ({
 vi.mock('./hooks/useFareCalendar', () => ({
   useFareCalendar: () => ({ data: { horizon: state.curve }, isPending: false, error: null }),
 }));
-vi.mock('./hooks/useAirports', () => ({ useAirports: () => ({ data: state.airports }) }));
 // Count the map boundary without loading globe geometry; navigation and queries are real.
 vi.mock('./ui/RouteMap', () => ({
-  RouteMap: ({ flightFocus, stopRoutes, showDirect }: React.ComponentProps<typeof RouteMap>) => {
+  RouteMap: ({
+    flightFocus,
+    stopRoutes,
+    showDirect,
+    routes,
+    selectedId,
+  }: React.ComponentProps<typeof RouteMap>) => {
     state.mapRenders += 1;
     return (
       <div
         data-testid="map"
         data-focus={flightFocus}
         data-direct={showDirect}
+        data-selected-pair={routes.find((route) => route.leading === selectedId)?.id}
         data-stops={JSON.stringify(stopRoutes?.map((route) => route.viaPoints))}
       />
     );
@@ -78,7 +87,7 @@ vi.mock('./ui/RouteList', () => ({
         <button
           key={month}
           aria-current={activeMonth === month ? 'true' : undefined}
-          onClick={() => onOpenMonth('ARI|SCL', month)}
+          onClick={() => onOpenMonth(routeId(routes[0]), month)}
         >
           {month === '2027-04' ? 'Open April' : month}
         </button>
@@ -170,6 +179,39 @@ beforeEach(() => {
   state.fetchMonth
     .mockReset()
     .mockImplementation((_from, _to, month: string) => Promise.resolve(projection(month)));
+});
+
+it('draws the selected LIM–MDE pair from reference coordinates before its first collection', async () => {
+  state.routes = [
+    { origin: 'LIM', destination: 'MDE', months: ['2027-03'], currency: 'USD' },
+    { origin: 'MDE', destination: 'LIM', months: ['2027-03'], currency: 'USD' },
+  ];
+  state.airports.set('LIM', { code: 'LIM', latitude: -12.0219, longitude: -77.114305 });
+  state.airports.set('MDE', { code: 'MDE', latitude: 6.16454, longitude: -75.4231 });
+  state.fetchMonth.mockResolvedValue(null);
+  state.fetchHistory.mockResolvedValue({ snapshots: [], baseline: [] });
+  renderPage();
+  expect(screen.queryByText(/routes? not drawn yet/i)).not.toBeInTheDocument();
+  const map = screen.getByTestId('map');
+  await waitFor(() => expect(map).toHaveAttribute('data-selected-pair', 'LIM~MDE'));
+  await waitFor(() => expect(map).toHaveAttribute('data-direct', 'true'));
+});
+
+it('keeps the selected pair visible while fares load and after a collection with no offers', async () => {
+  const pending = deferred<FareMonthProjection>();
+  state.routes = [{ origin: 'JFK', destination: 'PBI', months: ['2027-03'], currency: 'USD' }];
+  state.airports.set('JFK', { code: 'JFK', latitude: 40.64, longitude: -73.78 });
+  state.airports.set('PBI', { code: 'PBI', latitude: 26.683201, longitude: -80.095596 });
+  state.fetchMonth.mockReturnValue(pending.promise);
+  const client = renderPage();
+  const map = screen.getByTestId('map');
+  await waitFor(() => expect(map).toHaveAttribute('data-selected-pair', 'JFK~PBI'));
+  expect(map).toHaveAttribute('data-direct', 'true');
+  const month = { ...projection('2027-03'), origin: 'JFK', destination: 'PBI' };
+  await act(async () => pending.resolve(month));
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  expect(map).toHaveAttribute('data-direct', 'true');
+  expect(screen.queryByText(/routes? not drawn yet/i)).not.toBeInTheDocument();
 });
 
 it('keeps the full price history while Flights seen and the current offer follow the filter', async () => {
@@ -307,7 +349,7 @@ it('maps only the right-clicked itinerary until its chart pin is released', asyn
   const map = screen.getByTestId('map');
   pin(1);
   expect(map).toHaveAttribute('data-focus', 'connection');
-  expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]');
+  await waitFor(() => expect(map).toHaveAttribute('data-stops', '[["LIM","CUZ"]]'));
   pin(0);
   expect(map).toHaveAttribute('data-focus', 'direct');
   expect(map).toHaveAttribute('data-stops', '[]');
@@ -341,12 +383,33 @@ it('does not invent a direct arc for a month with only connecting flights', asyn
   openDeparture();
   await screen.findByTestId('flight-dots');
   const map = screen.getByTestId('map');
+  await waitFor(() => expect(map).toHaveAttribute('data-stops', '[["LIM"]]'));
   expect(map).toHaveAttribute('data-direct', 'false');
-  expect(map).toHaveAttribute('data-stops', '[["LIM"]]');
   fireEvent.click(screen.getByRole('button', { name: 'Flight type: All' }));
   expect(map).toHaveAttribute('data-direct', 'false');
   expect(map).toHaveAttribute('data-stops', '[]');
 });
+
+it.each([true, false])(
+  'draws known stops without a fare price (current availability known: %s)',
+  async (availabilityKnown) => {
+    const march = board('2027-03');
+    march.offers[0] = { ...march.offers[0], price: null, transfers: 1, viaPoints: ['LIM'] };
+    const month = projection('2027-03', [march]);
+    state.fetchMonth.mockResolvedValue({
+      ...month,
+      availabilityKnown,
+      currentBoards: availabilityKnown ? [march] : [],
+    });
+    for (const code of ['ARI', 'LIM', 'SCL']) {
+      state.airports.set(code, { code, latitude: 0, longitude: 0 });
+    }
+    renderPage();
+    const map = screen.getByTestId('map');
+    await waitFor(() => expect(map).toHaveAttribute('data-stops', '[["LIM"]]'));
+    expect(map).toHaveAttribute('data-direct', 'false');
+  },
+);
 
 it('follows the next collected watched month into the selected tab and price history', async () => {
   state.fetchMonth.mockImplementation((_from, _to, month: string) =>

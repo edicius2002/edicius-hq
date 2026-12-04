@@ -105,9 +105,6 @@ describe('routeGeometries', () => {
   });
 
   it('drops a route whose airports are not known yet rather than guessing', () => {
-    // Coordinates arrive with the first collection, so an uncollected route
-    // simply has no arc until it has been looked at once. Inventing one would
-    // draw a line to the middle of the Atlantic.
     expect(
       routeGeometries([{ id: 'LIM-XXX', origin: 'LIM', destination: 'XXX' }], airports),
     ).toEqual([]);

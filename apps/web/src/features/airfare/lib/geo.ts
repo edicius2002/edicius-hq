@@ -132,12 +132,8 @@ export function legKey(origin: string, destination: string): string {
 /**
  * One arc per watched city pair, in watchlist order.
  *
- * A route whose airports are not known yet is dropped rather than guessed at:
- * coordinates arrive with the first collection, so an uncollected route simply
- * has no arc until it has been looked at once. A **return** leg on a pair
- * already watched is the case where that costs nothing — both its airports
- * were resolved by the outbound leg's first collection, so its arc is drawable
- * the instant the watch is added, before anything has been fetched for it.
+ * Endpoints can come from the archive or the airport coordinate reference.
+ * An arc needs coordinates for both.
  *
  * Which watch an arc is **pointed at** is decided in three steps, and the first
  * one that answers wins. Which watch it is **coloured for** is not decided here

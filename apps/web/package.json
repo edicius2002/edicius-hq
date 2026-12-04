@@ -23,7 +23,7 @@
     "react-dom": "^19.3.1",
     "react-router-dom": "^7.18.5",
     "topojson-client": "^3.1.0",
-    "versor": "^0.2.0",
+    "versor": "^1.0.1",
     "world-atlas": "^2.0.2"
   },
   "devDependencies": {

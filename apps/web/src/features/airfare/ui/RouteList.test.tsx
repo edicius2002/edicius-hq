@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { sharedQueryWrapper } from '@/test/queryWrapper';
+import { AuthenticatedOwnerContext } from '@/shared/auth/AuthenticatedOwnerContext';
+import { useRouteSelection } from '@/features/airfare/hooks/useRouteSelection';
 
 vi.mock('@/shared/api/fares', async (original) => ({
   ...(await original<typeof import('@/shared/api/fares')>()),
@@ -25,8 +27,8 @@ const ROUTES: FareRoute[] = [
   { origin: 'LIM', destination: 'SCL', months: ['2026-07'], currency: 'USD' },
 ];
 
-function renderList(overrides: Partial<React.ComponentProps<typeof RouteList>> = {}) {
-  const props = {
+function listProps(overrides: Partial<React.ComponentProps<typeof RouteList>> = {}) {
+  return {
     routes: ROUTES,
     colours: new Map<string, string>(),
     selectedId: null,
@@ -46,6 +48,10 @@ function renderList(overrides: Partial<React.ComponentProps<typeof RouteList>> =
     onMove: vi.fn(),
     ...overrides,
   };
+}
+
+function renderList(overrides: Partial<React.ComponentProps<typeof RouteList>> = {}) {
+  const props = listProps(overrides);
   return {
     ...render(<RouteList {...props} />, { wrapper: sharedQueryWrapper() }),
     props,
@@ -66,6 +72,64 @@ function rowFor(origin: string, destination: string): HTMLElement {
 }
 
 describe('RouteList', () => {
+  it('restores the chosen direction on reload and keeps it when another route opens', () => {
+    const reverse = { ...ROUTES[0], origin: 'CUZ', destination: 'LIM' };
+    const props = listProps({ routes: [...ROUTES, reverse] });
+    function List() {
+      const { selectedId, directions, selectRoute } = useRouteSelection();
+      return (
+        <RouteList
+          {...props}
+          selectedId={selectedId}
+          directions={directions}
+          onSelect={selectRoute}
+        />
+      );
+    }
+    const mount = () =>
+      render(
+        <AuthenticatedOwnerContext.Provider value="direction-test">
+          <List />
+        </AuthenticatedOwnerContext.Provider>,
+        { wrapper: sharedQueryWrapper() },
+      );
+    const first = mount();
+    fireEvent.click(rowFor('LIM', 'CUZ'));
+    fireEvent.click(rowFor('LIM', 'CUZ'));
+    first.unmount();
+    const second = mount();
+    expect(rowFor('CUZ', 'LIM')).toHaveAttribute('aria-current', 'true');
+    fireEvent.click(rowFor('LIM', 'SCL'));
+    expect(rowFor('CUZ', 'LIM')).not.toHaveAttribute('aria-current');
+    fireEvent.click(rowFor('CUZ', 'LIM'));
+    fireEvent.click(rowFor('CUZ', 'LIM'));
+    second.unmount();
+    mount();
+    expect(rowFor('LIM', 'CUZ')).toHaveAttribute('aria-current', 'true');
+  });
+
+  it('marks the lowest fare separately from the open month and only in the selected direction', () => {
+    const routes = [
+      { ...ROUTES[0], months: ['2026-10', '2026-11'] },
+      {
+        ...ROUTES[1],
+        months: ['2026-11'],
+      },
+    ];
+    renderList({
+      routes,
+      selectedId: routeId(routes[0]),
+      activeMonth: '2026-10',
+      lowestMonths: new Map([['2026-11', 80]]),
+    });
+    const list = within(screen.getByRole('list', { name: 'Watched routes' }));
+    const marked = list.getByRole('button', { name: /November 2026 — Lowest fare/ });
+    expect(marked).toHaveAttribute('title', 'Lowest fare $80.00');
+    expect(marked).not.toHaveAttribute('aria-current');
+    expect(list.getByRole('button', { name: 'October 2026' })).toHaveAttribute('aria-current');
+    expect(list.getByRole('button', { name: 'November 2026' })).not.toHaveAttribute('title');
+  });
+
   it('fills the list with noninteractive route skeletons while the read is pending', () => {
     renderList({ routes: [], loading: true });
     expect(screen.getByRole('status', { name: 'Loading watched routes' })).toBeInTheDocument();

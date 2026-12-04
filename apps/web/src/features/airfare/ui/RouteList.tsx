@@ -17,6 +17,8 @@ import type { RouteCollectionProgress } from '@/features/airfare/hooks/useRouteC
 import type { CollectNotice } from '@/features/airfare/lib/collectNotice';
 import { listEdge, type ListEdge } from '@/features/airfare/lib/listEdge';
 import { shortMonth } from '@/features/airfare/lib/monthChips';
+import { pairKey } from '@/features/airfare/lib/geo';
+import { formatMoney } from '@/shared/lib/money';
 import { ANALYSIS_PANEL_ID } from '@/features/airfare/ui/AnalysisPanel';
 import { RouteEditor } from '@/features/airfare/ui/RouteEditor';
 import { useReorder } from '@/shared/lib/useReorder';
@@ -30,6 +32,8 @@ type RouteListProps = {
   /** The colour this route's arc is drawn in, by route id. */
   colours: Map<string, string>;
   selectedId: string | null;
+  directions?: Readonly<Record<string, string>>;
+  lowestMonths?: ReadonlyMap<string, number>;
   today: string;
   /** Route-month keys whose own collection is in flight. */
   collecting: readonly string[];
@@ -168,6 +172,8 @@ export function RouteList({
   routes,
   colours,
   selectedId,
+  directions,
+  lowestMonths,
   today,
   activeMonth,
   editing,
@@ -204,6 +210,14 @@ export function RouteList({
   // budget down the list, so dragging a route to the top says "poll this one
   // first when there is not enough budget for everything".
   const routeGroups = groupRoutePairs(routes);
+  function displayedRoute(group: FareRoute[]) {
+    const preferred = directions?.[pairKey(group[0].origin, group[0].destination)];
+    return (
+      group.find((route) => routeId(route) === selectedId) ??
+      group.find((route) => routeId(route) === preferred) ??
+      group[0]
+    );
+  }
   const narrow = useIsNarrow();
   const { dragging, rowProps } = useReorder({
     order: routeGroups.map((group) => routeId(group[0])),
@@ -323,8 +337,7 @@ export function RouteList({
               const targetGroup =
                 groups.find((group) => group.some((route) => routeId(route) === selectedId)) ??
                 groups[0];
-              const targetRoute =
-                targetGroup.find((route) => routeId(route) === selectedId) ?? targetGroup[0];
+              const targetRoute = displayedRoute(targetGroup);
               const targetId = routeId(targetRoute);
               const targetMonth =
                 targetId === selectedId &&
@@ -351,8 +364,7 @@ export function RouteList({
                   <div className={styles.row}>
                     {groups.map((group) => {
                       const groupId = routeId(group[0]);
-                      const route =
-                        group.find((candidate) => routeId(candidate) === selectedId) ?? group[0];
+                      const route = displayedRoute(group);
                       const id = routeId(route);
                       const inverse = group.find((candidate) => routeId(candidate) !== id);
                       const drawn = [
@@ -432,13 +444,23 @@ export function RouteList({
                             {drawn.map((month) => {
                               const open = id === selectedId && month === activeMonth;
                               const inverseOnly = !route.months.includes(month);
+                              const lowestPrice =
+                                id === selectedId && !inverseOnly
+                                  ? lowestMonths?.get(month)
+                                  : undefined;
+                              const lowestLabel =
+                                lowestPrice === undefined
+                                  ? undefined
+                                  : 'Lowest fare ' + formatMoney(lowestPrice, route.currency);
                               const monthFetching =
                                 !inverseOnly && collecting.includes(routeMonthKey(route, month));
                               const monthLabel = inverseOnly
                                 ? formatFlightMonth(month) + ' — ' + routeLabel(inverse!) + ' only'
                                 : monthHasDeparted(month, today)
                                   ? formatFlightMonth(month) + ' — departed'
-                                  : formatFlightMonth(month);
+                                  : [formatFlightMonth(month), lowestLabel]
+                                      .filter(Boolean)
+                                      .join(' — ');
                               return (
                                 <button
                                   key={month}
@@ -446,6 +468,7 @@ export function RouteList({
                                   className={[
                                     styles.monthTab,
                                     open ? styles.monthTabOpen : '',
+                                    lowestLabel ? styles.monthTabLowest : '',
                                     monthHasDeparted(month, today) ? styles.monthTabGone : '',
                                     inverseOnly ? styles.monthTabInverse : '',
                                     monthFetching ? styles.monthTabFetching : '',
@@ -456,6 +479,7 @@ export function RouteList({
                                     monthFetching ? `${monthLabel}, fetching` : monthLabel
                                   }
                                   aria-busy={monthFetching || undefined}
+                                  title={lowestLabel}
                                   data-fetching={monthFetching || undefined}
                                   aria-current={open ? 'true' : undefined}
                                   aria-controls={inverseOnly ? undefined : ANALYSIS_PANEL_ID}

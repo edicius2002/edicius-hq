@@ -77,16 +77,19 @@ vi.mock('./ui/RouteList', () => ({
     onOpenMonth,
     activeMonth,
     routes,
+    lowestMonths,
   }: {
     onOpenMonth: (id: string, month: string) => void;
     activeMonth: string | null;
     routes: FareRoute[];
+    lowestMonths?: ReadonlyMap<string, number>;
   }) => (
     <div aria-label="Watched routes">
       {routes[0].months.map((month) => (
         <button
           key={month}
           aria-current={activeMonth === month ? 'true' : undefined}
+          data-lowest={lowestMonths?.get(month)}
           onClick={() => onOpenMonth(routeId(routes[0]), month)}
         >
           {month === '2027-04' ? 'Open April' : month}
@@ -179,6 +182,37 @@ beforeEach(() => {
   state.fetchMonth
     .mockReset()
     .mockImplementation((_from, _to, month: string) => Promise.resolve(projection(month)));
+});
+
+it('moves the lowest fare marker as current offers change and removes it when offers disappear', async () => {
+  vi.setSystemTime(new Date('2027-02-01T12:00:00Z'));
+  state.fetchMonth.mockImplementation((_from, _to, month: string) =>
+    Promise.resolve(projection(month, [board(month)])),
+  );
+  const client = renderPage();
+  const march = screen.getByRole('button', { name: '2027-03' });
+  const april = screen.getByRole('button', { name: 'Open April' });
+  await waitFor(() => expect(april).toHaveAttribute('data-lowest', '100'));
+  expect(march).toHaveAttribute('data-lowest', '100');
+  function update(month: string, price: number | null) {
+    const current = board(month);
+    current.offers[0].price = price;
+    act(() => {
+      client.setQueryData(
+        ['fares', 'projection', 'ARI', 'SCL', month],
+        projection(month, [current]),
+      );
+    });
+  }
+  update('2027-04', 75);
+  await waitFor(() => expect(april).toHaveAttribute('data-lowest', '75'));
+  expect(march).not.toHaveAttribute('data-lowest');
+  expect(march).toHaveAttribute('aria-current', 'true');
+  update('2027-04', null);
+  await waitFor(() => expect(march).toHaveAttribute('data-lowest', '100'));
+  update('2027-03', null);
+  await waitFor(() => expect(march).not.toHaveAttribute('data-lowest'));
+  expect(april).not.toHaveAttribute('data-lowest');
 });
 
 it('draws the selected LIM–MDE pair from reference coordinates before its first collection', async () => {

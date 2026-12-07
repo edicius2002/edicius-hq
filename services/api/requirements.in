@@ -1,4 +1,4 @@
-fastapi==0.165.0
+fastapi==0.165.1
 # FastAPI 0.165 calls get_logger with positional arguments removed in 1.46.
 opentelemetry-api==1.45.3
 # `UploadFile` for the portable watched-route import is parsed as multipart.

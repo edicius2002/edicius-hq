@@ -8,7 +8,7 @@ httpx==0.28.1
 mcp==2.3.0
 psycopg[binary]==3.3.9
 PyJWT[crypto]==2.15.1
-playwright==1.65.2
+playwright==1.65.3
 # Arrives with uvicorn[standard], but the streaming adapters import it directly
 # — a transitive dependency you rely on by name is one an upgrade can remove.
 websockets==17.4

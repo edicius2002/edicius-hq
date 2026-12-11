@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -147,6 +147,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  focusManager.setFocused(undefined);
   vi.clearAllMocks();
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -278,6 +279,7 @@ it('removes a tweet when the live clock passes 48 hours without refetching', asy
     ['tweets', 'owner', 'thsottiaux'],
     [{ ...TWEETS.tweets[0], date: '2026-09-30T12:00:01Z' }],
   );
+  focusManager.setFocused(false);
   renderPage(client);
 
   expect(screen.getByText('post anon')).toBeInTheDocument();
@@ -287,6 +289,29 @@ it('removes a tweet when the live clock passes 48 hours without refetching', asy
   expect(screen.queryByText('post anon')).not.toBeInTheDocument();
   expect(screen.queryByRole('article')).not.toBeInTheDocument();
   expect(tweetData.fetchTweets).not.toHaveBeenCalled();
+});
+
+it('polls visible tweets every five seconds and reads immediately on return', async () => {
+  vi.useFakeTimers();
+  stubApi();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } },
+  });
+  renderPage(client);
+  const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  await advance(1);
+  expect(tweetData.fetchTweets).toHaveBeenCalledTimes(1);
+  await advance(5_000);
+  expect(tweetData.fetchTweets).toHaveBeenCalledTimes(2);
+  await act(async () => focusManager.setFocused(false));
+  await advance(10_000);
+  expect(tweetData.fetchTweets).toHaveBeenCalledTimes(2);
+  const row = { ...TWEETS.tweets[0], text: 'post while away', date: new Date().toISOString() };
+  tweetData.fetchTweets.mockResolvedValue([row]);
+  await act(async () => focusManager.setFocused(true));
+  await advance(1);
+  expect(tweetData.fetchTweets).toHaveBeenCalledTimes(3);
+  expect(screen.getByText(row.text)).toBeInTheDocument();
 });
 
 it('leaves both tweet lists empty when there are no captures', async () => {

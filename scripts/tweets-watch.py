@@ -1,25 +1,33 @@
-"""Run the single X browser-profile owner and replay its local JSONL outbox."""
+"""Collect X posts and replay the local JSONL outbox."""
 
 from __future__ import annotations
 
 import argparse
 import asyncio
 import logging
+import os
 import signal
 import sys
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "services" / "api"))
 
 from app.config import tweets_dir  # noqa: E402
-from app.services.collector_cloud import CollectorCloud, configured_collector_cloud  # noqa: E402
+from app.services.collector_cloud import (  # noqa: E402
+    CollectorCloud,
+    CollectorCloudRejected,
+    CollectorCloudUnavailable,
+    configured_collector_cloud,
+)
 from app.services.process_lock import (  # noqa: E402
     ProcessLockUnavailable,
     exclusive_process_lock,
 )
 from app.services.tweet_replica import TweetReplica  # noqa: E402
 from app.services.tweet_watcher import Failure, TweetWatcher  # noqa: E402
+from app.services.x_filtered_stream import watch_stream  # noqa: E402
 from app.services.x_public_archive import HANDLE, PublicArchive  # noqa: E402
 
 LOGGER = logging.getLogger(__name__)
@@ -33,8 +41,9 @@ async def run_worker(
     stopped: asyncio.Event,
     *,
     once: bool = False,
+    stream_token: str = "",
 ) -> int:
-    """Replay before Chromium starts, then keep its profile in one process."""
+    """Replay pending writes before starting the configured capture sources."""
     replayed = 0
     try:
         replayed = await asyncio.to_thread(replica.replay, handle)
@@ -75,26 +84,42 @@ async def run_worker(
             run_id = None
             records.update(seen=0, written=0, failed=0)
 
-        def heartbeat(refresh) -> None:
+        def heartbeat(written: int) -> None:
             nonlocal run_id
             if run_id is None:
                 run_id = cloud.begin_run("x-posts")
-            records["seen"] += refresh.new
-            records["written"] += refresh.new
+            records["seen"] += written
+            records["written"] += written
             cloud.heartbeat_run(run_id, records)
 
-        watcher.set_run_observer(heartbeat, on_failure=report_failure)
+        async def record_live(row: dict[str, Any]) -> None:
+            try:
+                written = await watcher.record(handle, [row])
+                if written:
+                    heartbeat(written)
+            except (CollectorCloudUnavailable, CollectorCloudRejected):
+                # The row is already in the local outbox. Keep receiving the stream.
+                report_failure(Failure("Live replica unavailable", True, "cloud-failed"), 0)
+
+        watcher.set_run_observer(lambda refresh: heartbeat(refresh.new), on_failure=report_failure)
         if once:
             await watcher.run_once(handle)
         else:
             watcher.watch(handle)
-            stop_wait = asyncio.create_task(stopped.wait())
-            watch_task = getattr(watcher, "_loop_task", None)
-            if isinstance(watch_task, asyncio.Future):
-                await asyncio.wait({stop_wait, watch_task}, return_when=asyncio.FIRST_COMPLETED)
-            else:
-                await stop_wait
-            stop_wait.cancel()
+            async with asyncio.TaskGroup() as group:
+                stop_wait = group.create_task(stopped.wait())
+                wait_for: set[asyncio.Future] = {stop_wait}
+                watch_task = getattr(watcher, "_loop_task", None)
+                if isinstance(watch_task, asyncio.Future):
+                    wait_for.add(watch_task)
+                live_task = None
+                if stream_token:
+                    live_task = group.create_task(watch_stream(stream_token, record_live))
+                    wait_for.add(live_task)
+                await asyncio.wait(wait_for, return_when=asyncio.FIRST_COMPLETED)
+                stop_wait.cancel()
+                if live_task is not None:
+                    live_task.cancel()
         failed = watcher.current(handle)
         if failed is not None and failed.state == "failed":
             if run_id is not None:
@@ -127,10 +152,14 @@ async def main_async() -> int:
     cloud = configured_collector_cloud()
     archive = tweets_dir() / f"{handle}.jsonl"
     replica = TweetReplica(archive, cloud)
+    stream_token = ""
     if handle.lower() == HANDLE:
+        stream_token = os.environ.get("X_BEARER_TOKEN", "").strip()
+        if not stream_token and not args.once:
+            LOGGER.warning("Tibo archive only: X_BEARER_TOKEN is unset")
         source = PublicArchive(replica.known_ids)
         watcher = TweetWatcher(
-            data_dir=tweets_dir(), replica=replica, cycle=source.capture, interval_seconds=600
+            data_dir=tweets_dir(), replica=replica, cycle=source.capture, interval_seconds=120
         )
     else:
         watcher = TweetWatcher(data_dir=tweets_dir(), replica=replica)
@@ -141,7 +170,9 @@ async def main_async() -> int:
             loop.add_signal_handler(signum, stopped.set)
         except NotImplementedError:
             signal.signal(signum, lambda *_args: loop.call_soon_threadsafe(stopped.set))
-    return await run_worker(handle, cloud, watcher, replica, stopped, once=args.once)
+    return await run_worker(
+        handle, cloud, watcher, replica, stopped, once=args.once, stream_token=stream_token
+    )
 
 
 def main() -> int:

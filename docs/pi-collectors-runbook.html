@@ -228,12 +228,17 @@ journalctl -u edicius-pi-update.service -n 80 --no-pager
         never deleted or overwritten.
       </p>
       <p>
-        The Pi checks the public
+        Set <code>X_BEARER_TOKEN</code> in <code>/etc/edicius-hq/collectors.env</code> to enable the
+        X API v2 Filtered Stream on the Pi. Use an X app with stream access and an available
+        connection. Restart <code>edicius-tweets.service</code> after configuring the token. The
+        worker reuses or adds the rule <code>from:thsottiaux -is:retweet</code> and stores each
+        matching original post or reply on arrival. The dashboard checks for new rows every five
+        seconds while visible and immediately on return to the tab. With or without a stream
+        connection the Pi also checks the public
         <a href="https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor">Tibo reading archive</a>
-        every ten minutes. It checks the latest report and two days of records, then verifies new
-        post IDs with X oEmbed. The archive determines discovery latency and coverage. A scan older
-        than twelve hours fails the health check. Both posts and replies use the existing JSONL
-        outbox and cloud replica.
+        about every two minutes. It checks the latest report and two days of records, then verifies
+        new IDs with X oEmbed. Archive-only delivery depends on when the archive discovers a post.
+        Both sources share the JSONL outbox and deduplicate by post ID.
       </p>
       <p>
         Transfer X JSONL/history and its cursor before X is enabled. The collector replays this

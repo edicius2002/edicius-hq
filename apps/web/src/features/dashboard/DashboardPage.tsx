@@ -138,7 +138,8 @@ export function DashboardPage() {
       if (!ownerId) throw new Error('An authenticated owner is required for tweet reads');
       return fetchTweets(HANDLE, new Date(), signal);
     },
-    ...useChartPolling(60_000),
+    ...useChartPolling(5_000),
+    refetchOnWindowFocus: 'always',
   });
   useLayoutEffect(() => {
     if (query.data === undefined) return;

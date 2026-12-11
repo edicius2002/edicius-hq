@@ -291,7 +291,7 @@ it('removes a tweet when the live clock passes 48 hours without refetching', asy
   expect(tweetData.fetchTweets).not.toHaveBeenCalled();
 });
 
-it('polls visible tweets every five seconds and reads immediately on return', async () => {
+it('polls visible tweets every three seconds and reads immediately on return', async () => {
   vi.useFakeTimers();
   stubApi();
   const client = new QueryClient({
@@ -301,7 +301,7 @@ it('polls visible tweets every five seconds and reads immediately on return', as
   const advance = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
   await advance(1);
   expect(tweetData.fetchTweets).toHaveBeenCalledTimes(1);
-  await advance(5_000);
+  await advance(3_000);
   expect(tweetData.fetchTweets).toHaveBeenCalledTimes(2);
   await act(async () => focusManager.setFocused(false));
   await advance(10_000);

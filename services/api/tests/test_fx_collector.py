@@ -529,7 +529,13 @@ def test_malformed_source_allows_next_source_and_pending_replay(tmp_path, monkey
 
 
 @pytest.mark.parametrize(
-    ("source", "interval"), (("kambista", timedelta(minutes=1)), ("bcrp", timedelta(hours=4)))
+    ("source", "interval"),
+    (
+        ("kambista", timedelta(minutes=2)),
+        ("securex", timedelta(minutes=1)),
+        ("bcrp", timedelta(hours=4)),
+        ("sbs", timedelta(hours=4)),
+    ),
 )
 def test_next_timer_pass_is_due_even_when_it_starts_with_less_jitter(tmp_path, source, interval):
     from app.services.fx.collector import collect_once
@@ -552,7 +558,7 @@ def test_minute_captures_keep_unchanged_heartbeat_and_provider_cooldown(tmp_path
     from app.services.fx.providers import ProviderError
     from app.services.fx.store import Store
 
-    calls = {"securex": 0, "dollarhouse": 0}
+    calls = {"securex": 0, "dollarhouse": 0, "kambista": 0}
 
     def fetcher(source, client, now, *args):
         calls[source] += 1
@@ -565,8 +571,9 @@ def test_minute_captures_keep_unchanged_heartbeat_and_provider_cooldown(tmp_path
             collect_once(
                 store, Cloud(), list(calls), now=NOW + timedelta(minutes=minute), fetcher=fetcher
             )
-        assert calls == {"securex": 1, "dollarhouse": 11}
-        assert len(store.archive_page()) == 2
+        assert calls == {"securex": 1, "dollarhouse": 11, "kambista": 6}
+        assert len(store.archive_page()) == 4
+        assert store.status("kambista")["last_success"] == NOW + timedelta(minutes=10)
         assert store.status("dollarhouse")["last_success"] == NOW + timedelta(minutes=10)
         assert store.status("securex")["next_due"] == NOW + timedelta(minutes=15)
 

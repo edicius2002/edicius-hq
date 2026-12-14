@@ -5,7 +5,7 @@ import type { History } from './types';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('shows only actual trading dates and never joins commercial daily closes across sessions', () => {
+it('connects commercial daily closes across weekends using only trading dates', () => {
   const dates = ['2026-11-26T23:59:00Z', '2026-11-27T23:59:00Z', '2026-11-30T23:59:00Z'];
   const history: History = {
     aggregation: 'daily',
@@ -24,12 +24,11 @@ it('shows only actual trading dates and never joins commercial daily closes acro
   expect(chart).toHaveTextContent('Nov 27');
   expect(chart).not.toHaveTextContent('Nov 28');
   expect(chart).not.toHaveTextContent('Nov 29');
-  expect(chart.querySelector('path')?.getAttribute('d')?.match(/[ML]/g)).toEqual(['M', 'M', 'M']);
-  expect([...chart.querySelectorAll('circle')].map((marker) => marker.getAttribute('cx'))).toEqual([
-    '52',
-    '180',
-    '308',
-  ]);
+  const paths = chart.querySelectorAll('path');
+  expect(paths).toHaveLength(2);
+  for (const path of paths) {
+    expect(path.getAttribute('d')).toMatch(/^M52,\S+ L180,\S+ L308,\S+$/);
+  }
 });
 
 it('shows six labelled Y-axis marks and five visible divisions', () => {
@@ -305,7 +304,7 @@ it.each([
     ],
   },
 ])(
-  'plots unselected isolated $aggregation captures without bridging gaps',
+  'draws continuous buy and sell lines across gaps in $aggregation data',
   ({ aggregation, source, dates }) => {
     const history: History = {
       aggregation,
@@ -323,21 +322,59 @@ it.each([
       <FxChart history={history} sourceName={source === 'bcrp' ? 'BCRP interbank' : 'Kambista'} />,
     );
     const chart = screen.getByRole('slider', { name: 'History point' });
-    // Last point is selected by default. The first isolated capture must still
-    // have both its buy circle and sell square, while the middle pair is connected by a line.
-    expect(chart).toHaveAttribute('aria-valuenow', '4');
-    expect(chart.querySelector('circle[cx="52"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="48.5"]')).not.toBeNull();
-    for (const path of chart.querySelectorAll('path')) {
+    const paths = chart.querySelectorAll('path');
+    expect(paths).toHaveLength(2);
+    for (const path of paths) {
       const commands = path.getAttribute('d')!.match(/[ML]/g);
-      expect(commands).toEqual(['M', 'M', 'L', 'M']);
+      expect(commands).toEqual(['M', 'L', 'L', 'L']);
     }
-    // Selecting another point must not make either isolated capture disappear.
-    fireEvent.keyDown(chart, { key: 'Home' });
-    fireEvent.keyDown(chart, { key: 'ArrowRight' });
-    expect(chart.querySelector('circle[cx="52"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="48.5"]')).not.toBeNull();
-    expect(chart.querySelector('circle[cx="308"]')).not.toBeNull();
-    expect(chart.querySelector('rect[x="304.5"]')).not.toBeNull();
+    expect(chart.querySelector('[data-source] :is(circle, rect)')).toBeNull();
   },
 );
+
+it('zooms around the mouse position and restores the complete timeline', () => {
+  const history: History = {
+    aggregation: 'daily',
+    points: Array.from({ length: 17 }, (_, i) => {
+      const at = new Date(Date.UTC(2026, 10, 1 + i, 18)).toISOString();
+      return {
+        source: 'kambista',
+        owner_id: 'owner',
+        effective_at: at,
+        observed_at: at,
+        buy: 3.5 + i / 100,
+        sell: 3.52 + i / 100,
+        context: {},
+      };
+    }),
+  };
+  render(<FxChart history={history} sourceName="Kambista" />);
+  const chart = screen.getByRole('slider');
+  vi.spyOn(chart, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 20, 640, 320));
+  const xs = () =>
+    chart
+      .querySelector('path')!
+      .getAttribute('d')!
+      .split(' ')
+      .map((p) => Number(p.slice(1).split(',')[0]));
+  const initial = xs();
+  const wheel = (deltaY: number) =>
+    fireEvent.wheel(chart, { clientX: 10 + 2 * 116, clientY: 180, deltaY });
+  expect(wheel(-100)).toBe(false);
+  expect(xs()[4]).toBeCloseTo(116);
+  expect(xs()[8]).toBeCloseTo(116 + 64 * 1.15);
+  expect(chart).toHaveAttribute('aria-valuenow', '5');
+  expect(screen.queryByText('Nov 1')).toBeNull();
+  expect(screen.getByText('Nov 2')).toBeInTheDocument();
+  wheel(100);
+  expect(xs()).toEqual(initial);
+  wheel(-100);
+  wheel(-100);
+  expect(xs()[4]).toBeCloseTo(116);
+  fireEvent.doubleClick(chart);
+  expect(xs()).toEqual(initial);
+  fireEvent.keyDown(chart, { key: '+' });
+  expect(xs()[4]).toBeCloseTo(116);
+  fireEvent.keyDown(chart, { key: '0' });
+  expect(xs()).toEqual(initial);
+});

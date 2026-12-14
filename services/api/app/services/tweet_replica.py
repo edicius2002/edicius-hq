@@ -6,6 +6,7 @@ import json
 import os
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from threading import Lock
 from typing import Any
 
 from app.services.collector_cloud import (
@@ -24,6 +25,7 @@ class TweetReplica:
         self.archive_path = archive_path
         self.cloud = cloud
         self.batch_size = batch_size
+        self._writer = Lock()
         self.cursor_path = archive_path.parent / f"{archive_path.stem}.neon-cursor.json"
 
     def replay(self, handle: str) -> int:
@@ -61,11 +63,16 @@ class TweetReplica:
 
     def append_and_sync(self, handle: str, rows: list[dict[str, Any]]) -> int:
         """Append unseen records before replaying them; the archive is the authority."""
-        fresh = self.fresh_rows(handle, rows)
-        if fresh:
-            self._append(fresh)
-        self.replay(handle)
-        return len(fresh)
+        return len(self.store_new(handle, rows))
+
+    def store_new(self, handle: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        """Serialize the stream and archive writers through the same durable cursor."""
+        with self._writer:
+            fresh = self.fresh_rows(handle, rows)
+            if fresh:
+                self._append(fresh)
+            self.replay(handle)
+            return fresh
 
     def fresh_rows(self, _handle: str, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         """Deduplicate by post id against retained JSONL, including this capture."""

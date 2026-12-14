@@ -256,17 +256,14 @@ ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edic
 ssh '&lt;pi-host&gt;' &quot;sudo systemd-run --quiet --wait --collect --uid=edicius-collector --property=EnvironmentFile=/etc/edicius-hq/collectors.env --property=WorkingDirectory=/opt/edicius-hq/current /opt/edicius-hq/current/services/api/.venv/bin/python scripts/app-documents-supabase.py --source /var/lib/edicius-hq/migration-input/kv --owner-id '&lt;owner-uuid&gt;' --apply&quot;
 </code></pre>
       <p>
-        Set <code>X_BEARER_TOKEN</code> in <code>/etc/edicius-hq/collectors.env</code> to enable the
-        X API v2 Filtered Stream on the Pi. Use an X app with stream access and an available
-        connection. Restart <code>edicius-tweets.service</code> after configuring the token. The
-        worker reuses or adds the rule <code>from:thsottiaux -is:retweet</code> and stores each
-        matching original post or reply on arrival. The dashboard checks for new rows every three
-        seconds while visible and immediately on return to the tab. With or without a stream
-        connection the Pi also checks the public
+        The Pi polls the public <a href="https://codex-reset.com/api/feed">Codex Reset feed</a> and
+        <a href="https://www.codexreset-news.com/api/v1/tibo/history">Codex Reset News history</a>
+        about once per minute. It also checks the
         <a href="https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor">Tibo reading archive</a>
-        about every two minutes. It checks the latest report and two days of records, then verifies
-        new IDs with X oEmbed. Archive-only delivery depends on when the archive discovers a post.
-        Both sources share the JSONL outbox and deduplicate by post ID.
+        every ten minutes. For links without complete metadata it uses the public VxTwitter mirror.
+        All sources work without credentials. The local outbox deduplicates posts by ID. The
+        dashboard checks for new rows every three seconds while visible and immediately on return to
+        the tab.
       </p>
       <p>
         Transfer X JSONL/history and its cursor before X is enabled. The collector replays this

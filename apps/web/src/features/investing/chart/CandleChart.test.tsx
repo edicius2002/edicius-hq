@@ -177,6 +177,8 @@ describe('CandleChart live-edge follow', () => {
  */
 describe('CandleChart touch zoom', () => {
   function pinchStart(target: HTMLElement, left: number, right: number) {
+    // jsdom only accepts the mouse pointer ID for capture during synthetic gestures.
+    target.setPointerCapture = vi.fn();
     fireEvent.pointerDown(target, { pointerId: 1, clientX: left, clientY: 100 });
     fireEvent.pointerDown(target, { pointerId: 2, clientX: right, clientY: 100 });
   }

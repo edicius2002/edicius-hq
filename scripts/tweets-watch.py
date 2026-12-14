@@ -128,7 +128,9 @@ async def main_async() -> int:
     archive = tweets_dir() / f"{handle}.jsonl"
     replica = TweetReplica(archive, cloud)
     if handle.lower() == HANDLE:
-        source = PublicArchive(replica.known_ids)
+        source = PublicArchive(
+            replica.known_ids, sightings_path=archive.with_suffix(".sightings.db")
+        )
         watcher = TweetWatcher(
             data_dir=tweets_dir(), replica=replica, cycle=source.capture, interval_seconds=60
         )

@@ -66,6 +66,10 @@ describe('dashboard tweet data', () => {
           payload: {
             text: 'Day 24/ Text your dot with &lt;INSERT WILD REQUEST&gt; &amp; enjoy &#128161; &mdash; &constructor; <script>alert(1)</script>',
             is_reply: false,
+            first_seen_sources: [
+              'https://codex-reset.com/api/feed',
+              'https://codexresets.net/api/v1/posts',
+            ],
             url: 'https://x.com/a/2',
           },
         },
@@ -74,6 +78,7 @@ describe('dashboard tweet data', () => {
     });
 
     const tweets = await fetchTweets('thsottiaux', new Date('2026-09-20T10:00:00Z'));
+    expect(tweets[0]?.firstSeenSources).toEqual(['Codex Reset', 'CodexResets.net']);
     expect(tweets[0]?.text).toBe(
       'Day 24/ Text your dot with <INSERT WILD REQUEST> & enjoy 💡 — &constructor; <script>alert(1)</script>',
     );

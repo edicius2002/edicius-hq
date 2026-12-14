@@ -9,16 +9,19 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import httpx
 
+from app.services.tweet_sightings import record_sightings
 from app.services.tweet_watcher import TabCaptureError
 
 HANDLE = "thsottiaux"
 REPOSITORY = "PengZoneLab/thsottiaux-Tibo-x-monitor"
 FEED = "https://codex-reset.com/api/feed"
 HISTORY = "https://www.codexreset-news.com/api/v1/tibo/history"
+POSTS = "https://codexresets.net/api/v1/posts"
 GITHUB = f"https://github.com/{REPOSITORY}"
 LOGGER = logging.getLogger(__name__)
 SOURCE_ERRORS = (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError)
@@ -84,6 +87,9 @@ async def json_archive(client: httpx.AsyncClient, source: str) -> tuple[dict[str
             raise ValueError("Unexpected feed profile")
         items = [*doc["tweets"], *doc.get("radar_context", [])]
         scanned = doc["fetched_at"]
+    elif source == POSTS:
+        items = doc["posts"]
+        scanned = doc["generatedAt"]
     else:
         if doc["handle"] != HANDLE or not doc["available"]:
             raise ValueError("History unavailable")
@@ -95,9 +101,9 @@ async def json_archive(client: httpx.AsyncClient, source: str) -> tuple[dict[str
     found: dict[str, Entry] = {}
     for item in items:
         post_id = str(item.get("id", ""))
-        if not canonical(post_id, item.get("url")):
+        if not canonical(post_id, item.get("sourceUrl" if source == POSTS else "url")):
             continue
-        reply = item.get("is_reply")
+        reply = item.get("isReply" if source == POSTS else "is_reply")
         text = item.get("text")
         found.setdefault(
             post_id,
@@ -147,9 +153,11 @@ class PublicArchive:
         known_ids: Callable[[], set[str]],
         *,
         transport: httpx.AsyncBaseTransport | None = None,
+        sightings_path: Path | None = None,
     ) -> None:
         self.known_ids = known_ids
         self.transport = transport
+        self.sightings_path = sightings_path
         self._github_checked = float("-inf")
         self._github_entries: dict[str, Entry] = {}
 
@@ -193,6 +201,8 @@ class PublicArchive:
         candidates: dict[str, Entry] = {}
         fresh = False
         errors: list[str] = []
+        poll = datetime.now(UTC)
+        sightings: dict[str, set[str]] = {}
         async with httpx.AsyncClient(
             transport=self.transport, timeout=15, follow_redirects=True
         ) as client:
@@ -200,9 +210,11 @@ class PublicArchive:
             async def github() -> tuple[dict[str, Entry], bool]:
                 return await self.discover(client), True
 
-            feeds = (json_archive(client, FEED), json_archive(client, HISTORY), github())
+            sources = (FEED, HISTORY, POSTS, GITHUB)
+            feeds = [json_archive(client, source) for source in sources[:-1]]
+            feeds.append(github())
             for source, result in zip(
-                (FEED, HISTORY, GITHUB),
+                sources,
                 await asyncio.gather(*feeds, return_exceptions=True),
                 strict=True,
             ):
@@ -213,6 +225,7 @@ class PublicArchive:
                     continue
                 entries_by_id, current = result
                 fresh |= current
+                sightings[source] = set(entries_by_id)
                 for post_id, item in entries_by_id.items():
                     if post_id in known:
                         continue
@@ -225,6 +238,11 @@ class PublicArchive:
                         candidates[post_id] = item
             if errors:
                 LOGGER.warning("Tibo public archive unavailable: %s", ", ".join(errors))
+            winners = (
+                record_sightings(self.sightings_path, poll, sightings, candidates.keys())
+                if self.sightings_path is not None
+                else {}
+            )
             mirror_failed = False
             mirror_limited = False
             for item in candidates.values():
@@ -250,6 +268,11 @@ class PublicArchive:
                         "text": item.text,
                         "url": f"https://x.com/{HANDLE}/status/{item.post_id}",
                         "discovery_source": item.source,
+                        **(
+                            {"first_seen_sources": winners[item.post_id]}
+                            if item.post_id in winners
+                            else {}
+                        ),
                         "is_reply": item.reply,
                         "in_reply_to_id": item.parent,
                         "in_reply_to_username": item.parent_handle,

@@ -21,9 +21,18 @@ LOGGER = logging.getLogger(__name__)
 # a pass with less delay than the previous one still finds the source due.
 _TIMER_MARGIN = timedelta(seconds=5)
 _COMMERCIAL_EVERY = timedelta(minutes=1) - _TIMER_MARGIN
+_KAMBISTA_EVERY = timedelta(minutes=2) - _TIMER_MARGIN
 _REFERENCE_EVERY = timedelta(hours=4) - _TIMER_MARGIN
 # Faster successful acquisition must not accelerate retries of broken HTML.
 _MALFORMED_RETRY_EVERY = timedelta(minutes=5)
+
+
+def _success_interval(source: str) -> timedelta:
+    if source in REFERENCES:
+        return _REFERENCE_EVERY
+    if source == "kambista":
+        return _KAMBISTA_EVERY
+    return _COMMERCIAL_EVERY
 
 
 def drain_outbox(store: Store, cloud: Any) -> int:
@@ -97,7 +106,7 @@ def collect_once(
                     store.save(
                         source,
                         rows,
-                        now + (_REFERENCE_EVERY if source in REFERENCES else _COMMERCIAL_EVERY),
+                        now + _success_interval(source),
                         attempted_at=now,
                     )
             except ProviderError as error:

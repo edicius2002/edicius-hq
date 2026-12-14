@@ -414,11 +414,11 @@ ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.servic
       <p>
         <code>edicius-fx.timer</code> runs <code>scripts/fx-collect.py</code> every 60 seconds on
         UTC calendar slots, including when the Pi's Europe/London clock changes. The timer allows 2
-        seconds of random delay and 1 second of accuracy; successful commercial fetches become
-        eligible again after 55 seconds to tolerate that variation. Each pass captures the seven
-        commercial houses and, when due (every 4 hours), the BCRP interbank and SBS references,
-        reconciling the last 14 days of references. Rows go to a durable
-        <code>observations</code> table and a replication outbox in
+        seconds of random delay and 1 second of accuracy. After a successful fetch, the collector
+        checks Kambista every two minutes and the other six commercial houses every minute. A
+        five-second margin makes them eligible after 115 and 55 seconds respectively. Every four
+        hours the collector reconciles the last 14 days of BCRP interbank and SBS references. Rows
+        go to a durable <code>observations</code> table and a replication outbox in
         <code>/var/lib/edicius-hq/fx/outbox.sqlite</code> in one SQLite transaction. A remote
         acknowledgement deletes only the outbox row. A remote outage delays replication without
         discarding the Pi observation. The installer ships the units but never enables them, and
@@ -588,11 +588,10 @@ fx_archive compare
         response from consuming the retry window before the error is received.
       </p>
       <p>
-        The minute cadence applies to healthy sources only. Existing <code>next_due</code> values
-        are preserved during deployment, including provider cooldowns; a healthy source may take up
-        to its previous five-minute slot to enter the new cadence. Official references remain on the
-        four-hour schedule. Unchanged commercial quotes still produce only one persisted heartbeat
-        per ten minutes, while each changed quote is persisted immediately.
+        Deployment preserves existing <code>next_due</code> values, including provider cooldowns.
+        The new interval applies after the next successful fetch. Unchanged commercial quotes still
+        produce only one persisted heartbeat per ten minutes, while each changed quote is persisted
+        immediately.
       </p>
       <p>
         The service remains a single <code>oneshot</code>, and the CLI holds a nonblocking process

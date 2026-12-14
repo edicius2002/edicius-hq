@@ -228,15 +228,21 @@ journalctl -u edicius-pi-update.service -n 80 --no-pager
         never deleted or overwritten.
       </p>
       <p>
-        The Pi polls the public <a href="https://codex-reset.com/api/feed">Codex Reset feed</a> and
+        The Pi polls the public <a href="https://codex-reset.com/api/feed">Codex Reset feed</a>,
         <a href="https://www.codexreset-news.com/api/v1/tibo/history">Codex Reset News history</a>
-        about once per minute. It also checks the
+        and <a href="https://codexresets.net/api/v1/posts">CodexResets.net posts</a>
+        concurrently about once per minute. It also checks the
         <a href="https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor">Tibo reading archive</a>
         every ten minutes. For links without complete metadata it uses the public VxTwitter mirror.
         All sources work without credentials. The local outbox deduplicates posts by ID. The
         dashboard checks for new rows every three seconds while visible and immediately on return to
-        the tab.
+        the tab. For tweets posted after tracking began, the dashboard names every archive that
+        returned the ID in the earliest poll. Archives seen in the same poll share the result. To
+        compare the UTC poll times, including sources that picked up a tweet later, query
+        <code>/var/lib/edicius-hq/tweets/thsottiaux.sightings.db</code> on the Pi:
       </p>
+      <pre><code class="language-sql">SELECT post_id, source, first_poll FROM sightings
+ORDER BY post_id DESC, first_poll, source LIMIT 100;</code></pre>
       <p>
         Transfer X JSONL/history and its cursor before X is enabled. The collector replays this
         outbox at startup. Compare file counts and checksums without printing rows, then make the

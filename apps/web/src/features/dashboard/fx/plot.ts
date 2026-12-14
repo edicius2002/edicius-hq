@@ -1,7 +1,7 @@
 import type { History } from './types';
 
 export type PlotBounds = {
-  timeline: ReturnType<typeof chartTimeline>;
+  timeline: ReturnType<typeof visibleTimeline>;
   lo: number;
   hi: number;
   left: number;
@@ -40,6 +40,39 @@ export function chartTimeline(histories: History[]) {
     previous = at;
   }
   const position = (at: number) => (extent ? offsets.get(at)! / extent : 0.5);
+  return { position, times, canZoom: extent > 0 };
+}
+
+export const fullView = { start: 0, span: 1 };
+type Timeline = ReturnType<typeof chartTimeline>;
+
+export function zoomView(view: typeof fullView, anchor: number, factor: number, axis: Timeline) {
+  const span = Math.max(1 / 64, view.span * factor);
+  if (span >= 1 - 1e-10) return fullView;
+  const start = Math.max(0, Math.min(1 - span, view.start + anchor * (view.span - span)));
+  // Don't zoom into an empty interval between sparse quotes.
+  if (
+    !axis.times.some((at) => {
+      const x = axis.position(at);
+      return x >= start && x <= start + span;
+    })
+  )
+    return view;
+  return { start, span };
+}
+
+export function visibleTimeline(
+  axis: Timeline,
+  view: typeof fullView,
+): {
+  position: Timeline['position'];
+  ticks: number[];
+  first: number;
+  last: number;
+} {
+  const position = (at: number) => (axis.position(at) - view.start) / view.span;
+  const times = axis.times.filter((at) => position(at) >= 0 && position(at) <= 1);
+  if (!times.length && view !== fullView) return visibleTimeline(axis, fullView);
   const middle = times.find((at) => position(at) >= 0.5);
   const ticks = new Map<number, number>();
   if (times.length) {

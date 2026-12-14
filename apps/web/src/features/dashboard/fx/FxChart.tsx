@@ -1,12 +1,21 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { useElementSize } from '@/shared/lib/useElementSize';
 import type { History } from './types';
 import { FxCrosshair } from './FxCrosshair';
 import { FxPlotSeries } from './FxPlotSeries';
-import { chartTimeline, plotX, plotY, priceExtent } from './plot';
+import {
+  chartTimeline,
+  fullView,
+  plotX,
+  plotY,
+  priceExtent,
+  visibleTimeline,
+  zoomView,
+} from './plot';
 import { price, time } from './model';
 import styles from './FxChart.module.css';
 type Series = { history: History; color?: string };
+const WHEEL_STEP = 1.15;
 export function FxChart({
   history,
   sourceName,
@@ -38,10 +47,52 @@ export function FxChart({
   const plotBottom = height - 22;
   const plotWidth = Math.max(1, plotRight - plotLeft);
   const points = history.points;
-  const timeline = useMemo(
+  const axis = useMemo(
     () => chartTimeline(comparison ? comparison.map((s) => s.history) : [history]),
     [comparison, history],
   );
+  const [view, setView] = useState(fullView);
+  const timeline = useMemo(() => visibleTimeline(axis, view), [axis, view]);
+  const svg = useRef<SVGSVGElement>(null);
+  const clipId = useId();
+  const { canZoom } = axis;
+  function selectAt(x: number) {
+    const wanted = (x - plotLeft) / plotWidth;
+    let nearest = 0;
+    let distance = Infinity;
+    points.forEach((p, i) => {
+      const delta = Math.abs(timeline.position(Date.parse(p.effective_at)) - wanted);
+      if (delta < distance) {
+        nearest = i;
+        distance = delta;
+      }
+    });
+    setSelected(nearest);
+    setHoverActive(true);
+  }
+  function select(clientX: number, target: SVGSVGElement) {
+    const rect = target.getBoundingClientRect();
+    selectAt(((clientX - rect.left) / rect.width) * width);
+  }
+  const onWheel = useEffectEvent((event: WheelEvent) => {
+    const node = svg.current;
+    if (!node || !event.deltaY || event.ctrlKey || event.metaKey) return;
+    const rect = node.getBoundingClientRect();
+    if (!rect.width) return;
+    const x = ((event.clientX - rect.left) / rect.width) * width;
+    const anchor = Math.max(0, Math.min(1, (x - plotLeft) / plotWidth));
+    event.preventDefault();
+    selectAt(x);
+    const factor = event.deltaY < 0 ? 1 / WHEEL_STEP : WHEEL_STEP;
+    setView((current) => zoomView(current, anchor, factor, axis));
+  });
+  useEffect(() => {
+    const node = svg.current;
+    if (!node || !canZoom) return;
+    const handle = (event: WheelEvent) => onWheel(event);
+    node.addEventListener('wheel', handle, { passive: false });
+    return () => node.removeEventListener('wheel', handle);
+  }, [canZoom]);
   if (!points.length) return null;
   const index = Math.min(selected ?? points.length - 1, points.length - 1),
     point = points[index];
@@ -64,6 +115,7 @@ export function FxChart({
     (_, index) => lo + ((hi - lo) * index) / yDivisions,
   );
   const tickX = (timestamp: number) => plotX(timestamp, bounds);
+  const selectedX = tickX(Date.parse(point.effective_at));
   const y = (n: number) => plotY(n, bounds);
   const intraday =
     series.some((s) => s.history.aggregation === 'observations') && last - first < 86400_000;
@@ -93,20 +145,6 @@ export function FxChart({
       ...(last - first > 365 * 86400_000 ? { year: '2-digit' as const } : {}),
     });
   };
-  function select(clientX: number, target: SVGSVGElement) {
-    const rect = target.getBoundingClientRect();
-    const wanted = ((clientX - rect.left) / rect.width) * width;
-    let nearest = 0;
-    points.forEach((p, i) => {
-      if (
-        Math.abs(tickX(Date.parse(p.effective_at)) - wanted) <
-        Math.abs(tickX(Date.parse(points[nearest].effective_at)) - wanted)
-      )
-        nearest = i;
-    });
-    setSelected(nearest);
-    setHoverActive(true);
-  }
   return (
     <div
       className={styles.chart}
@@ -115,6 +153,9 @@ export function FxChart({
     >
       <div ref={container} className={styles.plot}>
         <svg
+          ref={svg}
+          aria-description="Scroll to zoom at the pointer. Double-click or press 0 to reset. Use + and - to zoom."
+          onDoubleClick={() => setView(fullView)}
           viewBox={`0 0 ${width} ${height}`}
           role="slider"
           aria-label={comparison ? `${sourceName} history point` : 'History point'}
@@ -137,6 +178,18 @@ export function FxChart({
           onFocus={(e) => setKeyboardActive(e.currentTarget.matches(':focus-visible'))}
           onBlur={() => setKeyboardActive(false)}
           onKeyDown={(e) => {
+            if (e.ctrlKey || e.metaKey) return;
+            if (e.key === '0') {
+              setView(fullView);
+              return;
+            }
+            if (canZoom && ['+', '=', '-'].includes(e.key)) {
+              e.preventDefault();
+              const anchor = Math.max(0, Math.min(1, (selectedX - plotLeft) / plotWidth));
+              const factor = e.key === '-' ? WHEEL_STEP : 1 / WHEEL_STEP;
+              setView((current) => zoomView(current, anchor, factor, axis));
+              return;
+            }
             const next =
               e.key === 'Home'
                 ? 0
@@ -149,6 +202,8 @@ export function FxChart({
                       : null;
             if (next !== null) {
               e.preventDefault();
+              const x = tickX(Date.parse(points[next].effective_at));
+              if (x < plotLeft || x > plotRight) setView(fullView);
               setSelected(next);
               setKeyboardActive(true);
             }
@@ -195,14 +250,26 @@ export function FxChart({
               </text>
             </g>
           ))}
-          {series.map((s) => (
-            <FxPlotSeries key={s.history.points[0].source} {...bounds} {...s} />
-          ))}
-          {active ? (
+          <defs>
+            <clipPath id={clipId}>
+              <rect
+                x={plotLeft}
+                y={plotTop}
+                width={plotWidth}
+                height={Math.max(1, plotBottom - plotTop)}
+              />
+            </clipPath>
+          </defs>
+          <g clipPath={view === fullView ? undefined : `url(#${clipId})`}>
+            {series.map((s) => (
+              <FxPlotSeries key={s.history.points[0].source} {...bounds} {...s} />
+            ))}
+          </g>
+          {active && selectedX >= plotLeft && selectedX <= plotRight ? (
             <FxCrosshair
               point={point}
               daily={history.aggregation === 'daily'}
-              x={tickX(Date.parse(point.effective_at))}
+              x={selectedX}
               buyY={y(point.buy)}
               sellY={y(point.sell)}
               left={plotLeft}

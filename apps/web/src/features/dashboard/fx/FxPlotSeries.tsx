@@ -1,8 +1,7 @@
 import { memo } from 'react';
 import type { CSSProperties } from 'react';
 import type { History } from './types';
-import { limaDayNumber, plotX, plotY, type PlotBounds } from './plot';
-import { isReference } from './sources';
+import { plotX, plotY, type PlotBounds } from './plot';
 import styles from './FxChart.module.css';
 
 // Keep dense weekly histories out of the pointer-move rendering path.
@@ -11,31 +10,23 @@ export const FxPlotSeries = memo(function FxPlotSeries({
   color,
   ...bounds
 }: PlotBounds & { history: History; color?: string }) {
-  const gap = history.aggregation === 'daily' ? 1.5 * 86400_000 : 45 * 60_000;
-  const commercial = !isReference(history.points[0].source);
-  const separate = (a: number, b: number) =>
-    b - a > gap || (commercial && limaDayNumber(a) !== limaDayNumber(b));
   const buy: string[] = [],
-    sell: string[] = [],
-    markers = [];
-  let previous = -Infinity;
+    sell: string[] = [];
+  let markers = null;
   for (const [i, point] of history.points.entries()) {
     const timestamp = Date.parse(point.effective_at);
-    const starts = separate(previous, timestamp);
-    previous = timestamp;
     const x = plotX(timestamp, bounds);
     const buyY = plotY(point.buy, bounds),
       sellY = plotY(point.sell, bounds);
-    const command = starts ? 'M' : 'L';
+    const command = i === 0 ? 'M' : 'L';
     buy.push(`${command}${x},${buyY}`);
     sell.push(`${command}${x},${sellY}`);
-    const next = history.points[i + 1];
-    if (starts && (!next || separate(timestamp, Date.parse(next.effective_at)))) {
-      markers.push(
-        <g key={timestamp}>
+    if (history.points.length === 1) {
+      markers = (
+        <g>
           <circle cx={x} cy={buyY} r="4" fill="var(--fx-buy)" />
           <rect x={x - 3.5} y={sellY - 3.5} width="7" height="7" fill="var(--fx-sell)" />
-        </g>,
+        </g>
       );
     }
   }

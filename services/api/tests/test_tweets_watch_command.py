@@ -108,7 +108,13 @@ def test_once_captures_replays_and_exits_without_starting_watch_loop():
     assert (
         asyncio.run(
             load_script().run_worker(
-                "thsottiaux", cloud, watcher, replica, asyncio.Event(), once=True
+                "thsottiaux",
+                cloud,
+                watcher,
+                replica,
+                asyncio.Event(),
+                once=True,
+                stream_token="unused-token",
             )
         )
         == 0
@@ -117,6 +123,55 @@ def test_once_captures_replays_and_exits_without_starting_watch_loop():
     watcher.run_once.assert_awaited_once_with("thsottiaux")
     watcher.watch.assert_not_called()
     watcher.stop.assert_awaited_once_with()
+
+
+def test_live_post_arrives_while_archive_is_pending_and_is_stored_once(tmp_path, monkeypatch):
+    from app.services.tweet_replica import TweetReplica
+    from app.services.tweet_watcher import TweetWatcher
+
+    async def scenario():
+        stopped = asyncio.Event()
+        archive_started = asyncio.Event()
+        live_written = asyncio.Event()
+        stream_closed = asyncio.Event()
+        row = {"id": "2131473806346813510", "date": "2026-12-11T19:38:50.958Z", "text": "live"}
+        remote = Mock(owner_id=uuid.uuid4())
+        replica = TweetReplica(tmp_path / "thsottiaux.jsonl", remote)
+
+        async def capture(_handle):
+            archive_started.set()
+            await live_written.wait()
+            return [row]
+
+        async def stream(token, receive):
+            assert token == "test-token"
+            try:
+                await archive_started.wait()
+                await receive(row)
+                assert replica.known_ids() == {row["id"]}
+                live_written.set()
+                await asyncio.Event().wait()
+            finally:
+                stream_closed.set()
+
+        def heartbeat(_run_id, records):
+            assert records["written"] == 1
+            if live_written.is_set():
+                stopped.set()
+
+        remote.heartbeat_run.side_effect = heartbeat
+        watcher = TweetWatcher(data_dir=tmp_path, replica=replica, cycle=capture)
+        script = load_script()
+        monkeypatch.setattr(script, "watch_stream", stream)
+        worker = script.run_worker(
+            "thsottiaux", remote, watcher, replica, stopped, stream_token="test-token"
+        )
+        assert await asyncio.wait_for(worker, timeout=3) == 0
+        assert stream_closed.is_set()
+        assert remote.upsert_tweets.call_count == 1
+        assert len(replica.archive_path.read_text().splitlines()) == 1
+
+    asyncio.run(scenario())
 
 
 def test_failed_capture_is_visible_during_backoff_and_recovers_in_a_new_run(tmp_path):

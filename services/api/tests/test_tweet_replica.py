@@ -1,6 +1,8 @@
 import json
 import os
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 from unittest.mock import Mock
 from uuid import UUID
 
@@ -41,6 +43,23 @@ def test_cursor_advances_only_after_upsert(tmp_path):
         replica.replay("thsottiaux")
 
     assert not replica.cursor_path.exists()
+
+
+def test_stream_and_archive_share_one_write_and_acknowledgement(tmp_path):
+    remote = cloud()
+    replica = TweetReplica(tmp_path / "thsottiaux.jsonl", remote)
+    ready = Barrier(2)
+
+    def store():
+        ready.wait(timeout=5)
+        return replica.store_new("thsottiaux", [TWEET_1])
+
+    with ThreadPoolExecutor(max_workers=2) as writers:
+        results = [writers.submit(store) for _ in range(2)]
+        assert sorted(len(result.result()) for result in results) == [0, 1]
+    assert len(replica.archive_path.read_text().splitlines()) == 1
+    assert replica.replay("thsottiaux") == 0
+    remote.upsert_tweets.assert_called_once()
 
 
 def test_retry_replays_the_unacknowledged_batch_without_duplicate_local_rows(tmp_path):

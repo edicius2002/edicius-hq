@@ -266,8 +266,7 @@ class TweetWatcher:
 
     async def record(self, handle: str, rows: list[dict[str, Any]]) -> int:
         if self.replica is not None:
-            fresh = self.replica.fresh_rows(handle, rows)
-            await asyncio.to_thread(self.replica.append_and_sync, handle, rows)
+            fresh = await asyncio.to_thread(self.replica.store_new, handle, rows)
             for row in fresh:
                 self.stream.write(row)
             return len(fresh)

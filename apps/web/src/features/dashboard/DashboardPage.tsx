@@ -63,6 +63,14 @@ function Column({
                   <time className={styles.when} dateTime={new Date(tweet.date).toISOString()}>
                     <strong>{formatRelativeTime(tweet.date, now)}</strong>
                     <span>{formatBogotaDateTime(tweet.date)}</span>
+                    {!!tweet.firstSeenSources?.length && (
+                      <span>
+                        {tweet.firstSeenSources.length > 1
+                          ? 'First seen together'
+                          : 'First seen on'}{' '}
+                        {tweet.firstSeenSources.join(', ')}
+                      </span>
+                    )}
                   </time>
                 </div>
                 <p>{tweet.text}</p>

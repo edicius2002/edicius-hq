@@ -10,7 +10,15 @@ export type Tweet = {
   text: string;
   isReply: boolean;
   url: string;
+  firstSeenSources?: string[];
 };
+
+const sourceNames = new Map([
+  ['https://codex-reset.com/api/feed', 'Codex Reset'],
+  ['https://www.codexreset-news.com/api/v1/tibo/history', 'Codex Reset News'],
+  ['https://codexresets.net/api/v1/posts', 'CodexResets.net'],
+  ['https://github.com/PengZoneLab/thsottiaux-Tibo-x-monitor', 'PengZoneLab'],
+]);
 
 type TweetRow = Pick<
   Database['public']['Tables']['tweet_posts']['Row'],
@@ -32,6 +40,11 @@ function tweetFromRow(postId: string, postedAt: string, payload: Json): Tweet {
     date: postedAt,
     text: typeof value.text === 'string' ? decodeTweetText(value.text) : '',
     isReply: value.is_reply === true,
+    firstSeenSources: Array.isArray(value.first_seen_sources)
+      ? value.first_seen_sources.flatMap((source) =>
+          typeof source === 'string' ? (sourceNames.get(source) ?? []) : [],
+        )
+      : undefined,
     url: typeof value.url === 'string' ? value.url : `https://x.com/i/status/${postId}`,
   };
 }

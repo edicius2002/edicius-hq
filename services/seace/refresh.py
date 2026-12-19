@@ -583,6 +583,11 @@ async def fetch_minor_contracts(region, year):
     }
 
 
+def process_filters(region, year):
+    """Repeat on every batch so MCP can rebuild an expired search view."""
+    return {"anio": str(year), "departamento": region.upper()}
+
+
 async def fetch(region, year, page_limit):
     params = StdioServerParameters(
         command=sys.executable,
@@ -592,8 +597,9 @@ async def fetch(region, year, page_limit):
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
+            filters = process_filters(region, year)
             first = unpack(await session.call_tool("buscar_procesos", {
-                "anio": str(year), "departamento": region.upper(), "pagina": 1,
+                **filters, "pagina": 1,
                 "paginas": min(page_limit or 8, 8),
             }))
             rows = first["filas"]
@@ -603,7 +609,7 @@ async def fetch(region, year, page_limit):
             while page <= last_page:
                 count = min(8, last_page - page + 1)
                 result = unpack(await session.call_tool("buscar_procesos", {
-                    "ses": first["ses"], "pagina": page, "paginas": count,
+                    **filters, "ses": first["ses"], "pagina": page, "paginas": count,
                 }))
                 rows.extend(result["filas"])
                 page += count

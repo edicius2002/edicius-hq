@@ -397,7 +397,7 @@ def _is_explicitly_unpriced(itinerary: Any) -> bool:
             and itinerary[3] == 0
             and itinerary[4] == []
             and itinerary[5] == []
-            and itinerary[9] == [[1]]
+            and itinerary[9] in ([[1]], [[2]])
         )
     except (IndexError, KeyError, TypeError):
         return False
@@ -629,6 +629,18 @@ def parse_payload(payload: Any, currency: str) -> list[FareOffer]:
     are indistinguishable to everything downstream anyway, so collapsing them
     loses nothing, while two rows that differ anywhere are kept.
     """
+    # SCL long-haul searches sometimes return just a header and status rows.
+    # Match only the two observed envelopes. Neither certifies an empty board.
+    match payload:
+        case [[None, None, 0, str()], [[8, *details]]] if len(details) == 8:
+            raise FareError("incomplete-board", "Google Flights omitted both itinerary blocks")
+        case [[None, None, 0, str()], [[18, *a], [8, *b], [9, *c]]] if (len(a), len(b), len(c)) == (
+            18,
+            8,
+            9,
+        ):
+            raise FareError("incomplete-board", "Google Flights omitted both itinerary blocks")
+
     rest = _itinerary_rows(payload, _ALL_BLOCK)
     if rest is _ABSENT:
         # Raised even when the best-departing block is full of itineraries. The
@@ -728,6 +740,8 @@ async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchRes
         raise FareError("upstream-error", f"Google Flights answered {response.status_code}")
     if "consent.google.com" in str(response.url):
         raise FareError("blocked", "Google Flights redirected to consent; this address is flagged")
+    if response.url.path.rstrip("/") == "/sgsync":
+        raise FareError("blocked", "Google Flights requested verification instead of a board")
 
     try:
         payload = extract_payload(response.text)

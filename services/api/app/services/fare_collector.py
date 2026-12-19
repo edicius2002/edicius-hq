@@ -114,7 +114,13 @@ class DeadlinePacer:
         self._clock = clock
         self._sleep = sleep
         self._last_request_at: float | None = None
+        self._blocked_until = 0.0
         self._lock = asyncio.Lock()
+
+    def defer_after_block(self) -> None:
+        # Do not retry a verification page. Allow outstanding requests
+        # to drain before starting the next scheduled search.
+        self._blocked_until = self._clock() + 3.0
 
     async def wait(
         self, *, gap_seconds: float, before_start: Callable[[], bool] | None = None
@@ -122,9 +128,12 @@ class DeadlinePacer:
         """Run optional ledger work, then mark the spaced Google start."""
         async with self._lock:
             if self._last_request_at is not None:
-                wait = self._last_request_at + gap_seconds - self._clock()
+                wait = max(self._blocked_until, self._last_request_at + gap_seconds) - self._clock()
                 if wait > 0:
                     await self._sleep(wait)
+                    # A concurrent request can report a block during this wait.
+                    while (pause := self._blocked_until - self._clock()) > 0:
+                        await self._sleep(pause)
             # Keep ledger I/O inside the slot lock so a slow write cannot
             # compress the gap between actual HTTP request starts.
             if before_start is not None and not before_start():
@@ -145,6 +154,7 @@ class DeadlinePacer:
         a lock first awaited in one is not usable from the next.
         """
         self._last_request_at = None
+        self._blocked_until = 0.0
         self._lock = asyncio.Lock()
 
 
@@ -488,14 +498,16 @@ async def collect(
                     finally:
                         unreserved -= 1
 
-                    async def reserve_retry() -> bool:
+                    async def reserve_retry(min_gap: float) -> bool:
                         return await request_pacer.wait(
-                            gap_seconds=gap_seconds, before_start=reserve
+                            gap_seconds=max(gap_seconds, min_gap), before_start=reserve
                         )
 
                     result, written = await _collect_confirmed(
                         session, query, provider, store, reserve_retry
                     )
+                    if result.error_code == "blocked":
+                        request_pacer.defer_after_block()
                     if observer is not None:
                         observer.collected(result, written)
                     return result
@@ -549,7 +561,7 @@ async def collect(
                 )
         else:
 
-            async def reserve_retry(query: FareQuery) -> bool:
+            async def reserve_retry(query: FareQuery, min_gap: float) -> bool:
                 def reserve() -> bool:
                     if deadline_seconds is not None and perf_counter() - began >= deadline_seconds:
                         return False
@@ -560,7 +572,9 @@ async def collect(
                     )
                     return True
 
-                return await request_pacer.wait(gap_seconds=gap_seconds, before_start=reserve)
+                return await request_pacer.wait(
+                    gap_seconds=max(gap_seconds, min_gap), before_start=reserve
+                )
 
             for index, query in enumerate(queries):
                 # Beside the budget check and shaped like it, because they are the
@@ -597,6 +611,8 @@ async def collect(
                 result, written = await _collect_confirmed(
                     session, query, provider, store, partial(reserve_retry, query)
                 )
+                if result.error_code == "blocked":
+                    request_pacer.defer_after_block()
                 results.append(result)
                 if observer is not None:
                     observer.collected(result, written)
@@ -1653,13 +1669,16 @@ async def _collect_confirmed(
     query: FareQuery,
     provider: str,
     store: FareHistory,
-    reserve_retry: Callable[[], Awaitable[bool]],
+    reserve_retry: Callable[[float], Awaitable[bool]],
 ) -> tuple[RouteResult, FareSnapshot | None]:
     first, written = await _collect_one(client, query, provider, store)
-    if first.error_code != "no-offers":
+    incomplete = first.error_code == "incomplete-board"
+    if not incomplete and first.error_code != "no-offers":
         return first, written
 
-    if not await reserve_retry():
+    if not await reserve_retry(1.0 if incomplete else 0.0):
+        if incomplete:
+            return first, written
         store.record_check(
             query.origin,
             query.destination,
@@ -1677,6 +1696,15 @@ async def _collect_confirmed(
     second, written = await _collect_one(client, query, provider, store)
     if second.error_code != "no-offers":
         return second, written
+
+    # A truncated response followed by one empty response is not two empty
+    # responses. Keep the original error in the journal and spend no third slot.
+    if incomplete:
+        return replace(
+            first,
+            error_code="confirmation-unavailable",
+            error_message="An incomplete board cannot confirm an empty search",
+        ), None
 
     store.record_check(
         query.origin,

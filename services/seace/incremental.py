@@ -191,8 +191,9 @@ async def process_updates(session, region, year, previous, existing):
     cutoff = previous - timedelta(days=OVERLAP_DAYS)
     now = datetime.now(refresh.PERU_TIME)
     open_codes = {row.get("code") for row in existing if potentially_open(row, now)}
+    filters = refresh.process_filters(region, year)
     first = refresh.unpack(await session.call_tool("buscar_procesos", {
-        "anio": str(year), "departamento": region.upper(), "pagina": 1, "paginas": 8,
+        **filters, "pagina": 1, "paginas": 8,
     }))
     rows = first["filas"]
     page = first["pagina"] + 8
@@ -203,7 +204,7 @@ async def process_updates(session, region, year, previous, existing):
             break
         count = min(8, first["paginas"] - page + 1)
         result = refresh.unpack(await session.call_tool("buscar_procesos", {
-            "ses": first["ses"], "pagina": page, "paginas": count,
+            **filters, "ses": first["ses"], "pagina": page, "paginas": count,
         }))
         if not result["filas"]:
             raise RuntimeError("SEACE process search ended before all requested pages were received")

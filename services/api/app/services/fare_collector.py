@@ -498,9 +498,9 @@ async def collect(
                     finally:
                         unreserved -= 1
 
-                    async def reserve_retry() -> bool:
+                    async def reserve_retry(min_gap: float) -> bool:
                         return await request_pacer.wait(
-                            gap_seconds=gap_seconds, before_start=reserve
+                            gap_seconds=max(gap_seconds, min_gap), before_start=reserve
                         )
 
                     result, written = await _collect_confirmed(
@@ -561,7 +561,7 @@ async def collect(
                 )
         else:
 
-            async def reserve_retry(query: FareQuery) -> bool:
+            async def reserve_retry(query: FareQuery, min_gap: float) -> bool:
                 def reserve() -> bool:
                     if deadline_seconds is not None and perf_counter() - began >= deadline_seconds:
                         return False
@@ -572,7 +572,9 @@ async def collect(
                     )
                     return True
 
-                return await request_pacer.wait(gap_seconds=gap_seconds, before_start=reserve)
+                return await request_pacer.wait(
+                    gap_seconds=max(gap_seconds, min_gap), before_start=reserve
+                )
 
             for index, query in enumerate(queries):
                 # Beside the budget check and shaped like it, because they are the
@@ -1667,13 +1669,16 @@ async def _collect_confirmed(
     query: FareQuery,
     provider: str,
     store: FareHistory,
-    reserve_retry: Callable[[], Awaitable[bool]],
+    reserve_retry: Callable[[float], Awaitable[bool]],
 ) -> tuple[RouteResult, FareSnapshot | None]:
     first, written = await _collect_one(client, query, provider, store)
-    if first.error_code != "no-offers":
+    incomplete = first.error_code == "incomplete-board"
+    if not incomplete and first.error_code != "no-offers":
         return first, written
 
-    if not await reserve_retry():
+    if not await reserve_retry(1.0 if incomplete else 0.0):
+        if incomplete:
+            return first, written
         store.record_check(
             query.origin,
             query.destination,
@@ -1691,6 +1696,15 @@ async def _collect_confirmed(
     second, written = await _collect_one(client, query, provider, store)
     if second.error_code != "no-offers":
         return second, written
+
+    # A truncated response followed by one empty response is not two empty
+    # responses. Keep the original error in the journal and spend no third slot.
+    if incomplete:
+        return replace(
+            first,
+            error_code="confirmation-unavailable",
+            error_message="An incomplete board cannot confirm an empty search",
+        ), None
 
     store.record_check(
         query.origin,

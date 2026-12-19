@@ -285,7 +285,13 @@ def fetch(
             status = response.status_code
             stage = "response"
             if response.status_code == 403:
-                raise ProviderError("forbidden", 21600)
+                raise ProviderError(
+                    "forbidden",
+                    21600,
+                    retry_after=response.headers.get("Retry-After")
+                    if source == "kambista"
+                    else None,
+                )
             if response.status_code == 429:
                 retry_after = response.headers.get("Retry-After", "900")
                 raise ProviderError(

@@ -62,7 +62,10 @@ def main() -> int:
             ) as store,
         ):
             result = collect_once(store, cloud, sources, dry_run=args.dry_run)
-        print(f"FX seen={result['seen']} written={result['written']} failed={result['failed']}")
+        print(
+            f"FX seen={result['seen']} written={result['written']} failed={result['failed']}"
+            f" deferred={result.get('deferred', 0)}"
+        )
         return int(result["failed"] > 0)
     except (ValueError, ProcessLockUnavailable) as error:
         LOGGER.error("FX collection unavailable: %s", error)

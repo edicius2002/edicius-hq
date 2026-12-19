@@ -282,6 +282,62 @@ def test_kambista_rate_limit_keeps_provider_retry_after(tmp_path):
         assert store.due("kambista", NOW + timedelta(minutes=30))
 
 
+@pytest.mark.parametrize(("header", "hours"), [(None, 6), ("60", 6), ("28800", 8)])
+def test_kambista_forbidden_cooldown_is_visible_without_recounting_failure(
+    tmp_path, caplog, header, hours
+):
+    import httpx
+
+    from app.services.fx.collector import collect_once
+    from app.services.fx.providers import fetch
+    from app.services.fx.store import Store
+
+    attempts = []
+
+    def respond(request):
+        attempts.append(request)
+        if len(attempts) == 1:
+            return httpx.Response(403, headers={"Retry-After": header} if header else {})
+        return httpx.Response(
+            200, json={"rate": 3.437, "exchange": 343.7, "tc": {"bid": 3.437, "ask": 3.463}}
+        )
+
+    cloud = Cloud()
+    with (
+        Store(tmp_path / "fx.sqlite", OWNER) as store,
+        httpx.Client(transport=httpx.MockTransport(respond)) as client,
+    ):
+
+        def acquire(source, _, now, *args):
+            if source == "kambista":
+                return fetch(source, client, now)
+            return [observation(source, now)]
+
+        def collect(time):
+            return collect_once(store, cloud, ["kambista", "securex"], now=time, fetcher=acquire)
+
+        assert collect(NOW)["failed"] == 1
+        due = NOW + timedelta(hours=hours)
+        assert store.status("kambista")["next_due"] == due
+        only_blocked = collect_once(
+            store, cloud, ["kambista"], now=NOW + timedelta(seconds=30), fetcher=acquire
+        )
+        assert only_blocked["failed"] == 1
+        for time in (NOW + timedelta(minutes=1), due - timedelta(seconds=1)):
+            result = collect(time)
+            assert result["failed"] == 0 and result["seen"] == 1
+            assert result["deferred"] == 1
+        assert len(attempts) == 1
+        assert store.status("kambista")["last_error"] == "forbidden"
+        assert store.status("kambista")["consecutive_failures"] == 1
+        assert store.latest("kambista") is None
+        assert "kambista" in caplog.text and "deferred" in caplog.text
+        assert collect(due)["failed"] == 0
+        assert len(attempts) == 2
+        assert store.status("kambista")["last_success"] == due
+        assert store.status("kambista")["last_error"] is None
+
+
 def test_stale_skipped_source_marks_pass_failed_without_fetching(tmp_path):
     from app.services.fx.collector import collect_once
     from app.services.fx.store import Store

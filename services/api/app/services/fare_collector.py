@@ -114,7 +114,13 @@ class DeadlinePacer:
         self._clock = clock
         self._sleep = sleep
         self._last_request_at: float | None = None
+        self._blocked_until = 0.0
         self._lock = asyncio.Lock()
+
+    def defer_after_block(self) -> None:
+        # Do not retry a verification page. Allow outstanding requests
+        # to drain before starting the next scheduled search.
+        self._blocked_until = self._clock() + 3.0
 
     async def wait(
         self, *, gap_seconds: float, before_start: Callable[[], bool] | None = None
@@ -122,9 +128,12 @@ class DeadlinePacer:
         """Run optional ledger work, then mark the spaced Google start."""
         async with self._lock:
             if self._last_request_at is not None:
-                wait = self._last_request_at + gap_seconds - self._clock()
+                wait = max(self._blocked_until, self._last_request_at + gap_seconds) - self._clock()
                 if wait > 0:
                     await self._sleep(wait)
+                    # A concurrent request can report a block during this wait.
+                    while (pause := self._blocked_until - self._clock()) > 0:
+                        await self._sleep(pause)
             # Keep ledger I/O inside the slot lock so a slow write cannot
             # compress the gap between actual HTTP request starts.
             if before_start is not None and not before_start():
@@ -145,6 +154,7 @@ class DeadlinePacer:
         a lock first awaited in one is not usable from the next.
         """
         self._last_request_at = None
+        self._blocked_until = 0.0
         self._lock = asyncio.Lock()
 
 
@@ -496,6 +506,8 @@ async def collect(
                     result, written = await _collect_confirmed(
                         session, query, provider, store, reserve_retry
                     )
+                    if result.error_code == "blocked":
+                        request_pacer.defer_after_block()
                     if observer is not None:
                         observer.collected(result, written)
                     return result
@@ -597,6 +609,8 @@ async def collect(
                 result, written = await _collect_confirmed(
                     session, query, provider, store, partial(reserve_retry, query)
                 )
+                if result.error_code == "blocked":
+                    request_pacer.defer_after_block()
                 results.append(result)
                 if observer is not None:
                     observer.collected(result, written)

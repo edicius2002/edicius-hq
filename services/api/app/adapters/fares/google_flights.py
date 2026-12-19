@@ -728,6 +728,8 @@ async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchRes
         raise FareError("upstream-error", f"Google Flights answered {response.status_code}")
     if "consent.google.com" in str(response.url):
         raise FareError("blocked", "Google Flights redirected to consent; this address is flagged")
+    if response.url.path.rstrip("/") == "/sgsync":
+        raise FareError("blocked", "Google Flights requested verification instead of a board")
 
     try:
         payload = extract_payload(response.text)

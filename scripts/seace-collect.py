@@ -54,14 +54,36 @@ def run_pass(cloud, region, year, scope="all"):
         raise
 
 
+def process_denied(error):
+    # The MCP client wraps the HTTP failure in nested anyio task groups.
+    if isinstance(error, BaseExceptionGroup):
+        return any(process_denied(child) for child in error.exceptions)
+    return isinstance(error, RuntimeError) and str(error) in {
+        "HTTP 403 en busqueda procesos",
+        "HTTP 403 en peticion parcial",
+        "buscador no disponible (HTTP 403)",
+    }
+
+
 def run_sources(cloud, region, year, scope, cooldown_path):
     # A denied process search must not prevent the independent contracts API
     # from publishing. Each pass records its own run and advances only its
     # own checkpoint. Preserve the nonzero service exit for partial failures.
     failures = []
     counts = {}
+    process_hold = cooldown_path.with_name("prod2-cooldown-until")
     for kind in SCOPES[scope]:
         try:
+            if kind == "processes" and process_hold.exists():
+                remaining = int(process_hold.read_text(encoding="ascii")) - time.time()
+                if remaining > 0:
+                    print(
+                        f"SEACE source=processes deferred=forbidden retry_in={remaining:.0f}s",
+                        flush=True,
+                    )
+                    # Leave the last failed run visible. No fictitious new attempt.
+                    failures.append(RuntimeError("Process search waiting after access denial"))
+                    continue
             if kind == "notices" and cooldown_path.exists():
                 remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
                 if remaining > 0:
@@ -76,6 +98,15 @@ def run_sources(cloud, region, year, scope, cooldown_path):
             counts.update(run_pass(cloud, region, year, scope=kind))
             print(f"SEACE source={kind} status=finished", flush=True)
         except Exception as error:  # noqa: BLE001 - re-raised together after both sources
+            if kind == "processes" and process_denied(error):
+                # Same lock and state directory for manual and scheduled refreshes.
+                try:
+                    tmp = process_hold.with_suffix(".tmp")
+                    tmp.write_text(str(int(time.time()) + 21601), encoding="ascii")
+                    tmp.replace(process_hold)
+                    print("SEACE source=processes cooldown=6h reason=forbidden", flush=True)
+                except OSError as storage_error:
+                    failures.append(storage_error)
             print(f"SEACE source={kind} status=failed", flush=True)
             error.add_note(f"SEACE source: {kind}")
             failures.append(error)

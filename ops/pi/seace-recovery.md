@@ -2,6 +2,14 @@
 
 ## Activación
 
+Los rechazos HTTP 403 del buscador de procesos activan una espera local de
+seis horas en `prod2-cooldown-until`. La comparten las tareas manuales y
+programadas bajo el mismo bloqueo. El estado `deferred=forbidden` mantiene
+visible el fallo parcial y evita otra consulta durante la pausa. Los contratos y
+avisos se ejecutan de manera independiente. Tras el vencimiento se usa el
+próximo turno normal. Si persiste el rechazo, consultar el canal oficial del
+OECE sobre el acceso a convocatorias vigentes y los límites permitidos.
+
 Probar primero con una copia aislada. Conservar la versión previa del código y del temporizador y comprobar si hay reemplazos con `systemctl cat edicius-seace-scheduled.timer edicius-seace-scheduled.service`. La versión activa debe incluir el nuevo `scripts/seace-collect.py`. Instalar el archivo de temporizador del mismo cambio, recargar systemd y reiniciar solo el temporizador tras finalizar el ciclo en curso.
 
 ```sh

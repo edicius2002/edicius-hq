@@ -100,3 +100,47 @@ def test_core_refresh_keeps_independent_success_and_reports_failure(
     assert published == [kind for kind in ("processes", "contracts") if kind != failed]
     assert len(finished) == len(failures) == 1
     assert finished != failures
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_lock_contention_is_visible_and_bounded(command, monkeypatch, capsys, busy):
+    attempts = []
+
+    def flock(*_):
+        attempts.append(1)
+        if busy or len(attempts) == 1:
+            raise BlockingIOError
+
+    ticks = iter((0, 1, 95))
+    monkeypatch.setattr(command.fcntl, "flock", flock)
+    monkeypatch.setattr(
+        command, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _: None)
+    )
+    assert command.acquire(None, "scheduled", "core") is not busy
+    output = capsys.readouterr().out
+    assert len(attempts) == 2
+    assert "waiting=lock_busy" in output
+    assert ("deferred=lock_busy" if busy else "status=resumed") in output
+
+
+def test_manual_partial_failure_still_publishes_contracts(command, monkeypatch, tmp_path):
+    calls = []
+
+    def run(*_, scope):
+        calls.append(scope)
+        if scope == "processes":
+            raise RuntimeError("HTTP 403")
+        return {scope: {}}
+
+    monkeypatch.setattr(command, "run_pass", run)
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "all", tmp_path / "cooldown")
+    assert calls == ["notices", "processes", "contracts"]
+
+
+def test_scheduled_busy_reports_temporary_failure(command, monkeypatch, tmp_path):
+    monkeypatch.setenv("SEACE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["seace-collect.py", "--mode", "scheduled", "--scope", "core"])
+    monkeypatch.setattr(command, "acquire", lambda *_: False)
+    monkeypatch.setattr(command, "new_collector_cloud", lambda: pytest.fail("cloud opened"))
+    assert command.main() == 75

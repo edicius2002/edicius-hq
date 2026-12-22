@@ -30,6 +30,11 @@ class Store:
           create table if not exists outbox(owner text, source text, effective text, observed text, payload text not null, primary key(owner,source,effective,observed));
           create table if not exists observations(owner text, source text, effective text, observed text, payload text not null, primary key(owner,source,effective,observed));
           create table if not exists due(owner text, source text, next_at real not null, primary key(owner,source));
+          create table if not exists kambista_attempts(
+            owner text not null, attempted real not null, status integer, error text,
+            interval_s integer not null, streak integer not null, saved integer not null,
+            suspended integer not null, primary key(owner,attempted)
+          );
           create table if not exists source_health(
             owner text not null, source text not null, last_attempt real not null,
             last_success real, last_error text, consecutive_failures integer not null,
@@ -89,8 +94,28 @@ class Store:
         *,
         attempted_at: datetime | None = None,
         error_code: str | None = None,
+        kambista_attempt: tuple[int | None, int, int, bool] | None = None,
     ) -> None:
         with self.db:
+            if attempted_at is not None and source == "kambista" and kambista_attempt:
+                status, interval, streak, suspended = kambista_attempt
+                self.db.execute(
+                    "insert into kambista_attempts values(?,?,?,?,?,?,?,?)",
+                    (
+                        self.owner_id,
+                        attempted_at.timestamp(),
+                        status,
+                        error_code,
+                        interval,
+                        streak,
+                        len(rows),
+                        suspended,
+                    ),
+                )
+                self.db.execute(
+                    "delete from kambista_attempts where owner=? and attempted<?",
+                    (self.owner_id, attempted_at.timestamp() - 7 * 86400),
+                )
             for observation in rows:
                 row = normalize_row(
                     {**observation.wire(), "owner_id": self.owner_id}, UUID(self.owner_id)

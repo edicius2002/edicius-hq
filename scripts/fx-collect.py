@@ -15,6 +15,7 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "services" / "api"))
 from app.config import local_data_dir
 from app.services.collector_cloud import new_collector_cloud
+from app.services.fx import kambista
 from app.services.fx.collector import collect_once
 from app.services.fx.models import SOURCES
 from app.services.fx.store import Store
@@ -42,7 +43,11 @@ def main() -> int:
         try:
             owner_id = UUID(os.environ["EDICIUS_OWNER_ID"])
             with Store(local_data_dir() / "fx" / "outbox.sqlite", owner_id, readonly=True) as store:
+                store.db.execute("BEGIN")
                 rows = [store.status(source) for source in dict.fromkeys(sources)]
+                for row in rows:
+                    if row["source"] == "kambista":
+                        row["monitor"] = kambista.monitor(store.db, store.owner_id, row)
             print(json.dumps(rows, default=lambda value: value.isoformat()))
             return 0
         except (KeyError, ValueError, OSError, sqlite3.Error) as error:

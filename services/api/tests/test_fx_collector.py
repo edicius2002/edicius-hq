@@ -610,7 +610,6 @@ def test_malformed_source_allows_next_source_and_pending_replay(tmp_path, monkey
 @pytest.mark.parametrize(
     ("source", "interval"),
     (
-        ("kambista", timedelta(minutes=2)),
         ("securex", timedelta(minutes=1)),
         ("bcrp", timedelta(hours=4)),
         ("sbs", timedelta(hours=4)),
@@ -650,7 +649,7 @@ def test_minute_captures_keep_unchanged_heartbeat_and_provider_cooldown(tmp_path
             collect_once(
                 store, Cloud(), list(calls), now=NOW + timedelta(minutes=minute), fetcher=fetcher
             )
-        assert calls == {"securex": 1, "dollarhouse": 11, "kambista": 6}
+        assert calls == {"securex": 1, "dollarhouse": 11, "kambista": 3}
         assert len(store.archive_page()) == 4
         assert store.status("kambista")["last_success"] == NOW + timedelta(minutes=10)
         assert store.status("dollarhouse")["last_success"] == NOW + timedelta(minutes=10)

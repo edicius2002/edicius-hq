@@ -135,6 +135,11 @@ const sharedTestOptions = {
   css: { include: CSS_INCLUDE },
 };
 
+// Keep the current deployment serving if a production build loses Pi routing.
+if (process.env.VERCEL_ENV === 'production' && process.env.VITE_PI_GATEWAY_ENABLED !== 'true') {
+  throw new Error('Production requires VITE_PI_GATEWAY_ENABLED=true.');
+}
+
 export default defineConfig({
   plugins: [react()],
   envDir: path.resolve(rootDir, '../..'),

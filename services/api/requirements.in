@@ -19,4 +19,4 @@ pytest==9.2.0
 # carried `# noqa` codes for a linter nobody had installed, which suppressed
 # nothing and told no one.
 ruff==0.17.7
-mypy==2.4.1
+mypy==2.5.0

@@ -116,7 +116,7 @@ def collect_once(
                             ),
                         )
                     ]
-                    interval = kambista.next_interval(policy, True) if policy else 0
+                    interval = kambista.next_interval(policy) if policy else 0
                     store.save(
                         source,
                         rows,
@@ -161,7 +161,7 @@ def collect_once(
                         delay = max(error.delay, delay)
                     attempt = None
                     if policy and previous:
-                        interval = kambista.next_interval(policy, False)
+                        interval = kambista.next_interval(policy, error.code)
                         delay = max(
                             interval, kambista.backoff(error.code, error.status, delay, previous)
                         )

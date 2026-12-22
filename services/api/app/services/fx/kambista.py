@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 START = 300
+RECOVERY = 600
 STEP = 60
 WINDOW = 12
 
@@ -20,16 +21,27 @@ def minimum() -> int | None:
     return seconds if 120 <= seconds <= 86400 else None
 
 
-def schedule(db: sqlite3.Connection, owner: str, health: dict[str, Any]) -> dict[str, Any]:
-    last = db.execute(
-        """select interval_s, streak, suspended, status from kambista_attempts
+def schedule(
+    db: sqlite3.Connection, owner: str, health: dict[str, Any], *, legacy: bool = False
+) -> dict[str, Any]:
+    last = (
+        None
+        if legacy
+        else db.execute(
+            """select interval_s, streak, suspended, status from kambista_attempts
            where owner=? order by attempted desc limit 1""",
-        (owner,),
-    ).fetchone()
+            (owner,),
+        ).fetchone()
+    )
     floor = minimum()
     attempt = health["last_attempt"]
     due = health["next_due"]
-    interval, streak, suspended, status = last or (START, 0, False, None)
+    initial = (
+        RECOVERY
+        if health["last_error"] in {"forbidden", "rate-limited", "http-error", "transport-error"}
+        else START
+    )
+    interval, streak, suspended, status = last or (initial, 0, False, None)
     if suspended and attempt and os.getenv("KAMBISTA_RESUME_UTC") == attempt.isoformat():
         suspended = False
     if floor is not None and attempt:
@@ -44,9 +56,11 @@ def schedule(db: sqlite3.Connection, owner: str, health: dict[str, Any]) -> dict
     }
 
 
-def next_interval(policy: dict[str, Any], success: bool) -> int:
+def next_interval(policy: dict[str, Any], error: str | None = None) -> int:
     current = policy["interval_seconds"]
-    if not success:
+    if error in {"forbidden", "rate-limited", "http-error", "transport-error"}:
+        return max(current, RECOVERY)
+    if error:
         return max(current, START)
     if (policy["success_streak"] + 1) % WINDOW == 0:
         return max(policy["minimum_seconds"], current - STEP)
@@ -63,16 +77,17 @@ def backoff(code: str, status: int | None, delay: int, previous: dict[str, Any])
 
 
 def monitor(db: sqlite3.Connection, owner: str, health: dict[str, Any]) -> dict[str, Any]:
-    if not db.execute(
+    legacy = not db.execute(
         "select 1 from sqlite_master where type='table' and name='kambista_attempts'"
-    ).fetchone():
-        return {"state": "awaiting-upgrade"}
+    ).fetchone()
     now = datetime.now(UTC)
-    policy = schedule(db, owner, health)
+    policy = schedule(db, owner, health, legacy=legacy)
     due = policy["eligible_at"]
     state = policy["pause"] or (
         "due" if not due or due <= now else "backoff" if health["last_error"] else "waiting"
     )
+    if legacy:
+        return {**policy, "state": state, "last_24h": None}
     counts = db.execute(
         """select count(*), total(error is null), total(saved), total(status=403),
                   total(status=429), total(status between 500 and 599)

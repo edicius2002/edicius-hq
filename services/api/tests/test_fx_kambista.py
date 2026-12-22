@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import uuid4
@@ -23,6 +24,7 @@ def read(store):
 
 
 def test_recovery_is_persistent_bounded_and_counts_unchanged_prices(tmp_path, monkeypatch):
+    monkeypatch.setattr(httpx, "Client", nullcontext)
     monkeypatch.setenv("KAMBISTA_MIN_INTERVAL_SECONDS", "120")
     now = NOW
     for i in range(37):
@@ -91,3 +93,45 @@ def test_bad_config_is_local_and_never_shortens_existing_pause(tmp_path, monkeyp
         collect_once(store, None, ["kambista"], now=NOW + timedelta(minutes=5), fetcher=quote)
         assert read(store)["last_24h"]["attempts"] == 1
         assert read(store)["eligible_at"] == NOW + timedelta(minutes=10)
+
+
+def test_legacy_pause_survives_upgrade_and_recovers_gradually(tmp_path, monkeypatch):
+    monkeypatch.delenv("KAMBISTA_MIN_INTERVAL_SECONDS", raising=False)
+    monkeypatch.setattr(httpx, "Client", nullcontext)
+    due = NOW + timedelta(hours=6)
+    with Store(tmp_path / "fx", OWNER) as store:
+        store.save("kambista", [], due, attempted_at=NOW, error_code="forbidden")
+        store.db.execute("drop table kambista_attempts")
+    with Store(tmp_path / "fx", OWNER, readonly=True) as store:
+        assert read(store)["eligible_at"] == due
+        assert read(store)["last_24h"] is None
+    with Store(tmp_path / "fx", OWNER) as store:
+        collect_once(store, None, ["kambista"], now=due - timedelta(seconds=1), fetcher=quote)
+        assert read(store)["last_24h"]["attempts"] == 0
+        assert store.status("kambista")["last_error"] == "forbidden"
+        for i in range(72):
+            collect_once(store, None, ["kambista"], now=due, fetcher=quote)
+            delay = max(300, 600 - 60 * ((i + 1) // 12))
+            due += timedelta(seconds=delay)
+            assert read(store)["interval_seconds"] == delay
+            assert read(store)["eligible_at"] == due
+        assert read(store)["success_streak"] == 72
+
+
+@pytest.mark.parametrize("code", [429, 521])
+def test_healthy_recovery_after_two_errors(tmp_path, monkeypatch, code):
+    monkeypatch.delenv("KAMBISTA_MIN_INTERVAL_SECONDS", raising=False)
+    original = httpx.Client
+    transport = httpx.MockTransport(lambda r: httpx.Response(code))
+    monkeypatch.setattr(httpx, "Client", lambda: original(transport=transport))
+    with Store(tmp_path / "fx", OWNER) as store:
+        for offset in (0, 15):
+            collect_once(store, None, ["kambista"], now=NOW + timedelta(minutes=offset))
+        assert read(store)["eligible_at"] == NOW + timedelta(minutes=45)
+        monkeypatch.setattr(httpx, "Client", nullcontext)
+        for offset in range(45, 165, 10):
+            collect_once(
+                store, None, ["kambista"], now=NOW + timedelta(minutes=offset), fetcher=quote
+            )
+        assert read(store)["success_streak"] == 12
+        assert read(store)["interval_seconds"] == 540

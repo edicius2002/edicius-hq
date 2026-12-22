@@ -589,8 +589,11 @@ fx_archive compare
         the provider's approved rate. The default minimum is 300 seconds. Invalid values outside
         120–86400 suspend this source. For an approved 120-second minimum the interval progresses
         from 300 to 240, 180 and 120 seconds after successive sets of 12 uninterrupted successes.
-        Actual requests wait for the first timer tick after eligibility. Each failure restores at
-        least the initial interval. No probe requests are made.
+        Actual requests wait for the first timer tick after eligibility. After HTTP errors and
+        transport failures, wait out the full cooldown and restart with at least 600 seconds. Every
+        12 consecutive successes reduce that interval by one minute until reaching the configured
+        minimum. This also applies to a cooldown carried over from a previous release. No probe
+        requests are made.
       </p>
       <p>
         Append <code>--sources kambista</code> to the status command above. The read-only

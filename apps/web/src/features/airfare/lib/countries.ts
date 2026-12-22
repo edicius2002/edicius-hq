@@ -134,8 +134,8 @@ const BOXED: {
   solid: Solid;
 }[] = SHAPES.map((shape) => ({
   shape,
-  bounds: geoBounds(shape as never),
-  solid: solidOf(shape as never),
+  bounds: geoBounds(shape),
+  solid: solidOf(shape),
 }));
 
 /**

@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@better-auth/passkey": "^1.7.30",
-    "@tanstack/react-query": "^5.108.4",
+    "@tanstack/react-query": "^5.108.8",
     "better-auth": "^1.7.29",
     "d3-geo": "^3.1.2",
     "d3-scale": "^4.0.3",

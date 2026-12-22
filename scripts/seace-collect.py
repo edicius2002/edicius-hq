@@ -23,6 +23,8 @@ SCOPES = {
     "all": ("notices", "processes", "contracts"),
     "notices": ("notices",),
     "core": ("processes", "contracts"),
+    "processes": ("processes",),
+    "contracts": ("contracts",),
 }
 
 
@@ -53,6 +55,25 @@ def run_pass(cloud, region, year, scope="all"):
         raise
 
 
+def run_scheduled(cloud, region, year, scope):
+    # A denied process search must not prevent the independent contracts API
+    # from publishing. Each pass records its own run and advances only its
+    # own checkpoint. Preserve the nonzero service exit for partial failures.
+    if scope != "core":
+        return run_pass(cloud, region, year, scope=scope)
+    failures = []
+    counts = {}
+    for kind in SCOPES["core"]:
+        try:
+            counts.update(run_pass(cloud, region, year, scope=kind))
+        except Exception as error:  # noqa: BLE001 - re-raised together after both sources
+            error.add_note(f"SEACE source: {kind}")
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("SEACE scheduled source failures", failures)
+    return counts
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("scheduled", "requests"), required=True)
@@ -79,7 +100,7 @@ def main():
         cloud = new_collector_cloud()
         try:
             if args.mode == "scheduled":
-                run_pass(cloud, args.region, args.year, scope=args.scope)
+                run_scheduled(cloud, args.region, args.year, args.scope)
             else:
                 request = cloud.claim_seace_refresh_request()
                 if request is None:

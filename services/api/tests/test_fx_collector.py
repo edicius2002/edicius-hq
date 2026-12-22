@@ -338,6 +338,40 @@ def test_kambista_forbidden_cooldown_is_visible_without_recounting_failure(
         assert store.status("kambista")["last_error"] is None
 
 
+def test_kambista_outage_counts_521_once_per_attempt(tmp_path, caplog):
+    from app.services.fx.collector import collect_once
+    from app.services.fx.providers import ProviderError
+    from app.services.fx.store import Store
+
+    attempts = []
+
+    def acquire(source, client, now, *args):
+        if source == "kambista":
+            attempts.append(now)
+            raise ProviderError("http-error", status=521)
+        return [observation(source, now)]
+
+    with Store(tmp_path / "fx.sqlite", OWNER) as store:
+        cloud = Cloud()
+
+        def collect(minutes):
+            return collect_once(
+                store,
+                cloud,
+                ["kambista", "securex"],
+                now=NOW + timedelta(minutes=minutes),
+                fetcher=acquire,
+            )
+
+        assert collect(0)["failed"] == 1
+        waiting = collect(1)
+        assert waiting["failed"] == 0 and waiting["deferred"] == 1
+        assert "error=http-error" in caplog.text
+        assert collect(15)["failed"] == 1
+        assert attempts == [NOW, NOW + timedelta(minutes=15)]
+        assert store.status("kambista")["last_success"] is None
+
+
 def test_stale_skipped_source_marks_pass_failed_without_fetching(tmp_path):
     from app.services.fx.collector import collect_once
     from app.services.fx.store import Store

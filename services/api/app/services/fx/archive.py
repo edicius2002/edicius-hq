@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import tempfile
 from collections.abc import Callable, Iterator
 from contextlib import AbstractContextManager, nullcontext
@@ -23,7 +24,10 @@ def _identity(store: Store, cloud: Any, operation: str) -> dict[str, Any]:
         endpoint = str(cloud.replica_origin)
     except (AttributeError, ValueError, TypeError) as exc:
         raise ValueError("invalid FX replica configuration") from exc
-    if owner != store.owner_id or not endpoint.startswith("https://"):
+    # The Pi writer identifies its local cluster by the same credential-free
+    # origin used in the checkpoint. Never accept arbitrary Postgres URLs.
+    local = re.fullmatch(r"postgresql://127\.0\.0\.1:5433/[A-Za-z0-9_-]+", endpoint)
+    if owner != store.owner_id or not (endpoint.startswith("https://") or local):
         raise ValueError("FX owner or endpoint mismatch")
     return {
         "version": 1,

@@ -4,6 +4,7 @@ import { sources, ranges } from './sources';
 import { bestQuotes, freshness, price, quoteTime, readPreferences, time } from './model';
 import { FxChart } from './FxChart';
 import { Skeleton } from '@/shared/ui/Skeleton';
+import { nonRetryableStatus } from '@/shared/api/readRecovery';
 import styles from './UsdPenGadget.module.css';
 const STORAGE = 'edicius.fx.preferences';
 export function UsdPenGadget({ now }: { now: Date }) {
@@ -36,6 +37,10 @@ export function UsdPenGadget({ now }: { now: Date }) {
   const focused = series.find((s) => s.source.id === selected.id) ?? series[0];
   const plotted = focused ? [...series.filter((s) => s !== focused), focused] : undefined;
   const chartHistory = compare ? focused?.history : history.data;
+  const failedHistory = histories.find((item) => nonRetryableStatus(item.error));
+  const failure =
+    (!latest.data && nonRetryableStatus(latest.error)) ||
+    (!chartHistory && nonRetryableStatus(failedHistory?.error));
   const priceCell = (value: number, isBest: boolean) => (
     <>
       <span data-best={isBest || undefined}>{price(value)}</span>
@@ -192,6 +197,19 @@ export function UsdPenGadget({ now }: { now: Date }) {
               sourceName={focused?.source.name ?? selected.name}
               comparison={plotted}
             />
+          ) : failure ? (
+            <div className={styles.placeholder} role="status">
+              USD/PEN unavailable (HTTP {failure}).
+              <button
+                type="button"
+                onClick={() => {
+                  if (latest.isError) void latest.refetch();
+                  for (const item of histories) if (item.isError) void item.refetch();
+                }}
+              >
+                Retry
+              </button>
+            </div>
           ) : (
             <div className={styles.placeholder} role="status" aria-label="Loading history">
               <div className={styles.historySkeleton} aria-hidden="true">

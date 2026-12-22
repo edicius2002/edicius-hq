@@ -31,6 +31,7 @@ from app.adapters.yahoo_buckets import session_at
 from app.adapters.yahoo_live_bars import YahooLiveBarClient
 from app.config import TIMEFRAMES
 from app.services.market_worker import live_bar_wire, tick_wire
+from app.services.neon_postgres import replica_target
 
 LOGGER = logging.getLogger(__name__)
 SYMBOL = re.compile(r"[A-Z0-9.^=/_:-]{1,64}")
@@ -39,6 +40,7 @@ MAX_TABS = 16
 
 
 def direct_connection(url: str) -> str:
+    replica_target(url)
     params = conninfo_to_dict(url)
     hostname = str(params["host"])
     host = hostname.split(".")

@@ -13,37 +13,44 @@ function required(name: 'DATABASE_URL' | 'BETTER_AUTH_SECRET'): string {
   return value;
 }
 
-const pool = new Pool({
-  connectionString: required('DATABASE_URL'),
-  max: 2,
-  idleTimeoutMillis: 30_000,
-  connectionTimeoutMillis: 10_000,
-});
+function createAuth() {
+  const pool = new Pool({
+    connectionString: required('DATABASE_URL'),
+    max: 2,
+    idleTimeoutMillis: 30_000,
+    connectionTimeoutMillis: 10_000,
+  });
 
-export const auth = betterAuth({
-  database: {
-    dialect: new PostgresDialect({ pool }),
-    type: 'postgres',
-    schemaName: 'app_auth',
-  },
-  baseURL: ORIGIN,
-  basePath: '/api/auth',
-  secret: required('BETTER_AUTH_SECRET'),
-  trustedOrigins: [ORIGIN],
-  emailAndPassword: { enabled: false },
-  plugins: [
-    passkey({ rpID: RP_ID, origin: ORIGIN, rpName: 'Edicius HQ' }),
-    jwt({
-      jwks: { keyPairConfig: { alg: 'ES256' } },
-      jwt: {
-        definePayload: ({ user }) => ({ sub: user.id, role: 'authenticated' }),
-      },
-    }),
-  ],
-});
+  return betterAuth({
+    database: {
+      dialect: new PostgresDialect({ pool }),
+      type: 'postgres',
+      schemaName: 'app_auth',
+    },
+    baseURL: ORIGIN,
+    basePath: '/api/auth',
+    secret: required('BETTER_AUTH_SECRET'),
+    trustedOrigins: [ORIGIN],
+    emailAndPassword: { enabled: false },
+    plugins: [
+      passkey({ rpID: RP_ID, origin: ORIGIN, rpName: 'Edicius HQ' }),
+      jwt({
+        jwks: { keyPairConfig: { alg: 'ES256' } },
+        jwt: {
+          definePayload: ({ user }) => ({ sub: user.id, role: 'authenticated' }),
+        },
+      }),
+    ],
+  });
+}
+
+let instance: ReturnType<typeof createAuth> | undefined;
+export function getAuth() {
+  return (instance ??= createAuth());
+}
 
 export default {
-  fetch(request: Request): Promise<Response> {
+  async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
     const path = url.searchParams.get('__auth_path');
     if (path !== null) {
@@ -52,8 +59,10 @@ export default {
       }
       url.pathname = `/api/auth/${path}`;
       url.searchParams.delete('__auth_path');
-      return auth.handler(new Request(url, request));
     }
-    return auth.handler(request);
+    if (process.env.VITE_PI_GATEWAY_ENABLED === 'true') {
+      return (await import('./_piGateway.js')).forwardToPi(request, url.pathname);
+    }
+    return getAuth().handler(path !== null ? new Request(url, request) : request);
   },
 };

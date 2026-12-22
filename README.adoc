@@ -1,6 +1,6 @@
 = Edicius HQ
 
-Edicius HQ brings finance, market data, airfare, procurement and retail prices into a passkey-protected workspace. The React app reads from Neon. Raspberry Pi collectors acquire data, and FastAPI supports local workflows.
+Edicius HQ brings finance, market data, airfare, procurement and retail prices into a passkey-protected workspace. The React app can read from the Pi through the same-origin Vercel gateway or from the Neon Data API. Raspberry Pi collectors acquire data, and FastAPI supports local workflows.
 
 See the link:docs/domain.adoc[domain glossary and architecture decisions] for data ownership, the Finance model and Airfare retention.
 
@@ -50,6 +50,10 @@ npm run test:api
 Report vulnerabilities through https://github.com/edicius2002/edicius-hq/security/advisories/new[GitHub's private reporting form]. The maintainer reviews reports individually. The project offers no bounty or guaranteed response time.
 
 == Production operations
+
+For a Pi-backed environment follow link:ops/pi/local/README.md[the gateway release checks]. Keep the Pi flag enabled for the web build and Vercel functions together. The Neon-specific deployment instructions below apply only to environments using Neon.
+
+=== Neon deployment
 
 Use the link:docs/pi-collectors-runbook.html[Pi collector runbook] for release, cutover and rollback. See link:docs/catalog-services.adoc[Catalog and procurement services] for Precios PE asset publication, relay checks and SEACE collection and preview worker operation.
 

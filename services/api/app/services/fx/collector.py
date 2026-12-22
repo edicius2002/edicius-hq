@@ -170,17 +170,18 @@ def collect_once(
             # mandatory pause keep reporting the gap alongside other fresh rates.
             if (
                 source == "kambista"
-                and health["last_error"] == "forbidden"
+                and health["last_error"] in {"forbidden", "http-error"}
                 and health["next_due"] is not None
                 and now < health["next_due"]
                 and result["seen"] > 0
             ):
                 result["deferred"] = 1
                 LOGGER.warning(
-                    "FX source %s deferred: last_success=%s next_due=%s error=forbidden",
+                    "FX source %s deferred: last_success=%s next_due=%s error=%s",
                     source,
                     last_success,
                     health["next_due"],
+                    health["last_error"],
                 )
                 continue
             max_age = timedelta(hours=5) if source in REFERENCES else timedelta(minutes=15)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping, Sequence
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -17,6 +16,7 @@ from app.services.airfare_errors import (
     AirfareRemoteRejected,
     AirfareRemoteUnavailable,
 )
+from app.services.neon_postgres import replica_target
 
 _CONFLICT = {
     "airfare_import_runs": ("run_id",),
@@ -66,15 +66,8 @@ class NeonAirfare:
     """Implement the existing AirfareSync boundary through protected Postgres."""
 
     def __init__(self, database_url: str) -> None:
-        try:
-            parsed = urlsplit(database_url)
-            host = parsed.hostname or ""
-        except ValueError:
-            raise ValueError("invalid Neon Airfare database URL") from None
-        if parsed.scheme not in {"postgres", "postgresql"} or not host.endswith(".neon.tech"):
-            raise ValueError("Neon Airfare requires a Neon Postgres URL")
+        self._replica_id = replica_target(database_url)
         self._database_url = database_url
-        self._replica_id = host
         self._connection: psycopg.Connection[Any] | None = None
         self._closed = False
 

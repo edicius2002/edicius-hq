@@ -8,7 +8,6 @@ from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from threading import Lock
 from typing import Any
-from urllib.parse import urlsplit
 from uuid import UUID
 
 import psycopg
@@ -24,6 +23,7 @@ from app.services.collector_cloud import (
 )
 from app.services.fx.archive_rows import FxKey, normalize_row, row_key
 from app.services.fx.models import HISTORY_START, SOURCES
+from app.services.neon_postgres import replica_target
 
 _IDENTIFIER = re.compile(r"^[a-z_][a-z0-9_]*$")
 _RPC = {
@@ -62,14 +62,11 @@ class NeonCollectorCloud(CollectorCloud):
     """Persist owner-scoped collector operations in Neon Postgres."""
 
     def __init__(self, database_url: str, owner_id: UUID) -> None:
-        parsed = urlsplit(database_url)
-        if parsed.scheme not in {"postgres", "postgresql"} or not (parsed.hostname or "").endswith(
-            ".neon.tech"
-        ):
-            raise ValueError("Neon collector DATABASE_URL must be a Neon Postgres URL")
+        target = replica_target(database_url)
         self._database_url = database_url
         self._owner_id = owner_id
-        self.replica_origin = f"https://{parsed.hostname}"
+        scheme = "https" if target.endswith(".neon.tech") else "postgresql"
+        self.replica_origin = f"{scheme}://{target}"
 
     @classmethod
     def from_environment(cls) -> NeonCollectorCloud:

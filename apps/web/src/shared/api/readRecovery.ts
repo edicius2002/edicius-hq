@@ -1,5 +1,17 @@
 import type { QueryState } from '@tanstack/react-query';
-import { ApiError } from './http';
+
+export function nonRetryableStatus(error: unknown): number | undefined {
+  if (!(error instanceof Error) || !('status' in error)) return;
+  const status = error.status;
+  if (
+    typeof status === 'number' &&
+    status >= 400 &&
+    status < 500 &&
+    status !== 408 &&
+    status !== 429
+  )
+    return status;
+}
 
 type ReadQuery = {
   state: Pick<
@@ -16,13 +28,7 @@ export function readRecoveryInterval(query: ReadQuery): number | false {
   const { state } = query;
   if (state.status !== 'error') return false;
   const error = state.error;
-  if (
-    error instanceof ApiError &&
-    error.status >= 400 &&
-    error.status < 500 &&
-    error.status !== 408 &&
-    error.status !== 429
-  ) {
+  if (nonRetryableStatus(error)) {
     outages.delete(query);
     return false;
   }

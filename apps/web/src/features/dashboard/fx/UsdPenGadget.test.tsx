@@ -256,6 +256,17 @@ it('keeps the history skeleton through failed reads until an automatic retry suc
     vi.useRealTimers();
   }
 });
+it('replaces the indefinite skeleton after a rejected request', async () => {
+  const error = Object.assign(new Error('bad query'), { status: 400 });
+  data.fetchLatest.mockRejectedValueOnce(error);
+  data.fetchHistory.mockRejectedValueOnce(error);
+  mount();
+  expect(await screen.findByText(/USD\/PEN unavailable .*400/)).toBeVisible();
+  expect(screen.queryByRole('status', { name: 'Loading history' })).not.toBeInTheDocument();
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() => expect(data.fetchHistory).toHaveBeenCalledTimes(2));
+});
+
 it('keeps failed reads quiet and leaves missing prices empty', async () => {
   data.fetchLatest.mockRejectedValue(new Error('offline'));
   data.fetchHistory.mockRejectedValue(new Error('offline'));

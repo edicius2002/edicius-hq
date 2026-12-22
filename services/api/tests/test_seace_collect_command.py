@@ -63,3 +63,40 @@ def test_manual_refresh_rejects_partial_scope(command, monkeypatch):
     with pytest.raises(SystemExit) as caught:
         command.main()
     assert caught.value.code == 2
+
+
+@pytest.mark.parametrize("failed", ["processes", "contracts"])
+def test_core_refresh_keeps_independent_success_and_reports_failure(
+    command, monkeypatch, tmp_path, failed
+):
+    monkeypatch.setenv("SEACE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["seace-collect.py", "--mode", "scheduled", "--scope", "core"])
+    calls, published, finished, failures = [], [], [], []
+
+    async def refresh(region, year, *, publisher, kinds):
+        calls.append(kinds)
+        if failed in kinds:
+            raise RuntimeError("HTTP 403")
+        publisher(kinds[0], [], "2026-12-22T10:00:00-05:00", 1, 0)
+        return {kinds[0]: {"total": 1}}
+
+    cloud = SimpleNamespace(
+        begin_run=lambda *_: len(calls),
+        finish_run=lambda run, counts: finished.append(run),
+        fail_run=lambda run, code: failures.append(run),
+        close=lambda: None,
+    )
+    monkeypatch.setattr(command, "new_collector_cloud", lambda: cloud)
+    monkeypatch.setattr(command, "refresh_region", refresh)
+    monkeypatch.setattr(
+        command,
+        "publish_updates",
+        lambda cloud, region, year, kind, *args: published.append(kind) or 1,
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        command.main()
+    assert "HTTP 403" in str(error.value.exceptions[0])
+    assert calls == [("processes",), ("contracts",)]
+    assert published == [kind for kind in ("processes", "contracts") if kind != failed]
+    assert len(finished) == len(failures) == 1
+    assert finished != failures

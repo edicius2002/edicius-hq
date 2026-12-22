@@ -110,8 +110,10 @@ export async function GET(request: Request): Promise<Response> {
     return new Response(null, { status: 405, headers: { ...headers, Allow: 'GET' } });
   if (request.headers.has('cookie')) {
     const authStart = performance.now();
-    const { auth } = await import('./auth.js');
-    const session = await auth.api.getSession({ headers: request.headers });
+    if (process.env.VITE_PI_GATEWAY_ENABLED === 'true')
+      return (await import('./_piGateway.js')).forwardToPi(request, '/api/precios');
+    const { getAuth } = await import('./auth.js');
+    const session = await getAuth().api.getSession({ headers: request.headers });
     if (session?.user.id) {
       const authMs = Math.round(performance.now() - authStart);
       const id = randomUUID();

@@ -421,10 +421,10 @@ ssh '&lt;pi-host&gt;' 'sudo systemctl is-enabled edicius-airfare-requests.servic
         <code>edicius-fx.timer</code> runs <code>scripts/fx-collect.py</code> every 60 seconds on
         UTC calendar slots, including when the Pi's Europe/London clock changes. The timer allows 2
         seconds of random delay and 1 second of accuracy. After a successful fetch, the collector
-        checks Kambista every two minutes and the other six commercial houses every minute. A
-        five-second margin makes them eligible after 115 and 55 seconds respectively. Every four
-        hours the collector reconciles the last 14 days of BCRP interbank and SBS references. Rows
-        go to a durable <code>observations</code> table and a replication outbox in
+        starts Kambista at five minutes and checks the other six commercial houses every minute.
+        Only the other commercial houses use a five-second scheduling margin. Every four hours the
+        collector reconciles the last 14 days of BCRP interbank and SBS references. Rows go to a
+        durable <code>observations</code> table and a replication outbox in
         <code>/var/lib/edicius-hq/fx/outbox.sqlite</code> in one SQLite transaction. A remote
         acknowledgement deletes only the outbox row. A remote outage delays replication without
         discarding the Pi observation. The installer ships the units but never enables them, and
@@ -585,13 +585,33 @@ fx_archive compare
         outboxes gain the health table on their first writing pass.
       </p>
       <p>
-        The first malformed Kambista response waits five minutes before retrying; later failures use
-        the normal 15-minute delay. Explicit HTTP 403 and 429 cooldowns take precedence. BCRP and
-        SBS share one upstream request and can therefore show the same failure. Journal diagnostics
-        record an error code, HTTP status, response byte count and processing stage, never the
-        response body. Relative retry delays start when the failure is handled, not at pass start;
-        HTTP-date Retry-After values are recalculated against that time. This prevents a slow
-        response from consuming the retry window before the error is received.
+        Set <code>KAMBISTA_MIN_INTERVAL_SECONDS</code> in <code>collectors.env</code> only within
+        the provider's approved rate. The default minimum is 300 seconds. Invalid values outside
+        120–86400 suspend this source. For an approved 120-second minimum the interval progresses
+        from 300 to 240, 180 and 120 seconds after successive sets of 12 uninterrupted successes.
+        Actual requests wait for the first timer tick after eligibility. Each failure restores at
+        least the initial interval. No probe requests are made.
+      </p>
+      <p>
+        Append <code>--sources kambista</code> to the status command above. The read-only
+        <code>monitor</code> reports the effective <code>eligible_at</code>, suspension reason,
+        success streak, latest success age and 24-hour totals of attempts, successes, samples stored
+        and errors by status group. Valid unchanged quotes count as successes. Telemetry is local,
+        starts on deployment and retains seven days of attempts. Use status for monitoring. A dry
+        run makes live requests outside scheduling.
+      </p>
+      <p>
+        A first malformed quote waits at least five minutes. HTTP 429, transport failures and server
+        errors back off from 15 minutes to six hours. HTTP 403 pauses for at least six hours. Longer
+        Retry-After windows take precedence. Two consecutive 403s suspend collection until access is
+        reviewed. Once access is confirmed, set <code>KAMBISTA_RESUME_UTC</code> in
+        <code>collectors.env</code> to the exact <code>last_attempt</code> ISO timestamp (including
+        +00:00) from status. This permits one retry once the existing cooldown expires. Remove the
+        setting after that attempt. BCRP and SBS share one upstream request and can therefore show
+        the same failure. Journal diagnostics record an error code, HTTP status, response byte count
+        and processing stage, never the response body. Relative retry delays start when the failure
+        is handled. HTTP-date Retry-After values are recalculated against that time. This prevents a
+        slow response from consuming the retry window before the error is received.
       </p>
       <p>
         Deployment preserves existing <code>next_due</code> values, including provider cooldowns.

@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 
+from . import kambista
 from .models import HISTORY_START, REFERENCES, SOURCES, Observation
 from .providers import ProviderError, fetch, retry_delay
 from .retention import should_persist
@@ -21,7 +22,6 @@ LOGGER = logging.getLogger(__name__)
 # a pass with less delay than the previous one still finds the source due.
 _TIMER_MARGIN = timedelta(seconds=5)
 _COMMERCIAL_EVERY = timedelta(minutes=1) - _TIMER_MARGIN
-_KAMBISTA_EVERY = timedelta(minutes=2) - _TIMER_MARGIN
 _REFERENCE_EVERY = timedelta(hours=4) - _TIMER_MARGIN
 # Faster successful acquisition must not accelerate retries of broken HTML.
 _MALFORMED_RETRY_EVERY = timedelta(minutes=5)
@@ -30,8 +30,6 @@ _MALFORMED_RETRY_EVERY = timedelta(minutes=5)
 def _success_interval(source: str) -> timedelta:
     if source in REFERENCES:
         return _REFERENCE_EVERY
-    if source == "kambista":
-        return _KAMBISTA_EVERY
     return _COMMERCIAL_EVERY
 
 
@@ -76,6 +74,7 @@ def collect_once(
         raise ValueError("durable store required")
     result = dict(seen=0, written=0, failed=0)
     failed_sources: set[str] = set()
+    paused = False
     run = None
     if not dry_run and cloud is not None:
         try:
@@ -84,11 +83,25 @@ def collect_once(
             LOGGER.warning("FX cloud run unavailable")
     with httpx.Client() as client:
         for source in dict.fromkeys(sources):
+            policy = None
+            attempted = now
             try:
                 if not dry_run and store is not None and not store.due(source, now):
                     continue
                 previous = store.status(source) if store is not None else None
-                rows = fetcher(source, client, now, None, None)
+                if source == "kambista" and not dry_run and store and previous:
+                    policy = kambista.schedule(store.db, store.owner_id, previous)
+                    if policy["pause"]:
+                        paused = True
+                        LOGGER.warning("Kambista suspended: %s", policy["pause"])
+                        if policy["pause"] == "invalid-config":
+                            failed_sources.add(source)
+                            result["failed"] += 1
+                        continue
+                    attempted = now if fixed_time else max(now, clock())
+                    if policy["eligible_at"] and attempted < policy["eligible_at"]:
+                        continue
+                rows = fetcher(source, client, attempted, None, None)
                 result["seen"] += len(rows)
                 rows = [row for row in rows if row.effective_at >= HISTORY_START]
                 if not dry_run and store is not None:
@@ -103,11 +116,16 @@ def collect_once(
                             ),
                         )
                     ]
+                    interval = kambista.next_interval(policy, True) if policy else 0
                     store.save(
                         source,
                         rows,
-                        now + _success_interval(source),
-                        attempted_at=now,
+                        attempted
+                        + (timedelta(seconds=interval) if policy else _success_interval(source)),
+                        attempted_at=attempted,
+                        kambista_attempt=(None, interval, policy["success_streak"] + 1, False)
+                        if policy
+                        else None,
                     )
             except ProviderError as error:
                 result["failed"] += 1
@@ -133,19 +151,30 @@ def collect_once(
                     delay = (
                         int(_MALFORMED_RETRY_EVERY.total_seconds())
                         if fast_retry
-                        else retry_delay(error.retry_after, failure_now)
+                        else retry_delay(
+                            error.retry_after, failure_now, maximum=2**31 if policy else 86400
+                        )
                         if error.retry_after is not None
                         else error.delay
                     )
                     if error.code == "forbidden":
                         delay = max(error.delay, delay)
+                    attempt = None
+                    if policy and previous:
+                        interval = kambista.next_interval(policy, False)
+                        delay = max(
+                            interval, kambista.backoff(error.code, error.status, delay, previous)
+                        )
+                        suspended = error.code == previous["last_error"] == "forbidden"
+                        attempt = (error.status, interval, 0, suspended)
                     try:
                         store.save(
                             source,
                             [],
                             failure_now + timedelta(seconds=delay),
-                            attempted_at=now,
+                            attempted_at=attempted,
                             error_code=error.code,
+                            kambista_attempt=attempt,
                         )
                     except sqlite3.Error:
                         LOGGER.warning("FX source %s local-storage failure", source)
@@ -170,9 +199,15 @@ def collect_once(
             # mandatory pause keep reporting the gap alongside other fresh rates.
             if (
                 source == "kambista"
-                and health["last_error"] in {"forbidden", "http-error"}
-                and health["next_due"] is not None
-                and now < health["next_due"]
+                and (
+                    paused
+                    or (
+                        health["last_error"]
+                        in {"forbidden", "http-error", "rate-limited", "transport-error"}
+                        and health["next_due"] is not None
+                        and now < health["next_due"]
+                    )
+                )
                 and result["seen"] > 0
             ):
                 result["deferred"] = 1

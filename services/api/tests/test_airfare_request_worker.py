@@ -936,7 +936,7 @@ def test_the_real_route_collection_announces_its_total_before_the_first_departur
     asyncio.run(module._collect_route(watch, Observer(), "pass"))
 
     # November has 30 departures, and the total is known before any is polled.
-    assert events == [("planned", 30), ("collect", 30, 0.05, 16)]
+    assert events == [("planned", 30), ("collect", 30, 1.0, 2)]
 
 
 def test_manual_pass_records_collection_and_acknowledged_sync_durations(tmp_path):
@@ -976,7 +976,7 @@ def test_manual_pass_records_collection_and_acknowledged_sync_durations(tmp_path
     asyncio.run(scenario())
     rows = list((tmp_path / "passes").glob("*.jsonl"))
     entry = json.loads(rows[0].read_text(encoding="utf-8").splitlines()[0])
-    assert entry["gap"] == 0.05
+    assert entry["gap"] == 1.0
     assert entry["collectionMs"] == 25
     assert entry["syncMs"] == 40
     assert remote.complete_request.called

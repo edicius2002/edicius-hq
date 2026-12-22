@@ -12,6 +12,7 @@ import { formatBogotaDateTime } from './lib/codexResetCalendar';
 import { UsdPenGadget } from './fx/UsdPenGadget';
 import { CodexResetOverview } from './ui/CodexResetOverview';
 import { DashboardClocks } from './ui/DashboardClocks';
+import { nonRetryableStatus } from '@/shared/api/readRecovery';
 import styles from './DashboardPage.module.css';
 
 const HANDLE = 'thsottiaux';
@@ -218,7 +219,14 @@ export function DashboardPage() {
           <h2 id="dashboard-posts-title" className={styles.postsHeading}>
             @{HANDLE}
           </h2>
-          {query.isLoading ? (
+          {query.data === undefined && nonRetryableStatus(query.error) ? (
+            <div role="status">
+              Posts unavailable (HTTP {nonRetryableStatus(query.error)}).{' '}
+              <button type="button" onClick={() => void query.refetch()}>
+                Retry
+              </button>
+            </div>
+          ) : query.isLoading ? (
             <PostColumnsSkeleton />
           ) : (
             <div className={styles.columns}>

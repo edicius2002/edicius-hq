@@ -10,6 +10,18 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+it('uses same-origin PostgREST only with explicit Pi opt-in', async () => {
+  vi.stubEnv('VITE_PI_GATEWAY_ENABLED', 'true');
+  vi.stubEnv('VITE_NEON_DATA_API_URL', '');
+  vi.stubGlobal('window', { location: { origin: 'https://hq.test' } });
+  const { api, fetchMock } = await mockDataApi();
+  fetchMock.mockResolvedValue(Response.json([]));
+  await api.from('app_documents').select('document_key');
+  expect(String(fetchMock.mock.calls[0][0])).toBe(
+    'https://hq.test/rest/v1/app_documents?select=document_key',
+  );
+});
+
 it.each([
   '',
   'invalid',

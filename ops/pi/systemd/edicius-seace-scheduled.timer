@@ -2,10 +2,11 @@
 Description=Schedule Edicius SEACE incremental collection
 
 [Timer]
-OnCalendar=hourly
-OnBootSec=5min
+OnCalendar=*-*-* *:03:00
+OnBootSec=8min
 Persistent=true
-RandomizedDelaySec=2min
+AccuracySec=5s
+RandomizedDelaySec=10s
 Unit=edicius-seace-scheduled.service
 
 [Install]

@@ -2,6 +2,8 @@ import type { Database } from './database.types';
 import { NeonRequest, TableRequest, type Selection } from './neonRequest';
 
 function dataApiEndpoint(): string {
+  if (import.meta.env.VITE_PI_GATEWAY_ENABLED === 'true')
+    return window.location.origin + '/rest/v1';
   const configured: unknown = import.meta.env.VITE_NEON_DATA_API_URL;
   const endpoint = typeof configured === 'string' ? configured.trim().replace(/\/+$/, '') : '';
   const invalidEndpoint =

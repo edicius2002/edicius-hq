@@ -49,7 +49,11 @@ vi.mock('./hooks/useRouteCollection', () => ({
   }),
 }));
 vi.mock('./hooks/useFareCalendar', () => ({
-  useFareCalendar: () => ({ data: { horizon: state.curve }, isPending: false, error: null }),
+  useFareCalendar: () => ({
+    data: { origin: 'ARI', destination: 'SCL', horizon: state.curve },
+    isPending: false,
+    error: null,
+  }),
 }));
 // Count the map boundary without loading globe geometry; navigation and queries are real.
 vi.mock('./ui/RouteMap', () => ({
@@ -675,10 +679,22 @@ it('keeps the reading month when the next frame is not watched', async () => {
   expect(screen.getByRole('heading', { name: 'ARI → SCL · March 2027' })).toBeInTheDocument();
 });
 
+it('does not show another route’s calendar when the selected pair changes', async () => {
+  state.routes = [{ ...state.routes[0], origin: 'JFK', destination: 'PBI' }];
+  state.fetchMonth.mockImplementation((_from, _to, month: string) =>
+    Promise.resolve({ ...projection(month), origin: 'JFK', destination: 'PBI' }),
+  );
+  renderPage();
+  openDeparture();
+  await screen.findByRole('img', { name: /What each departure date costs for JFK/ });
+  expect(screen.queryByText(/Latest calendar capture/)).not.toBeInTheDocument();
+});
+
 it('chart month navigation skips the unrelated map render', async () => {
   renderPage();
   openDeparture();
   await screen.findByRole('img', { name: /What each departure/ });
+  expect(screen.getByText(/Latest calendar capture/)).toBeInTheDocument();
   const before = state.mapRenders;
   const departure = screen.getByRole('img', { name: /What each departure date costs/ });
   const frame = departure.getAttribute('aria-label');

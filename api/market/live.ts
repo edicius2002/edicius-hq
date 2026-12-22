@@ -165,8 +165,10 @@ export async function streamMarket(
 
 export async function GET(request: Request): Promise<Response> {
   if (!request.headers.has('cookie')) return new Response(null, { status: 401 });
-  const { auth } = await import('../auth.js');
-  const session = await auth.api.getSession({ headers: request.headers });
+  if (process.env.VITE_PI_GATEWAY_ENABLED === 'true')
+    return (await import('../_piGateway.js')).forwardToPi(request, '/api/market/live');
+  const { getAuth } = await import('../auth.js');
+  const session = await getAuth().api.getSession({ headers: request.headers });
   if (!session) return new Response(null, { status: 401 });
   const key = Buffer.from(process.env.MARKET_LIVE_KEY ?? '', 'base64');
   if (key.length !== 32 || !process.env.DATABASE_URL) return new Response(null, { status: 503 });

@@ -92,13 +92,15 @@ from app.services.fare_budget import (
 )
 from app.services.fare_calendar import CALENDAR, CalendarCurve, FareCalendar
 from app.services.fare_history import HISTORY, FareHistory
+from app.services.fare_pause import paused, record_refusal
 from app.services.fare_schedule import HORIZON_PENDING, due_now, month_dates
 
 logger = logging.getLogger(__name__)
 
 # Scheduled and manual passes use the same minimum between Google starts.
 # The pacer is process-local; the archive lock serializes separate Pi services.
-DEFAULT_REQUEST_GAP_SECONDS = 0.05
+DEFAULT_REQUEST_GAP_SECONDS = 1.0
+DEFAULT_BOARD_IN_FLIGHT = 2
 MAX_BOARD_IN_FLIGHT = 16
 
 
@@ -114,13 +116,7 @@ class DeadlinePacer:
         self._clock = clock
         self._sleep = sleep
         self._last_request_at: float | None = None
-        self._blocked_until = 0.0
         self._lock = asyncio.Lock()
-
-    def defer_after_block(self) -> None:
-        # Do not retry a verification page. Allow outstanding requests
-        # to drain before starting the next scheduled search.
-        self._blocked_until = self._clock() + 3.0
 
     async def wait(
         self, *, gap_seconds: float, before_start: Callable[[], bool] | None = None
@@ -128,12 +124,9 @@ class DeadlinePacer:
         """Run optional ledger work, then mark the spaced Google start."""
         async with self._lock:
             if self._last_request_at is not None:
-                wait = max(self._blocked_until, self._last_request_at + gap_seconds) - self._clock()
+                wait = (self._last_request_at + gap_seconds) - self._clock()
                 if wait > 0:
                     await self._sleep(wait)
-                    # A concurrent request can report a block during this wait.
-                    while (pause := self._blocked_until - self._clock()) > 0:
-                        await self._sleep(pause)
             # Keep ledger I/O inside the slot lock so a slow write cannot
             # compress the gap between actual HTTP request starts.
             if before_start is not None and not before_start():
@@ -154,7 +147,6 @@ class DeadlinePacer:
         a lock first awaited in one is not usable from the next.
         """
         self._last_request_at = None
-        self._blocked_until = 0.0
         self._lock = asyncio.Lock()
 
 
@@ -168,13 +160,13 @@ def _request_gap_seconds() -> float:
     """
     Use one configurable minimum for automatic and manual provider starts.
 
-    The 0.05-second floor prevents an accidental zero or negative override.
+    The one-second floor prevents an accidental zero or negative override.
     """
     raw = os.getenv("FARES_REQUEST_GAP_SECONDS", "").strip()
     if not raw:
         return DEFAULT_REQUEST_GAP_SECONDS
     try:
-        return max(0.05, float(raw))
+        return max(DEFAULT_REQUEST_GAP_SECONDS, float(raw))
     except ValueError:
         return DEFAULT_REQUEST_GAP_SECONDS
 
@@ -397,7 +389,7 @@ async def collect(
     Fetch every query once and append what came back.
 
     `gap_seconds` is explicit for callers with a separately measured pace and
-    injectable so tests do not sleep. Scheduled and manual callers share 0.05s by default.
+    injectable so tests do not sleep. Scheduled and manual callers share 1s by default.
 
     **This is the one place a board request is sent, so it is the one place a
     board request is counted.** Every query is written to the day's ledger
@@ -478,6 +470,9 @@ async def collect(
 
                 def reserve() -> bool:
                     nonlocal stop_reason
+                    if reason := paused():
+                        stop_reason = reason
+                        return False
                     if deadline_seconds is not None and perf_counter() - began >= deadline_seconds:
                         stop_reason = WINDOW_FULL
                         return False
@@ -506,8 +501,7 @@ async def collect(
                     result, written = await _collect_confirmed(
                         session, query, provider, store, reserve_retry
                     )
-                    if result.error_code == "blocked":
-                        request_pacer.defer_after_block()
+                    record_refusal(result.error_code)
                     if observer is not None:
                         observer.collected(result, written)
                     return result
@@ -521,6 +515,10 @@ async def collect(
             try:
                 while next_index < len(queries) or in_flight:
                     while next_index < len(queries) and len(in_flight) < max_in_flight:
+                        if reason := paused():
+                            stop_reason = reason
+                            next_index = len(queries)
+                            break
                         if (
                             deadline_seconds is not None
                             and perf_counter() - began >= deadline_seconds
@@ -563,6 +561,8 @@ async def collect(
 
             async def reserve_retry(query: FareQuery, min_gap: float) -> bool:
                 def reserve() -> bool:
+                    if paused():
+                        return False
                     if deadline_seconds is not None and perf_counter() - began >= deadline_seconds:
                         return False
                     if not allowance.affords():
@@ -601,7 +601,15 @@ async def collect(
                         len(queries),
                     )
                     break
-                await request_pacer.wait(gap_seconds=gap_seconds)
+                reason = paused()
+                if not reason:
+                    await request_pacer.wait(gap_seconds=gap_seconds)
+                    reason = paused()
+                if reason:
+                    declined = [
+                        (f"{later.route} {later.flight_date}", reason) for later in queries[index:]
+                    ]
+                    break
                 # Before the request rather than after it. The budget protects how
                 # much this address has been seen to send, so a request recorded and
                 # then failing to leave is the error to make, not the reverse.
@@ -611,8 +619,7 @@ async def collect(
                 result, written = await _collect_confirmed(
                     session, query, provider, store, partial(reserve_retry, query)
                 )
-                if result.error_code == "blocked":
-                    request_pacer.defer_after_block()
+                record_refusal(result.error_code)
                 results.append(result)
                 if observer is not None:
                     observer.collected(result, written)
@@ -1182,7 +1189,9 @@ async def collect_calendars(
             # overruled it once. The endpoint's other exception genuinely *is* a
             # cadence — a pair with no curve has nothing to protect — and the
             # two stay apart so a log can tell them apart.
-            if not force and not store.due(pair[0], pair[1], moment, every_minutes=every_minutes):
+            if reason := paused(calendar=True):
+                skipped.append((f"{pair[0]}-{pair[1]}", reason))
+            elif not force and not store.due(pair[0], pair[1], moment, every_minutes=every_minutes):
                 skipped.append((f"{pair[0]}-{pair[1]}", "not-due"))
             elif not allowance.affords(allotted + len(windows)):
                 skipped.append((f"{pair[0]}-{pair[1]}", "over-budget"))
@@ -1198,6 +1207,9 @@ async def collect_calendars(
         spent = 0
         try:
             for (origin, destination), currency in due:
+                if reason := paused(calendar=True):
+                    skipped.append((f"{origin}-{destination}", reason))
+                    continue
                 result = await _collect_calendar(
                     session,
                     origin,
@@ -1303,6 +1315,8 @@ async def _price_window(
                 ),
             )
         await pacer.wait(gap_seconds=gap_seconds)
+        if reason := paused(calendar=True):
+            return [], requests, FareError(reason, "Fare collection paused")
         requests += 1
         # Announced before the wait for the answer rather than after it, which
         # is the only placement that helps: a request takes seconds and it is
@@ -1325,6 +1339,7 @@ async def _price_window(
                 provider=provider,
             )
         except FareError as error:
+            record_refusal(error.code)
             if error.code != "range-refused":
                 return [], requests, error
             refusal = error

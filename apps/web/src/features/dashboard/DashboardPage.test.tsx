@@ -454,6 +454,19 @@ it('does not display a prior owner’s tweets during an account switch', async (
   expect(await screen.findByText('next owner post')).toBeInTheDocument();
 });
 
+it('stops polling rejected requests and allows a manual retry', async () => {
+  stubApi();
+  tweetData.fetchTweets.mockRejectedValueOnce(
+    Object.assign(new Error('bad query'), { status: 400 }),
+  );
+  renderPage();
+  expect(await screen.findByText(/Posts unavailable .*400/)).toBeVisible();
+  await new Promise((resolve) => setTimeout(resolve, 700));
+  expect(tweetData.fetchTweets).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('post anon')).toBeVisible();
+});
+
 it('automatically recovers after the first tweet read fails', async () => {
   stubApi();
   tweetData.fetchTweets.mockRejectedValueOnce(new Error('offline'));

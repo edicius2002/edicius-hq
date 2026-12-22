@@ -93,10 +93,17 @@ export function previewService(request: Request) {
     now: Date.now,
     async session(req) {
       if (!req.headers.has('cookie')) return null;
-      const { auth } = await import('../auth.js');
-      return (await auth.api.getSession({ headers: req.headers }))?.user.id ?? null;
+      if (process.env.VITE_PI_GATEWAY_ENABLED === 'true')
+        return (await (await import('../_piGateway.js')).previewLookup(req))?.user?.id ?? null;
+      const { getAuth } = await import('../auth.js');
+      return (await getAuth().api.getSession({ headers: req.headers }))?.user.id ?? null;
     },
     async record(owner, kind, key) {
+      if (process.env.VITE_PI_GATEWAY_ENABLED === 'true')
+        return (
+          (await (await import('../_piGateway.js')).previewLookup(request, { owner, kind, key }))
+            ?.payload ?? null
+        );
       pool ??= new Pool({
         connectionString: required('DATABASE_URL'),
         max: 2,

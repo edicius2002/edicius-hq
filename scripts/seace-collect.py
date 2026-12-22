@@ -23,6 +23,8 @@ SCOPES = {
     "all": ("notices", "processes", "contracts"),
     "notices": ("notices",),
     "core": ("processes", "contracts"),
+    "processes": ("processes",),
+    "contracts": ("contracts",),
 }
 
 
@@ -53,6 +55,88 @@ def run_pass(cloud, region, year, scope="all"):
         raise
 
 
+def process_denied(error):
+    # The MCP client wraps the HTTP failure in nested anyio task groups.
+    if isinstance(error, BaseExceptionGroup):
+        return any(process_denied(child) for child in error.exceptions)
+    return isinstance(error, RuntimeError) and str(error) in {
+        "HTTP 403 en busqueda procesos",
+        "HTTP 403 en peticion parcial",
+        "buscador no disponible (HTTP 403)",
+    }
+
+
+def run_sources(cloud, region, year, scope, cooldown_path):
+    # A denied process search must not prevent the independent contracts API
+    # from publishing. Each pass records its own run and advances only its
+    # own checkpoint. Preserve the nonzero service exit for partial failures.
+    failures = []
+    counts = {}
+    process_hold = cooldown_path.with_name("prod2-cooldown-until")
+    for kind in SCOPES[scope]:
+        try:
+            if kind == "processes" and process_hold.exists():
+                remaining = int(process_hold.read_text(encoding="ascii")) - time.time()
+                if remaining > 0:
+                    print(
+                        f"SEACE source=processes deferred=forbidden retry_in={remaining:.0f}s",
+                        flush=True,
+                    )
+                    # Leave the last failed run visible. No fictitious new attempt.
+                    failures.append(RuntimeError("Process search waiting after access denial"))
+                    continue
+            if kind == "notices" and cooldown_path.exists():
+                remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
+                if remaining > 0:
+                    print(
+                        f"SEACE source=notices deferred=cooldown retry_in={remaining:.0f}s",
+                        flush=True,
+                    )
+                    if scope == "notices":
+                        return {}
+                    raise RuntimeError("Notice provider cooldown active")
+            print(f"SEACE source={kind} status=started", flush=True)
+            counts.update(run_pass(cloud, region, year, scope=kind))
+            print(f"SEACE source={kind} status=finished", flush=True)
+        except Exception as error:  # noqa: BLE001 - re-raised together after both sources
+            if kind == "processes" and process_denied(error):
+                # Same lock and state directory for manual and scheduled refreshes.
+                try:
+                    tmp = process_hold.with_suffix(".tmp")
+                    tmp.write_text(str(int(time.time()) + 21601), encoding="ascii")
+                    tmp.replace(process_hold)
+                    print("SEACE source=processes cooldown=6h reason=forbidden", flush=True)
+                except OSError as storage_error:
+                    failures.append(storage_error)
+            print(f"SEACE source={kind} status=failed", flush=True)
+            error.add_note(f"SEACE source: {kind}")
+            failures.append(error)
+    if failures:
+        raise ExceptionGroup("SEACE source failures", failures)
+    return counts
+
+
+def acquire(lock, mode, scope):
+    # Only wait for local contention. Never retry a provider error here.
+    deadline = time.monotonic() + (90 if mode == "scheduled" else 0)
+    waiting = False
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if waiting:
+                print(f"SEACE mode={mode} scope={scope} status=resumed", flush=True)
+            return True
+        except BlockingIOError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                print(f"SEACE mode={mode} scope={scope} deferred=lock_busy", flush=True)
+                return False
+            if not waiting:
+                print(f"SEACE mode={mode} scope={scope} waiting=lock_busy", flush=True)
+                waiting = True
+            time.sleep(min(2, remaining))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("scheduled", "requests"), required=True)
@@ -66,10 +150,8 @@ def main():
     state_dir.mkdir(parents=True, exist_ok=True)
     lock_path = state_dir / "seace.lock"
     with lock_path.open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0  # the next timer tick will retry a queued request
+        if not acquire(lock, args.mode, args.scope):
+            return 75 if args.mode == "scheduled" else 0  # requests remain queued
         cooldown_path = state_dir / "prod6-cooldown-until"
         if args.mode == "scheduled" and args.scope == "notices" and cooldown_path.exists():
             remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
@@ -79,7 +161,7 @@ def main():
         cloud = new_collector_cloud()
         try:
             if args.mode == "scheduled":
-                run_pass(cloud, args.region, args.year, scope=args.scope)
+                run_sources(cloud, args.region, args.year, args.scope, cooldown_path)
             else:
                 request = cloud.claim_seace_refresh_request()
                 if request is None:
@@ -89,7 +171,7 @@ def main():
                     year = request.payload.get("year")
                     if not isinstance(region, str):
                         raise TypeError("invalid SEACE request region")
-                    counts = run_pass(cloud, region, year)
+                    counts = run_sources(cloud, region, year, "all", cooldown_path)
                     cloud.complete_request(
                         request.id, {"region": region, "year": year, "counts": counts}
                     )

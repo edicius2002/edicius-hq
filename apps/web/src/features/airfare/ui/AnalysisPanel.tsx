@@ -453,6 +453,29 @@ export function AnalysisPanel({
       />
     );
 
+  // The chart already renders individual board offers by local departure day.
+  // Keep that provenance intact when the provider has no annual calendar.
+  const dailyCoverage = useMemo(() => {
+    const days = new Set<string>();
+    let newest = '';
+    for (const board of watchedSnapshots) {
+      if (
+        board.origin !== route?.origin ||
+        board.destination !== route?.destination ||
+        board.returnDate !== null ||
+        board.currency !== currency ||
+        !board.offers.some(
+          (offer) => offer.currency === currency && offer.price !== null && offer.price > 0,
+        )
+      ) {
+        continue;
+      }
+      days.add(board.flightDate);
+      if (!newest || Date.parse(board.capturedAt) > Date.parse(newest)) newest = board.capturedAt;
+    }
+    return { count: days.size, newest };
+  }, [watchedSnapshots, route, currency]);
+
   const historyNotice = updatingMonth ? (
     <div
       className={styles.plotNotice}
@@ -510,6 +533,21 @@ export function AnalysisPanel({
           priceMonthSteps
         )}
       </div>
+      {view === 'days' && route && !curveLoading && !departurePending && (
+        <div className={styles.coverage}>
+          {curve ? (
+            <>
+              Latest calendar capture{' '}
+              <time dateTime={curve.capturedAt}>{curve.capturedAt.slice(0, 10)}</time>
+            </>
+          ) : dailyCoverage.count > 0 ? (
+            <>
+              Partial view from daily fares · {dailyCoverage.count} departure dates · latest capture{' '}
+              <time dateTime={dailyCoverage.newest}>{dailyCoverage.newest.slice(0, 10)}</time>
+            </>
+          ) : null}
+        </div>
+      )}
       <div
         id="airfare-chart-plot"
         className={styles.body}

@@ -63,3 +63,120 @@ def test_manual_refresh_rejects_partial_scope(command, monkeypatch):
     with pytest.raises(SystemExit) as caught:
         command.main()
     assert caught.value.code == 2
+
+
+@pytest.mark.parametrize("failed", ["processes", "contracts"])
+def test_core_refresh_keeps_independent_success_and_reports_failure(
+    command, monkeypatch, tmp_path, failed
+):
+    monkeypatch.setenv("SEACE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["seace-collect.py", "--mode", "scheduled", "--scope", "core"])
+    calls, published, finished, failures = [], [], [], []
+
+    async def refresh(region, year, *, publisher, kinds):
+        calls.append(kinds)
+        if failed in kinds:
+            raise RuntimeError("HTTP 403")
+        publisher(kinds[0], [], "2026-12-22T10:00:00-05:00", 1, 0)
+        return {kinds[0]: {"total": 1}}
+
+    cloud = SimpleNamespace(
+        begin_run=lambda *_: len(calls),
+        finish_run=lambda run, counts: finished.append(run),
+        fail_run=lambda run, code: failures.append(run),
+        close=lambda: None,
+    )
+    monkeypatch.setattr(command, "new_collector_cloud", lambda: cloud)
+    monkeypatch.setattr(command, "refresh_region", refresh)
+    monkeypatch.setattr(
+        command,
+        "publish_updates",
+        lambda cloud, region, year, kind, *args: published.append(kind) or 1,
+    )
+    with pytest.raises(ExceptionGroup) as error:
+        command.main()
+    assert "HTTP 403" in str(error.value.exceptions[0])
+    assert calls == [("processes",), ("contracts",)]
+    assert published == [kind for kind in ("processes", "contracts") if kind != failed]
+    assert len(finished) == len(failures) == 1
+    assert finished != failures
+
+
+@pytest.mark.parametrize("busy", [True, False])
+def test_lock_contention_is_visible_and_bounded(command, monkeypatch, capsys, busy):
+    attempts = []
+
+    def flock(*_):
+        attempts.append(1)
+        if busy or len(attempts) == 1:
+            raise BlockingIOError
+
+    ticks = iter((0, 1, 95))
+    monkeypatch.setattr(command.fcntl, "flock", flock)
+    monkeypatch.setattr(
+        command, "time", SimpleNamespace(monotonic=lambda: next(ticks), sleep=lambda _: None)
+    )
+    assert command.acquire(None, "scheduled", "core") is not busy
+    output = capsys.readouterr().out
+    assert len(attempts) == 2
+    assert "waiting=lock_busy" in output
+    assert ("deferred=lock_busy" if busy else "status=resumed") in output
+
+
+def test_manual_partial_failure_still_publishes_contracts(command, monkeypatch, tmp_path):
+    calls = []
+
+    def run(*_, scope):
+        calls.append(scope)
+        if scope == "processes":
+            raise RuntimeError("HTTP 403")
+        return {scope: {}}
+
+    monkeypatch.setattr(command, "run_pass", run)
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "all", tmp_path / "cooldown")
+    assert calls == ["notices", "processes", "contracts"]
+
+
+def test_scheduled_busy_reports_temporary_failure(command, monkeypatch, tmp_path):
+    monkeypatch.setenv("SEACE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["seace-collect.py", "--mode", "scheduled", "--scope", "core"])
+    monkeypatch.setattr(command, "acquire", lambda *_: False)
+    monkeypatch.setattr(command, "new_collector_cloud", lambda: pytest.fail("cloud opened"))
+    assert command.main() == 75
+
+
+@pytest.mark.parametrize(
+    "reason", ["HTTP 403 en busqueda procesos", "HTTP 403 en peticion parcial"]
+)
+def test_process_denial_is_shared_and_does_not_block_other_sources(
+    command, monkeypatch, tmp_path, reason
+):
+    calls = []
+    clock = [1000.9]
+    cooldown = tmp_path / "prod6-cooldown-until"
+
+    def run(cloud, region, year, scope):
+        calls.append(scope)
+        if scope == "processes" and clock[0] < 2000:
+            raise ExceptionGroup("group", [ExceptionGroup("mcp", [RuntimeError(reason)])])
+        return {scope: {"total": 1}}
+
+    monkeypatch.setattr(command, "run_pass", run)
+    monkeypatch.setattr(command, "time", SimpleNamespace(time=lambda: clock[0]))
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "core", cooldown)
+    assert calls == ["processes", "contracts"]
+    assert not cooldown.exists()
+    calls.clear()
+    clock[0] += 21599
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "all", cooldown)
+    assert calls == ["notices", "contracts"]
+    clock[0] += 2
+    assert "processes" in command.run_sources(None, "Arequipa", 2026, "core", cooldown)
+
+
+def test_unrelated_failures_do_not_trigger_process_pause(command):
+    assert not command.process_denied(RuntimeError("HTTP 500 en busqueda procesos"))
+    assert not command.process_denied(RuntimeError("HTTP 403 en contratos"))

@@ -21,6 +21,7 @@
     }
   ],
   "rewrites": [
+    { "source": "/rest/v1/:__data_path*", "destination": "/api/data?__data_path=:__data_path*" },
     { "source": "/api/auth/:path*", "destination": "/api/auth?__auth_path=:path*" },
     { "source": "/api/market/live", "destination": "/api/market/live" },
     { "source": "/api/precios", "destination": "/api/precios" },

@@ -31,7 +31,10 @@ export function NeonPasskeyTrial() {
       if (payload.sub !== session.data.user.id || payload.role !== 'authenticated') {
         throw new Error('jwt_claims_invalid');
       }
-      const dataApiUrl: unknown = import.meta.env.VITE_NEON_DATA_API_URL;
+      const dataApiUrl: unknown =
+        import.meta.env.VITE_PI_GATEWAY_ENABLED === 'true'
+          ? window.location.origin + '/rest/v1'
+          : import.meta.env.VITE_NEON_DATA_API_URL;
       if (typeof dataApiUrl !== 'string' || !dataApiUrl) {
         throw new Error('data_api_missing');
       }

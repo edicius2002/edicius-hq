@@ -216,7 +216,7 @@ def html_rates(source: str, text: str) -> tuple[str, str]:
     return values["buy"], values["sell"]
 
 
-def retry_delay(value: str, now: datetime) -> int:
+def retry_delay(value: str, now: datetime, *, maximum: int = 86400) -> int:
     try:
         seconds = float(value)
     except ValueError:
@@ -226,7 +226,7 @@ def retry_delay(value: str, now: datetime) -> int:
             seconds = 900
     if not isfinite(seconds):
         return 900
-    return ceil(max(60, min(86400, seconds)))
+    return ceil(max(60, min(maximum, seconds)))
 
 
 def fetch(
@@ -298,7 +298,12 @@ def fetch(
                     "rate-limited", retry_delay(retry_after, now), retry_after=retry_after
                 )
             if not 200 <= response.status_code < 300:
-                raise ProviderError("http-error")
+                raise ProviderError(
+                    "http-error",
+                    retry_after=response.headers.get("Retry-After")
+                    if source == "kambista"
+                    else None,
+                )
             body = bytearray()
             for chunk in response.iter_bytes():
                 body.extend(chunk)

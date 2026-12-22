@@ -338,6 +338,40 @@ def test_kambista_forbidden_cooldown_is_visible_without_recounting_failure(
         assert store.status("kambista")["last_error"] is None
 
 
+def test_kambista_outage_counts_521_once_per_attempt(tmp_path, caplog):
+    from app.services.fx.collector import collect_once
+    from app.services.fx.providers import ProviderError
+    from app.services.fx.store import Store
+
+    attempts = []
+
+    def acquire(source, client, now, *args):
+        if source == "kambista":
+            attempts.append(now)
+            raise ProviderError("http-error", status=521)
+        return [observation(source, now)]
+
+    with Store(tmp_path / "fx.sqlite", OWNER) as store:
+        cloud = Cloud()
+
+        def collect(minutes):
+            return collect_once(
+                store,
+                cloud,
+                ["kambista", "securex"],
+                now=NOW + timedelta(minutes=minutes),
+                fetcher=acquire,
+            )
+
+        assert collect(0)["failed"] == 1
+        waiting = collect(1)
+        assert waiting["failed"] == 0 and waiting["deferred"] == 1
+        assert "error=http-error" in caplog.text
+        assert collect(15)["failed"] == 1
+        assert attempts == [NOW, NOW + timedelta(minutes=15)]
+        assert store.status("kambista")["last_success"] is None
+
+
 def test_stale_skipped_source_marks_pass_failed_without_fetching(tmp_path):
     from app.services.fx.collector import collect_once
     from app.services.fx.store import Store
@@ -576,7 +610,6 @@ def test_malformed_source_allows_next_source_and_pending_replay(tmp_path, monkey
 @pytest.mark.parametrize(
     ("source", "interval"),
     (
-        ("kambista", timedelta(minutes=2)),
         ("securex", timedelta(minutes=1)),
         ("bcrp", timedelta(hours=4)),
         ("sbs", timedelta(hours=4)),
@@ -616,7 +649,7 @@ def test_minute_captures_keep_unchanged_heartbeat_and_provider_cooldown(tmp_path
             collect_once(
                 store, Cloud(), list(calls), now=NOW + timedelta(minutes=minute), fetcher=fetcher
             )
-        assert calls == {"securex": 1, "dollarhouse": 11, "kambista": 6}
+        assert calls == {"securex": 1, "dollarhouse": 11, "kambista": 3}
         assert len(store.archive_page()) == 4
         assert store.status("kambista")["last_success"] == NOW + timedelta(minutes=10)
         assert store.status("dollarhouse")["last_success"] == NOW + timedelta(minutes=10)

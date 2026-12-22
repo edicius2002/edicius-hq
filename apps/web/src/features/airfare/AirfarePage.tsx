@@ -616,8 +616,15 @@ export function AirfarePage() {
             priceDays={history.data?.priceDays}
             providerDays={history.data?.providerDays}
             unsoldDays={history.data?.unsoldDays}
-            curve={byStops ? null : (calendar.data?.horizon ?? null)}
-            curveLoading={!byStops && calendar.data === undefined}
+            curve={
+              !byStops &&
+              calendar.data?.origin === selected?.origin &&
+              calendar.data?.destination === selected?.destination &&
+              calendar.data?.horizon?.currency === selected?.currency
+                ? (calendar.data?.horizon ?? null)
+                : null
+            }
+            curveLoading={!byStops && calendar.isPending}
             reference={reference}
             granularity={granularity}
             onGranularityChange={(next) => {

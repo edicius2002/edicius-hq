@@ -13,10 +13,9 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "services" / "api"))
 sys.path.insert(0, str(ROOT / "services" / "seace"))
 
+from app.services.collector_cloud import new_collector_cloud  # noqa: E402
 from incremental import refresh_region, region_name  # noqa: E402
 from publish import publish_updates  # noqa: E402
-
-from app.services.collector_cloud import new_collector_cloud  # noqa: E402
 
 PERU_TIME = timezone(timedelta(hours=-5))
 SCOPES = {
@@ -55,23 +54,55 @@ def run_pass(cloud, region, year, scope="all"):
         raise
 
 
-def run_scheduled(cloud, region, year, scope):
+def run_sources(cloud, region, year, scope, cooldown_path):
     # A denied process search must not prevent the independent contracts API
     # from publishing. Each pass records its own run and advances only its
     # own checkpoint. Preserve the nonzero service exit for partial failures.
-    if scope != "core":
-        return run_pass(cloud, region, year, scope=scope)
     failures = []
     counts = {}
-    for kind in SCOPES["core"]:
+    for kind in SCOPES[scope]:
         try:
+            if kind == "notices" and cooldown_path.exists():
+                remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
+                if remaining > 0:
+                    print(
+                        f"SEACE source=notices deferred=cooldown retry_in={remaining:.0f}s",
+                        flush=True,
+                    )
+                    if scope == "notices":
+                        return {}
+                    raise RuntimeError("Notice provider cooldown active")
+            print(f"SEACE source={kind} status=started", flush=True)
             counts.update(run_pass(cloud, region, year, scope=kind))
+            print(f"SEACE source={kind} status=finished", flush=True)
         except Exception as error:  # noqa: BLE001 - re-raised together after both sources
+            print(f"SEACE source={kind} status=failed", flush=True)
             error.add_note(f"SEACE source: {kind}")
             failures.append(error)
     if failures:
-        raise ExceptionGroup("SEACE scheduled source failures", failures)
+        raise ExceptionGroup("SEACE source failures", failures)
     return counts
+
+
+def acquire(lock, mode, scope):
+    # Only wait for local contention. Never retry a provider error here.
+    deadline = time.monotonic() + (90 if mode == "scheduled" else 0)
+    waiting = False
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            if waiting:
+                print(f"SEACE mode={mode} scope={scope} status=resumed", flush=True)
+            return True
+        except BlockingIOError:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                print(f"SEACE mode={mode} scope={scope} deferred=lock_busy", flush=True)
+                return False
+            if not waiting:
+                print(f"SEACE mode={mode} scope={scope} waiting=lock_busy", flush=True)
+                waiting = True
+            time.sleep(min(2, remaining))
 
 
 def main():
@@ -87,10 +118,8 @@ def main():
     state_dir.mkdir(parents=True, exist_ok=True)
     lock_path = state_dir / "seace.lock"
     with lock_path.open("a+") as lock:
-        try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            return 0  # the next timer tick will retry a queued request
+        if not acquire(lock, args.mode, args.scope):
+            return 75 if args.mode == "scheduled" else 0  # requests remain queued
         cooldown_path = state_dir / "prod6-cooldown-until"
         if args.mode == "scheduled" and args.scope == "notices" and cooldown_path.exists():
             remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
@@ -100,7 +129,7 @@ def main():
         cloud = new_collector_cloud()
         try:
             if args.mode == "scheduled":
-                run_scheduled(cloud, args.region, args.year, args.scope)
+                run_sources(cloud, args.region, args.year, args.scope, cooldown_path)
             else:
                 request = cloud.claim_seace_refresh_request()
                 if request is None:
@@ -110,7 +139,7 @@ def main():
                     year = request.payload.get("year")
                     if not isinstance(region, str):
                         raise TypeError("invalid SEACE request region")
-                    counts = run_pass(cloud, region, year)
+                    counts = run_sources(cloud, region, year, "all", cooldown_path)
                     cloud.complete_request(
                         request.id, {"region": region, "year": year, "counts": counts}
                     )

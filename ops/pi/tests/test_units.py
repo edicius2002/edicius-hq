@@ -29,7 +29,8 @@ def test_seace_notice_and_core_schedule_are_separate() -> None:
     assert "--mode scheduled --scope notices --region Arequipa" in notice_service
     assert "--mode scheduled --scope core --region Arequipa" in core_service
     assert "OnCalendar=*-*-* *:0/5:00" in notice_timer
-    assert "OnCalendar=hourly" in core_timer
+    assert "OnCalendar=*-*-* *:03:00" in core_timer
+    assert "OnBootSec=8min" in core_timer
     assert "SEACE_STATE_DIR=/var/lib/edicius-hq/seace" in notice_service
     assert "ReadWritePaths=/var/lib/edicius-hq/seace" in notice_service
     for script in (INSTALL, VERIFY, PI_ROOT / "deploy-release.sh"):

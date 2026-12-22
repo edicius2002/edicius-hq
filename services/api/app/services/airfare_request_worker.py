@@ -18,7 +18,7 @@ from app.services.airfare_data import AIRFARE_DATA
 from app.services.collector_cloud import CollectorCloud, CollectorRequest
 from app.services.fare_budget import DailyBudget, PassLock, daily_budget
 from app.services.fare_collector import (
-    MAX_BOARD_IN_FLIGHT,
+    DEFAULT_BOARD_IN_FLIGHT,
     REQUEST_GAP_SECONDS,
     CollectionReport,
     FareWatch,
@@ -38,7 +38,7 @@ RECONCILE_SECONDS = 30.0
 IDLE_POLL_SECONDS = 5.0
 PROGRESS_SECONDS = 2.0
 MANUAL_REQUEST_GAP_SECONDS = REQUEST_GAP_SECONDS
-MANUAL_MAX_IN_FLIGHT = MAX_BOARD_IN_FLIGHT
+MANUAL_MAX_IN_FLIGHT = DEFAULT_BOARD_IN_FLIGHT
 MANUAL_MAX_ROUTES = 2
 _IATA = re.compile(r"^[A-Z]{3}$")
 _MONTH = re.compile(r"^[0-9]{4}-(0[1-9]|1[0-2])$")

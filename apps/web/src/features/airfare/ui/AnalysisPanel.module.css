@@ -265,3 +265,9 @@
     font-size: 0.72rem;
   }
 }
+
+.coverage {
+  color: var(--color-muted);
+  font-size: 0.76rem;
+  font-variant-numeric: tabular-nums;
+}

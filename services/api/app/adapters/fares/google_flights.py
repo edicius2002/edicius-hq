@@ -734,6 +734,8 @@ async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchRes
     except httpx.HTTPError as exc:
         raise FareError("unreachable", f"Google Flights could not be reached: {exc}") from exc
 
+    if response.status_code == 403:
+        raise FareError("blocked", "Google Flights refused access")
     if response.status_code == 429:
         raise FareError("rate-limited", "Google Flights is rate limiting this address")
     if response.status_code >= 400:
@@ -1048,6 +1050,8 @@ async def fetch_calendar(client: httpx.AsyncClient, query: CalendarQuery) -> lis
     except httpx.HTTPError as exc:
         raise FareError("unreachable", f"Google Flights could not be reached: {exc}") from exc
 
+    if response.status_code == 403 or response.url.path.rstrip("/") == "/sgsync":
+        raise FareError("blocked", "Google Flights refused calendar access")
     if response.status_code == 429:
         raise FareError("rate-limited", "Google Flights is rate limiting this address")
     if response.status_code >= 400:

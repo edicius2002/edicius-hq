@@ -1016,3 +1016,11 @@ describe('a watch on several months, drawn in one chart', () => {
     expect(frameLabel()).toContain('30/04/2027');
   });
 });
+
+it('keeps the actual daily boards and labels partial coverage without a calendar', () => {
+  render(<Harness curve={null} />);
+  openDeparture();
+  expect(screen.getByText(/Partial view from daily fares/)).toHaveTextContent('31 departure dates');
+  expect(screen.getByText('2026-08-19')).toHaveAttribute('datetime', MONTH[0].capturedAt);
+  expect(screen.getByRole('img')).toHaveAccessibleName(/What each departure/);
+});

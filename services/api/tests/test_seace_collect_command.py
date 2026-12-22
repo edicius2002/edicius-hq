@@ -144,3 +144,37 @@ def test_scheduled_busy_reports_temporary_failure(command, monkeypatch, tmp_path
     monkeypatch.setattr(command, "acquire", lambda *_: False)
     monkeypatch.setattr(command, "new_collector_cloud", lambda: pytest.fail("cloud opened"))
     assert command.main() == 75
+
+
+@pytest.mark.parametrize("reason", ["HTTP 403 en busqueda procesos", "HTTP 403 en peticion parcial"])
+def test_process_denial_is_shared_and_does_not_block_other_sources(
+    command, monkeypatch, tmp_path, reason
+):
+    calls = []
+    clock = [1000.9]
+    cooldown = tmp_path / "prod6-cooldown-until"
+
+    def run(cloud, region, year, scope):
+        calls.append(scope)
+        if scope == "processes" and clock[0] < 2000:
+            raise ExceptionGroup("group", [ExceptionGroup("mcp", [RuntimeError(reason)])])
+        return {scope: {"total": 1}}
+
+    monkeypatch.setattr(command, "run_pass", run)
+    monkeypatch.setattr(command, "time", SimpleNamespace(time=lambda: clock[0]))
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "core", cooldown)
+    assert calls == ["processes", "contracts"]
+    assert not cooldown.exists()
+    calls.clear()
+    clock[0] += 21599
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "all", cooldown)
+    assert calls == ["notices", "contracts"]
+    clock[0] += 2
+    assert "processes" in command.run_sources(None, "Arequipa", 2026, "core", cooldown)
+
+
+def test_unrelated_failures_do_not_trigger_process_pause(command):
+    assert not command.process_denied(RuntimeError("HTTP 500 en busqueda procesos"))
+    assert not command.process_denied(RuntimeError("HTTP 403 en contratos"))

@@ -2,9 +2,8 @@ import json
 from unittest.mock import MagicMock
 from uuid import uuid4
 
-import pytest
-
 import document_audit as audit
+import pytest
 
 
 def test_read_only():

@@ -10,15 +10,11 @@ TABLES = ("finance_documents", "app_documents")
 
 def snapshot(connect, dsn, owner):
     records = {}
-    with connect(
-        dsn, connect_timeout=10, options="-c default_transaction_read_only=on"
-    ) as db:
+    with connect(dsn, connect_timeout=10, options="-c default_transaction_read_only=on") as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
         db.execute("SET LOCAL statement_timeout = '15s'")
         if (
-            db.execute(
-                "SELECT 1 FROM public.edicius_owners WHERE owner_id=%s", (owner,)
-            ).fetchone()
+            db.execute("SELECT 1 FROM public.edicius_owners WHERE owner_id=%s", (owner,)).fetchone()
             is None
         ):
             raise ValueError("Owner missing or inaccessible")
@@ -56,10 +52,7 @@ def compare(pi, neon):
     for table in TABLES:
         left, right = pi[table], neon[table]
         result[table] = dict(
-            Counter(
-                classify(left.get(key), right.get(key))
-                for key in left.keys() | right.keys()
-            )
+            Counter(classify(left.get(key), right.get(key)) for key in left.keys() | right.keys())
         )
     return result
 

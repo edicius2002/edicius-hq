@@ -146,7 +146,9 @@ def test_scheduled_busy_reports_temporary_failure(command, monkeypatch, tmp_path
     assert command.main() == 75
 
 
-@pytest.mark.parametrize("reason", ["HTTP 403 en busqueda procesos", "HTTP 403 en peticion parcial"])
+@pytest.mark.parametrize(
+    "reason", ["HTTP 403 en busqueda procesos", "HTTP 403 en peticion parcial"]
+)
 def test_process_denial_is_shared_and_does_not_block_other_sources(
     command, monkeypatch, tmp_path, reason
 ):

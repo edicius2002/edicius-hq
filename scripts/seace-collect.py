@@ -13,9 +13,10 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "services" / "api"))
 sys.path.insert(0, str(ROOT / "services" / "seace"))
 
-from app.services.collector_cloud import new_collector_cloud  # noqa: E402
 from incremental import refresh_region, region_name  # noqa: E402
 from publish import publish_updates  # noqa: E402
+
+from app.services.collector_cloud import new_collector_cloud  # noqa: E402
 
 PERU_TIME = timezone(timedelta(hours=-5))
 SCOPES = {

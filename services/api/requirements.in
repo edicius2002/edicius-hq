@@ -1,9 +1,9 @@
-fastapi==0.167.0
+fastapi==0.168.3
 # FastAPI 0.165 calls get_logger with positional arguments removed in 1.46.
 opentelemetry-api==1.46.1
 # `UploadFile` for the portable watched-route import is parsed as multipart.
 python-multipart==0.0.34
-uvicorn[standard]==0.55.0
+uvicorn[standard]==0.58.0
 httpx==0.28.1
 mcp==2.3.0
 psycopg[binary]==3.3.10
@@ -19,4 +19,4 @@ pytest==9.2.0
 # carried `# noqa` codes for a linter nobody had installed, which suppressed
 # nothing and told no one.
 ruff==0.17.7
-mypy==2.4.1
+mypy==2.5.0

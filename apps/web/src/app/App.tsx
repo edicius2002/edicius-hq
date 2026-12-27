@@ -3,6 +3,7 @@ import { RouterProvider } from 'react-router-dom';
 import { AppErrorBoundary } from '@/app/layout/AppErrorBoundary';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { createAppBrowserRouter } from '@/app/router/createAppRouter';
+import { markRouteStart } from '@/app/router/pageMetrics';
 import { LoginScreen } from '@/features/auth/LoginScreen';
 import { NeonPasskeyTrial } from '@/features/auth/NeonPasskeyTrial';
 import { PriceAlertsWatcher } from '@/features/investing/PriceAlertsWatcher';
@@ -12,6 +13,9 @@ import { ToastHost } from '@/shared/ui/ToastHost';
 import { PageLoader } from '@/shared/ui/PageLoader';
 
 const router = createAppBrowserRouter();
+if (import.meta.env.VITE_HQ_METRICS === 'true') {
+  router.subscribe(({ location }) => markRouteStart(location.pathname));
+}
 
 export function App() {
   if (window.location.pathname === '/__neon-passkey-trial') {

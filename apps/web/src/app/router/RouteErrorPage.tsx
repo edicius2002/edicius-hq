@@ -4,6 +4,7 @@ import styles from '@/app/layout/ErrorView.module.css';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { PageRecovery } from '@/app/layout/PageRecovery';
 import { canReloadPage } from './pageLoadError';
+import { PageMetrics } from './pageMetrics';
 
 export function RouteErrorPage() {
   const error = useRouteError();
@@ -18,6 +19,7 @@ export function RouteErrorPage() {
 
   return (
     <div className={styles.page} role="alert">
+      {import.meta.env.VITE_HQ_METRICS === 'true' && <PageMetrics failed />}
       <PageHeader title="Route error" subtitle={message} titleId="route-error-title" />
       <p className={`${styles.copy} ${styles.danger}`}>{message}</p>
       <div className={styles.actions}>

@@ -9,6 +9,7 @@ from app.services import fare_pause
 from app.services.fare_budget import RequestLedger, daily_budget
 from app.services.fare_collector import DeadlinePacer, FareWatch, collect, collect_calendars
 from app.services.fare_history import FareHistory
+from app.services.fare_passes import PassTally
 
 
 @pytest.mark.parametrize("concurrency", [1, 2])
@@ -53,6 +54,14 @@ def test_google_verification_holds_next_board_without_retry(tmp_path, concurrenc
     assert not again.results
     assert [reason for _, reason in again.skipped] == ["provider-paused"] * 3
     assert len(starts) == 1
+    tally = PassTally()
+    tally.boards(report)
+    assert (tally.due, tally.sent, tally.failed) == (3, 1, 1)
+    assert tally.cloud_records() == {"seen": 1, "written": 0, "failed": 1}
+    paused_tally = PassTally()
+    paused_tally.boards(again)
+    assert (paused_tally.due, paused_tally.sent, paused_tally.failed) == (3, 0, 0)
+    assert paused_tally.cloud_records() == {"seen": 0, "written": 0, "failed": 0}
 
 
 def test_status_13_stops_calendar_only_and_defers_forced_pass(monkeypatch):

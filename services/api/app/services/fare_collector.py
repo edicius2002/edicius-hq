@@ -292,6 +292,8 @@ class RouteResult:
     error_message: str | None = None
     #: Two valid Google answers agreed that this departure has no itineraries.
     no_offers: bool = False
+    #: Board requests charged to the ledger, including any confirmation.
+    requests: int = 1
 
     @property
     def route(self) -> str:
@@ -553,7 +555,8 @@ async def collect(
             ]
             if declined:
                 logger.warning(
-                    "fare collection stopped on the pass limit: %d of %d departure(s) left",
+                    "fare collection stopped (%s): %d of %d departure(s) left",
+                    stop_reason or "over-budget",
                     len(declined),
                     len(queries),
                 )
@@ -1709,6 +1712,7 @@ async def _collect_confirmed(
         ), None
 
     second, written = await _collect_one(client, query, provider, store)
+    second = replace(second, requests=2)
     if second.error_code != "no-offers":
         return second, written
 
@@ -1717,6 +1721,7 @@ async def _collect_confirmed(
     if incomplete:
         return replace(
             first,
+            requests=2,
             error_code="confirmation-unavailable",
             error_message="An incomplete board cannot confirm an empty search",
         ), None

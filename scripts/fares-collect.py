@@ -616,7 +616,8 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
 
     print(
         f"\n{recorder.tally.due} due, {recorder.tally.written} changed, "
-        f"{recorder.tally.failed} failed, {recorder.tally.skipped.total()} skipped -> {HISTORY.directory}"
+        f"{recorder.tally.failed} failed, {recorder.tally.skipped.total()} skipped, "
+        f"{recorder.tally.attempted} attempted, {recorder.tally.sent} requests -> {HISTORY.directory}"
     )
     # A non-zero exit is what a wrapper or a shell would see, and it is now
     # also written down. This comment used to say the Task Scheduler records the

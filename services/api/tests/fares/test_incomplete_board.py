@@ -11,6 +11,7 @@ from app.adapters.fares.models import FareError
 from app.services.fare_budget import RequestLedger, daily_budget
 from app.services.fare_collector import DeadlinePacer, collect
 from app.services.fare_history import FareHistory
+from app.services.fare_passes import PassTally
 
 
 def page(data):
@@ -71,6 +72,11 @@ def test_only_retry_recognized_incomplete_boards_once(
     assert report.no_offers == 0
     attempts = 1 if expected == "parse-drift" else budget
     assert len(starts) == allowance.spent() == attempts
+    tally = PassTally()
+    tally.boards(report)
+    assert tally.due == 1
+    assert tally.cloud_records()["seen"] == 1
+    assert tally.sent == allowance.spent()
     if attempts == 2:
         assert starts[1] >= 1.0
     assert len(history.read("LIM", "SCL")) == int(expected is None)

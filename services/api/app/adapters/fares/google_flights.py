@@ -78,7 +78,13 @@ _TRIP_ROUND = 1
 _TRIP_ONE_WAY = 2
 _PASSENGER_ADULT = 1
 
-_SCRIPT = re.compile(r'<script class="ds:1"[^>]*>(.*?)</script>', re.DOTALL)
+# Attribute order and quoting can vary. Consume whole quoted attributes before
+# class so data-class and text inside a title cannot identify a board.
+_SCRIPT = re.compile(
+    r"""<script(?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*"""
+    r"""\s+class\s*=\s*(?:"ds:1"|'ds:1')[^>]*>(.*?)</script>""",
+    re.DOTALL,
+)
 
 # The board arrives in two lists, and both of them are the board. `payload[2]`
 # is what the page prints under "Best departing flights"; `payload[3]` is

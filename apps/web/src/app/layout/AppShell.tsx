@@ -2,6 +2,7 @@ import { Suspense } from 'react';
 import { Outlet, useLocation, useMatch } from 'react-router-dom';
 
 import { TopNav } from '@/app/layout/TopNav';
+import { PageMetrics } from '@/app/router/pageMetrics';
 import { PageLoader } from '@/shared/ui/PageLoader';
 
 import styles from './AppShell.module.css';
@@ -22,6 +23,7 @@ export function AppShell() {
       >
         <Suspense key={pathname.split('/')[1]} fallback={<PageLoader />}>
           <Outlet />
+          {import.meta.env.VITE_HQ_METRICS === 'true' && <PageMetrics />}
         </Suspense>
       </main>
     </div>

@@ -92,16 +92,18 @@ from app.services.fare_budget import (
 )
 from app.services.fare_calendar import CALENDAR, CalendarCurve, FareCalendar
 from app.services.fare_history import HISTORY, FareHistory
-from app.services.fare_pause import paused, record_refusal
+from app.services.fare_pause import paused, record_refusal, record_success
 from app.services.fare_schedule import HORIZON_PENDING, due_now, month_dates
 
 logger = logging.getLogger(__name__)
 
 # Scheduled and manual passes use the same minimum between Google starts.
 # The pacer is process-local; the archive lock serializes separate Pi services.
-DEFAULT_REQUEST_GAP_SECONDS = 1.0
-DEFAULT_BOARD_IN_FLIGHT = 2
+DEFAULT_REQUEST_GAP_SECONDS = 2.0
+DEFAULT_BOARD_IN_FLIGHT = 1
 MAX_BOARD_IN_FLIGHT = 16
+DEGRADED_BOARD_ERRORS = {"incomplete-board", "missing-board-data", "upstream-error"}
+DEGRADED_BOARD_LIMIT = 3
 
 
 class DeadlinePacer:
@@ -160,7 +162,7 @@ def _request_gap_seconds() -> float:
     """
     Use one configurable minimum for automatic and manual provider starts.
 
-    The one-second floor prevents an accidental zero or negative override.
+    The two-second floor prevents an accidental zero or negative override.
     """
     raw = os.getenv("FARES_REQUEST_GAP_SECONDS", "").strip()
     if not raw:
@@ -292,6 +294,8 @@ class RouteResult:
     error_message: str | None = None
     #: Two valid Google answers agreed that this departure has no itineraries.
     no_offers: bool = False
+    #: Board requests charged to the ledger, including any confirmation.
+    requests: int = 1
 
     @property
     def route(self) -> str:
@@ -389,7 +393,7 @@ async def collect(
     Fetch every query once and append what came back.
 
     `gap_seconds` is explicit for callers with a separately measured pace and
-    injectable so tests do not sleep. Scheduled and manual callers share 1s by default.
+    injectable so tests do not sleep. Scheduled and manual callers share 2s by default.
 
     **This is the one place a board request is sent, so it is the one place a
     board request is counted.** Every query is written to the day's ledger
@@ -454,9 +458,22 @@ async def collect(
     owned = client is None
     session = client or httpx.AsyncClient(timeout=UPSTREAM_TIMEOUT_SECONDS)
     request_pacer = pacer if pacer is not None else GOOGLE_PACER
+    consecutive_errors = 0
+
+    def observe_board(result: RouteResult) -> None:
+        nonlocal consecutive_errors
+        if result.error_code in DEGRADED_BOARD_ERRORS:
+            consecutive_errors += 1
+            if consecutive_errors == DEGRADED_BOARD_LIMIT:
+                record_refusal("degraded")
+        else:
+            consecutive_errors = 0
+            if result.ok:
+                record_success()
+
     began = perf_counter()
     try:
-        if max_in_flight > 1:
+        if max_in_flight > 1 or request_slots is not None:
             # Pending pacer waiters count against capacity before they reach
             # the ledger. Recheck the ledger under the pacer lock at each start.
             unreserved = 0
@@ -499,9 +516,14 @@ async def collect(
                         )
 
                     result, written = await _collect_confirmed(
-                        session, query, provider, store, reserve_retry
+                        session,
+                        query,
+                        provider,
+                        store,
+                        reserve_retry,
+                        retry_incomplete=consecutive_errors == 0,
                     )
-                    record_refusal(result.error_code)
+                    observe_board(result)
                     if observer is not None:
                         observer.collected(result, written)
                     return result
@@ -553,7 +575,8 @@ async def collect(
             ]
             if declined:
                 logger.warning(
-                    "fare collection stopped on the pass limit: %d of %d departure(s) left",
+                    "fare collection stopped (%s): %d of %d departure(s) left",
+                    stop_reason or "over-budget",
                     len(declined),
                     len(queries),
                 )
@@ -617,9 +640,14 @@ async def collect(
                     kind="board", what=f"{query.route} {query.flight_date}", pass_id=pass_id
                 )
                 result, written = await _collect_confirmed(
-                    session, query, provider, store, partial(reserve_retry, query)
+                    session,
+                    query,
+                    provider,
+                    store,
+                    partial(reserve_retry, query),
+                    retry_incomplete=consecutive_errors == 0,
                 )
-                record_refusal(result.error_code)
+                observe_board(result)
                 results.append(result)
                 if observer is not None:
                     observer.collected(result, written)
@@ -695,6 +723,7 @@ async def collect_due(
     pass_id: str | None = None,
     deadline_seconds: float | None = None,
     max_in_flight: int = 1,
+    batch_size: int | None = None,
 ) -> CollectionReport:
     """
     One pass over only the departures that are actually due.
@@ -831,6 +860,15 @@ async def collect_due(
         # to do at the moment it starts — otherwise the only honest progress figure
         # for the first four minutes is "unknown".
         skipped += [(f"{d.route} {d.flight_date}", d.reason) for d in plan if not d.ready]
+        # The plan is nearest first. Leave the tail untouched in history so it
+        # remains due on the next timer tick, independent of the daily budget.
+        if batch_size is not None:
+            if batch_size < 1:
+                raise ValueError("batch_size must be positive")
+            skipped.extend(
+                (f"{q.route} {q.flight_date}", WINDOW_FULL) for q in queries[batch_size:]
+            )
+            queries = queries[:batch_size]
         if observer is not None:
             observer.planned(polling=len(queries), skipped=skipped)
 
@@ -1339,7 +1377,7 @@ async def _price_window(
                 provider=provider,
             )
         except FareError as error:
-            record_refusal(error.code)
+            record_refusal(error.code, error.retry_after)
             if error.code != "range-refused":
                 return [], requests, error
             refusal = error
@@ -1562,6 +1600,7 @@ async def _collect_one(
     try:
         result = await fetch_search(client, query, provider=provider)
     except FareError as error:
+        record_refusal(error.code, error.retry_after)
         if error.code == "no-offers":
             return outcome(ok=False, error_code=error.code, error_message=error.message), None
         if isinstance(error, SearchRefused) and _nearby_board_available(store, query, looked_at):
@@ -1685,9 +1724,13 @@ async def _collect_confirmed(
     provider: str,
     store: FareHistory,
     reserve_retry: Callable[[float], Awaitable[bool]],
+    *,
+    retry_incomplete: bool,
 ) -> tuple[RouteResult, FareSnapshot | None]:
     first, written = await _collect_one(client, query, provider, store)
     incomplete = first.error_code == "incomplete-board"
+    if incomplete and not retry_incomplete:
+        return first, written
     if not incomplete and first.error_code != "no-offers":
         return first, written
 
@@ -1709,6 +1752,7 @@ async def _collect_confirmed(
         ), None
 
     second, written = await _collect_one(client, query, provider, store)
+    second = replace(second, requests=2)
     if second.error_code != "no-offers":
         return second, written
 
@@ -1717,6 +1761,7 @@ async def _collect_confirmed(
     if incomplete:
         return replace(
             first,
+            requests=2,
             error_code="confirmation-unavailable",
             error_message="An incomplete board cannot confirm an empty search",
         ), None

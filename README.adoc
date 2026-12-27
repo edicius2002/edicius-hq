@@ -25,6 +25,12 @@ npm run api:dev
 
 The API listens at `127.0.0.1:8000` and requires a Better Auth access token for private routes. To run both services in containers, use `docker compose --env-file .env --env-file .env.local up --build`.
 
+== Command line
+
+Run `npm run -s hq -- pages` to list the eleven routes. On Windows, `.\hq.cmd live --pi bodas` opens the live dashboard using your SSH alias. Run `.\hq.cmd probe --watch` to monitor HTTP delivery without database credentials.
+
+See the link:docs/hq-cli.adoc[CLI guide] for owner data, filters, JSON output and optional browser measurements.
+
 == Contributions and reports
 
 Start with a https://github.com/edicius2002/edicius-hq/issues[GitHub issue]. Branch from `main` with `chore/`, `feat/`, `fix/` or `docs/`, use Conventional Commits and write repository and user-facing text in English. Include the reason for the change, the linked issue, the test results and any deployment steps in the PR. Prefer squash merge. Keep credentials, personal exports and local data out of commits.

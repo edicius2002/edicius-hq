@@ -168,6 +168,29 @@ def test_a_pass_spends_its_budget_on_the_nearest_departures_first(tmp_path):
     assert sum(1 for _, reason in report.skipped if reason == "over-budget") == 28
 
 
+def test_scheduled_batch_defers_far_dates_without_spending_them(tmp_path):
+    html = (FIXTURES / "google_flights_lim_scl.html").read_text(encoding="utf-8")
+    history = FareHistory(tmp_path)
+
+    async def run():
+        async with transport(lambda request: httpx.Response(200, text=html)) as client:
+            return await collect_due(
+                [FareWatch("LIM", "SCL", "2026-10")],
+                now=NOW,
+                budget=31,
+                batch_size=2,
+                history=history,
+                client=client,
+                gap_seconds=0,
+            )
+
+    first = asyncio.run(run())
+    second = asyncio.run(run())
+    assert [r.flight_date for r in first.results] == ["2026-10-01", "2026-10-02"]
+    assert sum(reason == "pass-window-full" for _, reason in first.skipped) == 29
+    assert [r.flight_date for r in second.results] == ["2026-10-03", "2026-10-04"]
+
+
 # -------------------------------------------------------- a forced press --
 #
 # `a-press-collects-the-month-it-is-on`, settling 12.212. The cadence stays the

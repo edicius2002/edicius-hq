@@ -58,6 +58,36 @@ def test_offers_come_back_cheapest_first():
     assert offers == sorted(offers, key=lambda o: o.price)
 
 
+@pytest.mark.parametrize(
+    "opening",
+    [
+        '<script nonce="test" class="ds:1">',
+        "<script type='text/javascript' class='ds:1'>",
+        '<script\nclass = "ds:1" nonce="test">',
+    ],
+)
+def test_board_script_attributes_do_not_change_the_itineraries(opening):
+    original = read_fixture("google_flights_lim_scl.html")
+    changed = original.replace('<script class="ds:1">', opening)
+    assert changed != original
+    assert google_flights.extract_payload(changed) == google_flights.extract_payload(original)
+
+
+@pytest.mark.parametrize(
+    "opening",
+    [
+        '<script data-class="ds:1">',
+        '<script nonce="test" class="ds:10">',
+        """<script title=' class="ds:1"' class="other">""",
+    ],
+)
+def test_unrelated_script_attributes_do_not_identify_a_board(opening):
+    original = read_fixture("google_flights_lim_scl.html")
+    with pytest.raises(FareError) as caught:
+        google_flights.extract_payload(original.replace('<script class="ds:1">', opening))
+    assert caught.value.code == "missing-board-data"
+
+
 def test_a_page_without_the_data_block_is_unreadable_not_empty():
     with pytest.raises(FareError) as caught:
         google_flights.extract_payload("<html><body>consent</body></html>")

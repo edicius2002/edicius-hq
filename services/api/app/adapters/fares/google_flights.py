@@ -30,8 +30,10 @@ job to throttle us.
 
 import base64
 import json
+import math
 import re
 from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from itertools import pairwise
 from typing import Any
 
@@ -78,7 +80,13 @@ _TRIP_ROUND = 1
 _TRIP_ONE_WAY = 2
 _PASSENGER_ADULT = 1
 
-_SCRIPT = re.compile(r'<script class="ds:1"[^>]*>(.*?)</script>', re.DOTALL)
+# Attribute order and quoting can vary. Consume whole quoted attributes before
+# class so data-class and text inside a title cannot identify a board.
+_SCRIPT = re.compile(
+    r"""<script(?:\s+[\w:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*"""
+    r"""\s+class\s*=\s*(?:"ds:1"|'ds:1')[^>]*>(.*?)</script>""",
+    re.DOTALL,
+)
 
 # The board arrives in two lists, and both of them are the board. `payload[2]`
 # is what the page prints under "Best departing flights"; `payload[3]` is
@@ -714,6 +722,42 @@ def parse_payload(payload: Any, currency: str) -> list[FareOffer]:
     return sorted(merged, key=_order)
 
 
+def _retry_after(response: httpx.Response) -> int:
+    raw = response.headers.get("retry-after", "").strip()
+    if not raw:
+        return 0
+    try:
+        if raw.isascii() and raw.isdecimal():
+            return min(int(raw), 2**63 - 1)
+        return max(0, math.ceil((parsedate_to_datetime(raw) - datetime.now(UTC)).total_seconds()))
+    except (ValueError, TypeError, OverflowError):
+        return 0
+
+
+def _check_access(response: httpx.Response) -> None:
+    delay = _retry_after(response)
+    if response.status_code == 403:
+        raise FareError("blocked", "Google Flights refused access", retry_after=delay)
+    if response.status_code == 429:
+        raise FareError(
+            "rate-limited", "Google Flights is rate limiting this address", retry_after=delay
+        )
+    if response.status_code >= 400:
+        raise FareError(
+            "upstream-error", f"Google Flights answered {response.status_code}", retry_after=delay
+        )
+    if "consent.google.com" in str(response.url):
+        raise FareError(
+            "blocked",
+            "Google Flights redirected to consent; this address is flagged",
+            retry_after=delay,
+        )
+    if response.url.path.rstrip("/") == "/sgsync":
+        raise FareError(
+            "blocked", "Google Flights requested verification instead of a board", retry_after=delay
+        )
+
+
 async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchResult:
     """
     One request, everything it answered with.
@@ -734,22 +778,14 @@ async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchRes
     except httpx.HTTPError as exc:
         raise FareError("unreachable", f"Google Flights could not be reached: {exc}") from exc
 
-    if response.status_code == 403:
-        raise FareError("blocked", "Google Flights refused access")
-    if response.status_code == 429:
-        raise FareError("rate-limited", "Google Flights is rate limiting this address")
-    if response.status_code >= 400:
-        raise FareError("upstream-error", f"Google Flights answered {response.status_code}")
-    if "consent.google.com" in str(response.url):
-        raise FareError("blocked", "Google Flights redirected to consent; this address is flagged")
-    if response.url.path.rstrip("/") == "/sgsync":
-        raise FareError("blocked", "Google Flights requested verification instead of a board")
+    _check_access(response)
 
     try:
         payload = extract_payload(response.text)
     except FareError as exc:
         if exc.code != "missing-board-data":
             raise
+        drift_samples.keep_structure(exc.code, response.status_code, response.content)
         media_type = response.headers.get("content-type", "").partition(";")[0].strip().lower()
         if media_type not in {
             "text/html",
@@ -768,6 +804,8 @@ async def fetch_search(client: httpx.AsyncClient, query: FareQuery) -> SearchRes
         # The refusal is the right answer; the board behind it is the evidence.
         if exc.code == "parse-drift":
             drift_samples.keep(query, payload)
+        elif exc.code == "incomplete-board":
+            drift_samples.keep_structure(exc.code, response.status_code, response.content, payload)
         raise
     return SearchResult(
         offers=offers,
@@ -1050,13 +1088,6 @@ async def fetch_calendar(client: httpx.AsyncClient, query: CalendarQuery) -> lis
     except httpx.HTTPError as exc:
         raise FareError("unreachable", f"Google Flights could not be reached: {exc}") from exc
 
-    if response.status_code == 403 or response.url.path.rstrip("/") == "/sgsync":
-        raise FareError("blocked", "Google Flights refused calendar access")
-    if response.status_code == 429:
-        raise FareError("rate-limited", "Google Flights is rate limiting this address")
-    if response.status_code >= 400:
-        raise FareError("upstream-error", f"Google Flights answered {response.status_code}")
-    if "consent.google.com" in str(response.url):
-        raise FareError("blocked", "Google Flights redirected to consent; this address is flagged")
+    _check_access(response)
 
     return parse_calendar(_graph_data(_rpc_frames(response.text)))

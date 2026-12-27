@@ -36,6 +36,11 @@ main:has(> .page),
   padding: 6px;
 }
 
+.mapLoading {
+  flex: 1;
+  min-height: 160px;
+}
+
 .top > .routesPanel {
   grid-area: routes;
   display: flex;

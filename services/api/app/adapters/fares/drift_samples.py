@@ -30,6 +30,26 @@ DIRECTORY = "fares-drift"
 KEEP = 20
 
 
+def keep_structure(code: str, status: int, body: bytes, payload: Any = None) -> None:
+    """Save anonymous counters only. Never persist HTML, tokens or search inputs."""
+    try:
+        directory = local_data_dir() / "fares-diagnostics"
+        directory.mkdir(parents=True, exist_ok=True)
+        when = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
+        counts = {
+            "code": code,
+            "status": status,
+            "bytes": len(body),
+            "script_count": body.count(b"<script"),
+            "payload_items": len(payload) if isinstance(payload, list) else None,
+        }
+        (directory / f"{when}.json").write_text(json.dumps(counts), encoding="ascii")
+        for stale in sorted(directory.glob("*.json"))[:-KEEP]:
+            stale.unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not save fare response counters")
+
+
 def keep(
     query: FareQuery,
     payload: Any,

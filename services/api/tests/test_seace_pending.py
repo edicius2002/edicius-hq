@@ -188,7 +188,7 @@ def collector(monkeypatch, tmp_path, session):
         yield None, None
 
     async def empty(*args, **kwargs):
-        return {"records": []}
+        return {"records": [], "complete": True}
 
     async def no_updates(*args, **kwargs):
         return []

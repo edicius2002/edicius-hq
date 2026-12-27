@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   monthOf,
@@ -31,12 +31,22 @@ import {
 import { AnalysisPanel, ANALYSIS_PANEL_ID } from '@/features/airfare/ui/AnalysisPanel';
 import { RouteDetail } from '@/features/airfare/ui/RouteDetail';
 import { RouteList } from '@/features/airfare/ui/RouteList';
-import { RouteMap, type Projection } from '@/features/airfare/ui/RouteMap';
+import type { Projection } from '@/features/airfare/ui/RouteMap';
+import { PageModuleError } from '@/app/router/pageLoadError';
 import type { Airport, FareSnapshot } from '@/shared/api/fares';
 import { Panel } from '@/shared/ui/Panel';
 import { SaveStatus } from '@/shared/ui/SaveStatus';
 
 import styles from './ui/AirfarePage.module.css';
+
+// Loading and indexing the atlas should never hold up the watchlist or prices.
+const RouteMap = lazy(() =>
+  import('@/features/airfare/ui/RouteMap')
+    .then(({ RouteMap }) => ({ default: RouteMap }))
+    .catch((error: unknown) => {
+      throw new PageModuleError(error);
+    }),
+);
 
 // A shared empty map rather than `new Map()` inline: a fresh object every
 // render would make `useMemo` recompute the whole geometry set on every keypress
@@ -578,7 +588,15 @@ export function AirfarePage() {
         </Panel>
 
         <Panel className={styles.mapPanel}>
-          {map}
+          <Suspense
+            fallback={
+              <div role="status" aria-label="Loading map" className={styles.mapLoading}>
+                <Skeleton height="100%" width="100%" />
+              </div>
+            }
+          >
+            {map}
+          </Suspense>
           {flightFocus === 'connection' && stopRoutes.length === 0 && !airports.loading && (
             <p className={styles.note} role="status">
               Stop locations unavailable for this flight.

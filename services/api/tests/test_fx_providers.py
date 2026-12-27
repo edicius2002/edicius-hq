@@ -10,6 +10,28 @@ FIXTURES = Path(__file__).parent / "fixtures" / "fx"
 NOW = datetime(2026, 9, 29, 18, tzinfo=UTC)
 
 
+@pytest.mark.parametrize("status", [404, 503])
+def test_securex_maintenance_is_not_a_quote(status):
+    from app.services.fx.providers import ProviderError, fetch
+
+    def response(request):
+        return httpx.Response(
+            status,
+            headers={"Retry-After": "7200"},
+            text="<title>Ups! estamos en mantenimiento</title>" + "x" * 3000,
+        )
+
+    with (
+        httpx.Client(transport=httpx.MockTransport(response)) as client,
+        pytest.raises(ProviderError) as caught,
+    ):
+        fetch("securex", client, NOW)
+    assert caught.value.code == "maintenance"
+    assert caught.value.status == status
+    assert caught.value.delay == 7200
+    assert caught.value.body_bytes <= 1024
+
+
 @pytest.mark.parametrize(
     "fixture_name",
     [

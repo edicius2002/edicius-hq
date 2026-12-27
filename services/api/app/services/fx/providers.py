@@ -289,7 +289,7 @@ def fetch(
                     "forbidden",
                     21600,
                     retry_after=response.headers.get("Retry-After")
-                    if source == "kambista"
+                    if source == "kambista" or source in REFERENCES
                     else None,
                 )
             if response.status_code == 429:
@@ -297,6 +297,13 @@ def fetch(
                 raise ProviderError(
                     "rate-limited", retry_delay(retry_after, now), retry_after=retry_after
                 )
+            if source == "securex" and status in (404, 503):
+                # A maintenance page can be almost 2 MB. Inspect only its title.
+                prefix = next(response.iter_bytes(chunk_size=1024), b"")
+                body_bytes = len(prefix)
+                if re.search(rb"<title[^>]*>[^<]*mantenimiento", prefix, re.I):
+                    delay = max(3600, retry_delay(response.headers.get("Retry-After", "0"), now))
+                    raise ProviderError("maintenance", delay)
             if not 200 <= response.status_code < 300:
                 raise ProviderError(
                     "http-error",

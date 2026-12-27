@@ -732,6 +732,21 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      record_hq_view: {
+        Args: {
+          p_view: string;
+          p_page: string;
+          p_seq: number;
+          p_visible: boolean;
+          p_frame: number | null;
+          p_ttfb: number | null;
+          p_fcp: number | null;
+          p_requests: number;
+          p_bytes: number;
+          p_errors: number;
+        };
+        Returns: null;
+      };
       read_owner_seace_page: {
         Args: {
           p_region: string;

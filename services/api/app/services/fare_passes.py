@@ -67,6 +67,7 @@ from typing import TYPE_CHECKING
 
 from app.config import SPEND_RETENTION_DAYS, fares_dir
 from app.services.fare_budget import prune_day_files
+from app.services.fare_pause import PROVIDER_PAUSED
 from app.services.fare_schedule import HORIZON_PENDING
 
 if TYPE_CHECKING:  # annotations only — see the module docstring on the import graph
@@ -96,7 +97,7 @@ WINDOW_FULL = "pass-window-full"
 #: is one — is added in one place and cannot be added to the constant list
 #: while being forgotten in the arithmetic. The reason vocabulary itself stays
 #: open by design: nothing downstream has to learn a word to render it.
-WANTED_AND_REFUSED = (OVER_BUDGET, WINDOW_FULL)
+WANTED_AND_REFUSED = (OVER_BUDGET, WINDOW_FULL, PROVIDER_PAUSED)
 
 
 def new_pass_id() -> str:
@@ -127,6 +128,8 @@ class PassTally:
     def __init__(self) -> None:
         #: Units this pass judged due: polled, or wanted and refused by the day.
         self.due = 0
+        #: Work that passed the cadence check but could not start.
+        self.deferred = 0
         #: Requests that actually left. The join with the spend ledger.
         self.sent = 0
         #: Units that came back an error. A refusal is not a skip.
@@ -142,26 +145,27 @@ class PassTally:
         #: `kind` — what the ledger holds is whatever was written on the day.
         self.skipped: Counter[str] = Counter()
 
+    @property
+    def attempted(self) -> int:
+        return self.due - self.deferred
+
     def cloud_records(self) -> dict[str, int]:
-        return {"seen": self.due, "written": self.written, "failed": self.failed}
+        return {"seen": self.attempted, "written": self.written, "failed": self.failed}
 
     def boards(self, report: "CollectionReport") -> None:
         """
-        Fold in one board pass. One request per departure looked at.
+        Count eligible departures once and every request charged to the ledger.
 
         `due` counts what the pass *wanted*, so the reasons that mean "wanted
         and refused" count towards it while the ones that mean "not wanted yet"
-        do not. `over-budget` was the only one of the first kind;
-        `pass-window-full` is the second, and it is the same fact about a
-        different ceiling — a departure this pass meant to poll and ran out of
-        room for. Counting it as not-due would make an overrunning pass look
-        like a quiet one, which is the whole failure this ledger exists to make
-        visible.
+        do not. A provider hold can leave every eligible departure unsent.
         """
         reasons = [reason for _, reason in report.skipped]
         self.skipped.update(reasons)
-        self.due += len(report.results) + sum(reasons.count(r) for r in WANTED_AND_REFUSED)
-        self.sent += len(report.results)
+        deferred = sum(reason in WANTED_AND_REFUSED for reason in reasons)
+        self.deferred += deferred
+        self.due += len(report.results) + deferred
+        self.sent += sum(result.requests for result in report.results)
         self.failed_checks.extend(
             {
                 "kind": "board",
@@ -185,7 +189,10 @@ class PassTally:
         """
         reasons = [reason for _, reason in report.skipped]
         self.skipped.update(reasons)
-        self.due += len(report.results) + reasons.count(OVER_BUDGET)
+        # Calendar holds are checked before cadence, so eligibility is unknown.
+        deferred = reasons.count(OVER_BUDGET)
+        self.deferred += deferred
+        self.due += len(report.results) + deferred
         self.sent += report.requests
         self.failed_checks.extend(
             {"kind": "calendar", "route": result.route, "code": result.error_code or "unknown"}

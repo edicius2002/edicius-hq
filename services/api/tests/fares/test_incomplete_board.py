@@ -11,6 +11,7 @@ from app.adapters.fares.models import FareError
 from app.services.fare_budget import RequestLedger, daily_budget
 from app.services.fare_collector import DeadlinePacer, collect
 from app.services.fare_history import FareHistory
+from app.services.fare_passes import PassTally
 
 
 def page(data):
@@ -71,6 +72,11 @@ def test_only_retry_recognized_incomplete_boards_once(
     assert report.no_offers == 0
     attempts = 1 if expected == "parse-drift" else budget
     assert len(starts) == allowance.spent() == attempts
+    tally = PassTally()
+    tally.boards(report)
+    assert tally.due == 1
+    assert tally.cloud_records()["seen"] == 1
+    assert tally.sent == allowance.spent()
     if attempts == 2:
         assert starts[1] >= 1.0
     assert len(history.read("LIM", "SCL")) == int(expected is None)
@@ -86,3 +92,54 @@ def test_second_unpriced_marker_preserves_the_itinerary_without_inventing_a_pric
     with pytest.raises(FareError) as exc:
         google_flights.parse_payload(payload, "USD")
     assert exc.value.code == "parse-drift"
+
+
+def test_repeated_incomplete_boards_stop_spending_and_defer_the_rest(tmp_path):
+    calls = []
+
+    def handler(request):
+        calls.append(request)
+        return httpx.Response(200, html=page(SHORT))
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await collect(
+                board_queries()[:8],
+                history=FareHistory(tmp_path / "history"),
+                client=client,
+                gap_seconds=0,
+            )
+
+    report = asyncio.run(run())
+    assert len(calls) == 4  # only the first incomplete departure gets a second look
+    assert [r.error_code for r in report.results] == ["incomplete-board"] * 3
+    assert [reason for _, reason in report.skipped] == ["provider-paused"] * 5
+    tally = PassTally()
+    tally.boards(report)
+    assert (tally.sent, tally.failed, tally.deferred) == (4, 3, 5)
+
+
+@pytest.mark.parametrize("html", [page(SHORT), "<html>private contents</html>"])
+def test_bad_board_keeps_only_anonymous_structure(tmp_path, monkeypatch, html):
+    from app.adapters.fares import drift_samples
+
+    monkeypatch.setattr(drift_samples, "local_data_dir", lambda: tmp_path)
+
+    async def run():
+        async with httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, html=html))
+        ) as client:
+            await google_flights.fetch_search(client, board_queries()[0])
+
+    with pytest.raises(FareError):
+        asyncio.run(run())
+    (sample,) = (tmp_path / "fares-diagnostics").glob("*.json")
+    data = json.loads(sample.read_text())
+    assert set(data) == {"code", "status", "bytes", "script_count", "payload_items"}
+    assert data["code"] in {"incomplete-board", "missing-board-data"}
+    assert data["bytes"] == len(html)
+    assert (
+        "LIM" not in sample.name
+        and "private" not in sample.read_text()
+        and "request" not in sample.read_text()
+    )

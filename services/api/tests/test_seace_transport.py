@@ -31,6 +31,128 @@ def server(monkeypatch, tmp_path):
     return module
 
 
+def test_continuation_keeps_active_view_after_landing_cache_expires(server, monkeypatch):
+    session = server.Sesion()
+    session.html_ts = 0
+    session.html = "old landing"
+    session.tab = "procesos"
+    session.tabla = "results"
+    session.campos = {"anio": "2026", "departamento": "AREQUIPA"}
+    session.vs = "active"
+
+    async def landing(*args):
+        pytest.fail("a new landing page would discard the current JSF view")
+
+    async def page(table, first):
+        assert (session.vs, table, first) == ("active", "results", 120)
+        return [["row"]], ""
+
+    monkeypatch.setattr(session, "_get", landing)
+    monkeypatch.setattr(session, "paginar", page)
+    monkeypatch.setattr(server, "mapear_fila", lambda _tab, _row, index: {"index": index})
+
+    async def run():
+        try:
+            rows, _ = await session.buscar_tab("procesos", session.campos, 9, 1)
+            assert rows == [{"index": 120}]
+        finally:
+            await session.close()
+
+    asyncio.run(run())
+
+
+def test_public_search_spaces_requests_without_delaying_slow_calls(server, monkeypatch):
+    session = server.Sesion()
+    waits = []
+
+    async def sleep(seconds):
+        waits.append(seconds)
+
+    async def run():
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(server.asyncio, "sleep", sleep)
+                clock = iter([10.0, 10.25, 11.0, 13.0, 13.0])
+                patch.setattr(server, "time", type("Clock", (), {"monotonic": clock.__next__}))
+                for _ in range(3):
+                    await session.client.event_hooks["request"][0](
+                        httpx.Request("GET", "https://example.org")
+                    )
+        finally:
+            await session.close()
+
+    asyncio.run(run())
+    assert waits == [0.75]
+
+
+@pytest.mark.parametrize("status", [403, 429, 503])
+def test_process_pagination_does_not_restart_search_after_http_rejection(
+    server, monkeypatch, status
+):
+    session = server.Sesion()
+    session.tab = "procesos"
+    session.campos = {"anio": "2026"}
+    session.tabla = "test"
+    calls = []
+
+    async def current(*args):
+        return session
+
+    async def opened():
+        return ""
+
+    async def rejected(*args, **kwargs):
+        calls.append("post")
+        return httpx.Response(status, headers={"Retry-After": "2700"})
+
+    monkeypatch.setattr(server, "obtener_sesion", current)
+    monkeypatch.setattr(session, "abrir", opened)
+    monkeypatch.setattr(session, "post", rejected)
+
+    async def search():
+        try:
+            return await server._tool_buscar("procesos", None, 9, 8, {"anio": "2026"})
+        finally:
+            await session.close()
+
+    result = asyncio.run(search())
+    assert calls == ["post"]
+    assert result["ok"] is False
+    assert result["status"] == status
+    assert result["retry_after"] == 2700
+
+
+def test_process_batch_stops_at_first_denied_navigation(server, monkeypatch):
+    session = server.Sesion()
+    session.tab = "procesos"
+    session.links = [{}]
+    session.total = 3
+    calls = []
+
+    async def page(*args):
+        return [["row"]], "page"
+
+    async def post(*args, **kwargs):
+        calls.append("post")
+        return httpx.Response(403, headers={"Retry-After": "123"})
+
+    monkeypatch.setattr(session, "paginar", page)
+    monkeypatch.setattr(session, "post", post)
+    monkeypatch.setattr(server, "links_ficha", lambda _: [{"btn": "x", "parametros": {}}] * 3)
+
+    async def batch():
+        try:
+            return await session.fichas_batch([0, 1, 2], "completa")
+        finally:
+            await session.close()
+
+    good, missing = asyncio.run(batch())
+    assert not good and calls == ["post"]
+    assert missing[0]["index"] == 0
+    assert missing[0]["status"] == 403
+    assert missing[0]["retry_after"] == 123
+
+
 def test_403_cooldown_skips_queued_requests_and_survives_restart(server, monkeypatch):
     calls = []
 

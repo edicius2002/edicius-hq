@@ -699,8 +699,9 @@ def test_scheduled_scan_runs_without_an_elapsed_time_cutoff(tmp_path, monkeypatc
     script._pass(args, recorder)
 
     assert seen.get("deadline_seconds") is None
-    assert seen["max_in_flight"] == 2
-    assert script.REQUEST_GAP_SECONDS == 1.0
+    assert seen["max_in_flight"] == 1
+    assert seen["batch_size"] == 60
+    assert script.REQUEST_GAP_SECONDS == 2.0
 
 
 @pytest.mark.parametrize(

@@ -39,7 +39,12 @@ test(
       ('${owner}','airfare-routes','{"routes":[{"origin":"LIM","destination":"AQP","months":["2099-01"]}]}',now(),1);
     create table market_quotes(owner_id uuid, symbol text, payload jsonb, fetched_at timestamptz);
     insert into market_quotes values ('${owner}','EXAMPLE','{"price":5,"currency":"USD"}',now());
-    create table fare_month_projections(origin text,destination text,month text,built_at timestamptz);
+    create table fare_month_projections(origin text,destination text,month text,built_at timestamptz,payload jsonb);
+    insert into fare_month_projections values ('LIM','AQP','2099-01',now(),
+      jsonb_build_object('departureChecks',jsonb_build_array(
+        jsonb_build_object('flightDate','2099-01-13','checkedAt',now()-interval '2 hours'),
+        jsonb_build_object('flightDate','2099-01-14','checkedAt',now()-interval '26 hours','lastErrorCode','incomplete-board'),
+        jsonb_build_object('flightDate','2099-01-15','checkedAt',null,'lastErrorCode','missing-board-data'))));
     create table fare_flight_projections(origin text,destination text,month text,offer jsonb,price numeric,present boolean,current_unconfirmed boolean,last_seen_at text);
     insert into fare_flight_projections values ('LIM','AQP','2099-01','{"currency":"USD","departureAt":"2099-01-13"}',120,true,false,'2026-01-01');
     create table seace_sync_state(owner_id uuid,region text,year integer,kind text,fetched_at timestamptz);
@@ -117,6 +122,10 @@ test(
     assert.equal(data.greenlight[0].gross, 45.5);
     assert.equal(data.investing[0].unrealized, 12);
     assert.equal(data.airfare[0].lowest, 120);
+    assert.equal(data.airfare[0].oldest_check_hours, 26);
+    assert.equal(data.airfare[0].stale_days, 1);
+    assert.equal(data.airfare[0].unconfirmed_days, 1);
+    assert.equal(data.airfare[0].failed_days, 2);
     assert.equal(data.seace.length, 4);
     assert.equal(data.seace.find((row) => row.page === 'seace/recent').records, 1);
     assert.equal(data.usage[1].views, 1);

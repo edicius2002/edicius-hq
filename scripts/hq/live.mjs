@@ -23,8 +23,12 @@ function describe(page, rows) {
         count(rows, 'quantity') +
         ' positions'
       );
-    case 'airfare':
-      return count(rows, 'lowest') + '/' + rows.length + ' watches priced';
+    case 'airfare': {
+      const behind = rows.filter(
+        (r) => r.stale_days || r.failed_days || r.unconfirmed_days || r.oldest_check_hours == null,
+      );
+      return count(rows, 'lowest') + '/' + rows.length + ' priced, ' + behind.length + ' to check';
+    }
     case 'sentiment':
       return [first.score, first.classification, first.stale ? '(stale)' : ''].join(' ');
     case 'precios-pe':

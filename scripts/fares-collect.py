@@ -546,6 +546,7 @@ def _pass(args: argparse.Namespace, recorder: PassRecorder) -> int:
                 watches,
                 pass_id=recorder.pass_id,
                 max_in_flight=DEFAULT_BOARD_IN_FLIGHT,
+                batch_size=60,
                 **kwargs,
             )
         )

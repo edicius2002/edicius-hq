@@ -18,11 +18,14 @@ class FareError(Exception):
     that day" look identical from the outside and must not.
     """
 
-    def __init__(self, code: str, message: str, *, route: str | None = None) -> None:
+    def __init__(
+        self, code: str, message: str, *, route: str | None = None, retry_after: int = 0
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
         self.route = route
+        self.retry_after = retry_after
 
 
 class SearchRefused(FareError):

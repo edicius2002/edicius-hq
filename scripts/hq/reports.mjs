@@ -88,7 +88,7 @@ export const reports = {
         and month >= to_char(now() at time zone 'America/Lima','YYYY-MM')
         and ($2::jsonb->>'pair' is null or (r->>'origin')||'-'||(r->>'destination')=$2::jsonb->>'pair')
     )
-    select w.origin,w.destination,w.month,w.currency,flights.*,m.built_at
+    select w.origin,w.destination,w.month,w.currency,flights.*,checks.*,m.built_at
     from watches w left join public.fare_month_projections m using(origin,destination,month)
       cross join lateral (
         select count(f.price)::int as priced_flights, min(f.price) as lowest,
@@ -97,7 +97,18 @@ export const reports = {
         and f.month=w.month and f.present and not f.current_unconfirmed
         and f.offer->>'currency'=w.currency
         and left(f.offer->>'departureAt',10)>=(select to_char(now() at time zone 'America/Lima','YYYY-MM-DD'))
-      ) flights order by w.month,w.origin,w.destination`,
+      ) flights
+      cross join lateral (
+        select floor(extract(epoch from now()-min(confirmed))/3600)::int as oldest_check_hours,
+          count(*) filter(where confirmed < now()-interval '24 hours')::int as stale_days,
+          count(*) filter(where confirmed is null)::int as unconfirmed_days,
+          count(error_code)::int as failed_days
+        from (
+          select (d->>'checkedAt')::timestamptz as confirmed,d->>'lastErrorCode' as error_code
+          from jsonb_array_elements(m.payload->'departureChecks') d
+          where d->>'flightDate'>=to_char(now() at time zone 'America/Lima','YYYY-MM-DD')
+        ) departures
+      ) checks order by w.month,w.origin,w.destination`,
 
   // Same buckets and exclusion keys as read_owner_seace_page, in one pass without loading documents.
   seace: `

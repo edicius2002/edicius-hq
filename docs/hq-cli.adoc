@@ -48,7 +48,7 @@ Until the browser metrics table exists, `live` omits the browser columns and inc
 |finance |Active diagram, account, job and flow counts, balances by asset excluding inactive holdings, and unset amounts
 |greenlight |Gross income, Monday-to-date totals in Lima and latest imported day by currency
 |investing |Saved quotes for the watchlist and portfolio, positions, market value and unrealized gain by symbol
-|airfare |Lowest confirmed projected price and priced flights by watched pair and month from today's Lima date onward
+|airfare |Lowest confirmed projected price and priced flights by watched pair and month from today's Lima date onward. The report includes the age in hours of the oldest confirmed check, days over 24 hours old, days without confirmation and days whose last attempt failed. Counts cover dates present in the projection. Failed days can overlap the other counts. The live view flags watches with any of these conditions or no confirmed check.
 |seace |Counts for recent, all-open, closed and published, with the app's default minor-only filter and exclusions. The default scope is Arequipa in the current Lima year. The dashboard flags each source whose last complete sync is over 24 hours old. See `source_sync` in JSON.
 |sentiment |Latest composite score, classification, stale flag and indicator scores
 |precios-pe |Offer count, read count and last catalog reading

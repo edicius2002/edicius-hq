@@ -414,7 +414,9 @@ class AirfareRequestWorker:
                                 draining = True
                         if not active and not claimed:
                             break
-                        route_slots = MANUAL_MAX_IN_FLIGHT // (len(active) + len(claimed))
+                        # Both route jobs can finish independently. Their shared
+                        # semaphore limits the actual provider requests.
+                        route_slots = max(1, MANUAL_MAX_IN_FLIGHT // (len(active) + len(claimed)))
                         for request in claimed:
                             task = asyncio.create_task(
                                 self._serve_claimed_request(

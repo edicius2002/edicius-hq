@@ -1,0 +1,81 @@
+= Edicius HQ CLI
+
+Use Node.js 22 or later with the repository dependencies installed. On Windows run `.\hq.cmd` from the repository root. On any platform use `npm run -s hq --` or `node scripts/hq.mjs` before the command.
+
+[source,powershell]
+----
+& "D:\Work\edicius-hq\hq.cmd" live --interval 1 --http-interval 15
+----
+
+From the repository root, try the following commands.
+
+[source,powershell]
+----
+.\hq.cmd --help
+.\hq.cmd pages
+.\hq.cmd probe --watch --interval 30
+.\hq.cmd live --pi bodas
+.\hq.cmd live --interval 1
+.\hq.cmd metrics --watch --interval 1
+.\hq.cmd metrics --pi bodas --json
+.\hq.cmd investing --symbol AAPL --pi bodas
+.\hq.cmd airfare --pair LIM-AQP --pi bodas
+.\hq.cmd seace/recent --region Arequipa --year 2026 --pi bodas
+.\hq.cmd collectors --pi bodas
+.\hq.cmd usage finance --minutes 120 --pi bodas
+----
+
+== Pick the source
+
+* `pages` works offline. `probe` sends anonymous GETs to the deployed web origin. Use `--origin http://localhost:5173` to check a local server. It reports status, time to headers, total time and decoded HTML bytes. A 200 confirms delivery of the HTML shell. Authentication, JavaScript and data loading have separate failure modes.
+* For private reports, set `EDICIUS_OWNER_ID` to the registered owner's UUID. The CLI reads the repository's `.env`, then `.env.local`, then process variables in increasing order of precedence. Treat report output as private.
+* For production, set `HQ_PI_HOST` in `.env.local` or pass `--pi HOST` with your existing SSH alias. This requires key-based SSH access and a verified host key. The CLI uses the Pi user's PostgreSQL 18 socket on port 5433 and the database named in `edicius-hq-backup.service`. Check that this backup unit targets the active HQ database. The command sends fixed read-only reports over SSH and leaves credentials on the Pi. Precios PE reads the catalog summary on the Pi's loopback port 8086.
+* Without SSH, configure `HQ_DATABASE_URL` or the existing `DATABASE_URL` for a trusted server-side connection. Use a role with read access to the report tables. The CLI checks the configured owner and runs queries in a read-only transaction. Direct access requires database authorization independent of browser sign-in. Verify the database is current before interpreting results. A legacy Neon connection can be stale. Precios PE expects the catalog or a tunnel at `127.0.0.1:8086` in this mode.
+* `--origin` and `HQ_ORIGIN` affect only HTTP probes. No private reports or credentials go to that URL. An SSH failure never triggers a fallback to a different database.
+
+== Reports
+
+When Tailscale and SSH use different names for the same Pi, set `HQ_PI_HOST=edicius-hq`, `HQ_PI_SSH_ALIAS=bodas` and `HQ_PI_HOST_KEY_ALIAS=bodas.local` in `.env.local`. The CLI connects to the Tailscale name using the SSH profile and verifies the existing key for the original host. Use only a previously verified name for the same device. `HQ_PI_OWNER_ID` overrides the general owner setting for this profile. With this configuration, run `.\hq.cmd live` from the repository root. An unrelated explicit `--pi` target uses its own SSH configuration and the general owner setting.
+
+Until the browser metrics table exists, `live` omits the browser columns and includes an availability notice. In JSON, the usage report has an empty rows array and an `unavailable` message. An explicit `usage` request returns status 1 in this case.
+
+`live` combines the probe, latest data, browser usage and collector runs into one view. Use `live finance` to narrow the page, or `live --count 1 --json` for one detailed snapshot. `metrics` reads all module reports once. A page name alone selects its report.
+
+[cols="1,4",options="header"]
+|===
+|Command |Contents
+|dashboard |Latest USD/PEN observations and spread by source, and X post count over 48 hours
+|finance |Active diagram, account, job and flow counts, balances by asset excluding inactive holdings, and unset amounts
+|greenlight |Gross income, Monday-to-date totals in Lima and latest imported day by currency
+|investing |Saved quotes for the watchlist and portfolio, positions, market value and unrealized gain by symbol
+|airfare |Lowest confirmed projected price and priced flights by watched pair and month from today's Lima date onward
+|seace |Counts for recent, all-open, closed and published, with the app's default minor-only filter and exclusions. The default scope is Arequipa in the current Lima year. The dashboard flags each source whose last complete sync is over 24 hours old. See `source_sync` in JSON.
+|sentiment |Latest composite score, classification, stale flag and indicator scores
+|precios-pe |Offer count, read count and last catalog reading
+|collectors |Latest recorded run per collector with heartbeat, counts and error code
+|usage |Browser metrics per route for views last seen in the requested window
+|===
+
+`live` targets a refresh every two seconds. Other commands with `--watch` default to 30 seconds. Use `--interval 1` for the fastest refresh, `--count` to limit samples or Ctrl+C to stop. Each interval includes the read time. If a read takes longer, the next starts when it finishes. Short watches reuse the SSH sessions after the first connection.
+
+By default `live` checks HTTP at startup and then at most once per 15 seconds. A full check sends eleven requests with up to six in flight. Set `--http-interval 1` to check HTTP on every refresh. The display and `http_age_ms` show time since the probe started. Use `live investing` to watch a single page or `metrics --watch --interval 1` to follow the stored data without probing Vercel.
+
+After the first sample, web probes run in the background. While a check is in progress, the most recent completed results stay visible with `(refreshing)` and `http_pending: true` in JSON. Only one batch runs at a time. The final sample with `--count` waits for any active check.
+
+Pi mode uses Python 3 on the Pi to send PostgreSQL output in one batch. During `live`, the CLI checks PostgreSQL write counters for Finance, Greenlight, Airfare, SEACE and Sentiment. It reuses those reports while counters are unchanged and the previous read started less than five seconds ago. Counters can lag. Reused reports include `cached_ms` in JSON. Other reports refresh each cycle. Use `metrics` to bypass this cache. Polling does not trigger provider collection. The dashboard flags FX observations older than 24 hours, including during market closures.
+
+`--json` emits one JSON object per line. Each result contains a name and either rows or a sanitized error. The command exits with 0 for successful reads, 1 for a failed source or HTTP check in any sample and 2 for invalid arguments. A successfully read collector can itself report a failed run. Use `npm run -s` to keep npm banners out of pipelines.
+
+== Optional browser measurements
+
+. Apply link:../neon/migrations/20261226_hq_page_views.sql[the HQ views migration] to the app database after testing it on a disposable instance. It expects the existing authenticated role, owner registry and `neon_owner_id()` function.
+. Set `VITE_HQ_METRICS=true` for the web build and deploy the rebuilt app. The default is off. To stop recording, rebuild with the flag off.
+. Visit a page while signed in. Run `usage --minutes 60` against that database. The maximum window is seven days. Existing modules and probes work independently of the optional table.
+
+The browser sends an anonymous random view ID within the authenticated owner's scope, an allowed route name, visibility, a sequence number, timings and counters. It sends a sample at the first animation frame after the route commits, every 30 seconds while visible and on visibility changes or cleanup. Final delivery is best effort. A visible view expires from the active count after 75 seconds without a sample. Multiple tabs count separately. Older rows for the owner are cleaned up on the first sample of a new view after seven days of inactivity.
+
+Frame time covers navigation to the first animation frame after the route leaves Suspense. The first document can include time spent signing in. TTFB and first contentful paint apply to document loads only. Resource Timing counts and transfer sizes cover observed requests, excluding the metrics RPC. Cached or cross-origin entries can report zero bytes. Errors include uncaught browser errors, unhandled rejections, route failures and failed React Query reads during the view. Counts are cumulative per view. The report excludes error text, request URLs, search terms and document contents.
+
+== Verification
+
+Run `npm run test:node` and `npm run test -w web -- src/app/router/pageMetrics.test.tsx`. Set `HQ_TEST_POSTGRES=1` and run `node --test scripts/hq/postgres.test.mjs` for the isolated PostgreSQL 17 integration test. It uses Docker with no mounted directories, network or production data.

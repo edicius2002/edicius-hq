@@ -13,6 +13,7 @@ import hmac
 import html as html_mod
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -356,14 +357,29 @@ def mapear_fila(tab: str, cells: list[str], i: int) -> dict:
 
 # -------------------------------------------------------------------- sesion
 
+class SearchHTTPError(RuntimeError):
+    """Carry only the response status and a parsed delay across the MCP boundary."""
+
+    def __init__(self, response: httpx.Response, message: str):
+        super().__init__(message)
+        self.status = response.status_code
+        delay = _retry_after(response.headers.get("Retry-After"))
+        self.retry_after = math.ceil(delay) if delay is not None else None
+
+    def fields(self) -> dict:
+        return {"status": self.status, "retry_after": self.retry_after}
+
+
 class Sesion:
     """Sesion del buscador publico: cliente + pagina + ultima busqueda."""
 
     def __init__(self) -> None:
         self.key = uuid.uuid4().hex[:8]
         self.ts = time.time()
+        self._last_request = None
         self.client = httpx.AsyncClient(timeout=TIMEOUT, headers=HDRS,
-                                        follow_redirects=True)
+                                        follow_redirects=True,
+                                        event_hooks={"request": [self._pace_request]})
         self.sid = ""
         self.vs = ""
         self.html = ""
@@ -378,6 +394,14 @@ class Sesion:
         self.campos: Optional[dict] = None
         self.vista = 0
         self.lock = asyncio.Lock()
+
+    async def _pace_request(self, request: httpx.Request) -> None:
+        """Space requests within the serialized public search, including redirects."""
+        if self._last_request is not None:
+            wait = 1.0 - (time.monotonic() - self._last_request)
+            if wait > 0:
+                await asyncio.sleep(wait)
+        self._last_request = time.monotonic()
 
     async def close(self) -> None:
         try:
@@ -426,7 +450,7 @@ class Sesion:
             return self.html
         r = await self._get(PAGE_BUSCADOR)
         if r.status_code != 200:
-            raise RuntimeError(f"buscador no disponible (HTTP {r.status_code})")
+            raise SearchHTTPError(r, f"buscador no disponible (HTTP {r.status_code})")
         x = r.text
         self.html = x
         self.html_ts = time.time()
@@ -557,7 +581,7 @@ class Sesion:
     async def ajax(self, data: list) -> str:
         r = await self.post(self._url(PAGE_BUSCADOR), urlencode(data))
         if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code} en peticion parcial")
+            raise SearchHTTPError(r, f"HTTP {r.status_code} en peticion parcial")
         x = r.text
         m = re.search(r'<update id="j_id1:javax\.faces\.ViewState:[^"]*">'
                       r'<!\[CDATA\[([^\]]+)\]', x)
@@ -643,7 +667,7 @@ class Sesion:
 
         r = await self.post(self._url(PAGE_BUSCADOR), urlencode(data))
         if r.status_code != 200:
-            raise RuntimeError(f"HTTP {r.status_code} en busqueda {tab}")
+            raise SearchHTTPError(r, f"HTTP {r.status_code} en busqueda {tab}")
         x = r.text
         m = re.search(r'<update id="j_id1:javax\.faces\.ViewState:[^"]*">'
                       r'<!\[CDATA\[([^\]]+)\]', x)
@@ -678,7 +702,10 @@ class Sesion:
         lk_pag: list[dict] = []
         while True:
             try:
-                await self.abrir()
+                # Refreshing the landing page after 60 s replaces the JSF view
+                # used by subsequent pages of a still-active search.
+                if not continuar or not self.vs:
+                    await self.abrir()
                 if continuar and not filtros:
                     filtros = dict(self.campos or {})
                 if continuar:
@@ -707,6 +734,9 @@ class Sesion:
                         lk_pag.extend(links_requerimiento(xpag))
                     first += TAM_PAGINA
                 break
+            except SearchHTTPError:
+                # A refused request is not a lost JSF view. Never replay the search here.
+                raise
             except RuntimeError:
                 if continuar and not intento_salva and self.campos:
                     # la vista del servidor pudo expirar a mitad de la
@@ -803,6 +833,8 @@ class Sesion:
         ref = self._url(PAGE_BUSCADOR)
         r = await self.post(self._url(PAGE_BUSCADOR), urlencode(data),
                             navegacion=True, referer=ref)
+        if r.is_error:
+            raise SearchHTTPError(r, f"HTTP {r.status_code} en navegacion a ficha")
         loc = (r.headers.get("location") or "").replace(
             "http://prod2.seace.gob.pe", "https://prod2.seace.gob.pe")
         if not loc:
@@ -811,7 +843,7 @@ class Sesion:
         url_ficha = re.sub(r";jsessionid=[^?]*", "", url_ficha)
         r2 = await self._get(url_ficha)
         if r2.status_code != 200:
-            raise RuntimeError(f"la ficha no abrio (HTTP {r2.status_code})")
+            raise SearchHTTPError(r2, f"la ficha no abrio (HTTP {r2.status_code})")
         if "Nomenclatura" not in r2.text:
             raise RuntimeError("la ficha llego vacia; re-corre buscar_procesos y usa el nuevo 'ses'")
         self.touch()
@@ -851,7 +883,11 @@ class Sesion:
             for pag in sorted(por_pag):
                 pos0 = pag * TAM_PAGINA
                 pedidos = sorted(por_pag[pag])
-                bloque, xpag = await self.paginar(self.tabla, pos0)
+                try:
+                    bloque, xpag = await self.paginar(self.tabla, pos0)
+                except SearchHTTPError as e:
+                    faltas.extend({"index": i, "motivo": str(e), **e.fields()} for i in pedidos)
+                    return fichas, faltas
                 if not bloque:
                     faltas.extend({"index": i, "motivo": "pagina sin filas (sesion pudo expirar)"} for i in pedidos)
                     continue
@@ -867,6 +903,10 @@ class Sesion:
                         else:
                             x, url = await self._abrir_ficha(i, pos0, xpag)
                             fichas.append({"index": i, "url_ficha": url, **parse_ficha(x)})
+                    except SearchHTTPError as e:
+                        faltas.append({"index": i, "motivo": str(e), **e.fields()})
+                        if e.status in (403, 429) or e.status >= 500 or e.retry_after is not None:
+                            return fichas, faltas
                     except RuntimeError as e:
                         faltas.append({"index": i, "motivo": str(e)})
             return fichas, faltas
@@ -1410,7 +1450,7 @@ def _prod6_valid_payload(phase: str, result: Any) -> bool:
     return True
 
 
-def _prod6_retry_after(value: Optional[str]) -> Optional[float]:
+def _retry_after(value: Optional[str]) -> Optional[float]:
     """Parse delta-seconds or an HTTP date; never log a raw header."""
     if not value:
         return None
@@ -1471,10 +1511,10 @@ async def api6_json(client: httpx.AsyncClient, service: str, path: str,
                     retry_after = _prod6_start_cooldown()
                 elif status == 429:
                     kind = "rate_limited"
-                    retry_after = _prod6_retry_after(response.headers.get("Retry-After"))
+                    retry_after = _retry_after(response.headers.get("Retry-After"))
                 elif 500 <= status < 600:
                     kind = "server_error"
-                    retry_after = _prod6_retry_after(response.headers.get("Retry-After"))
+                    retry_after = _retry_after(response.headers.get("Retry-After"))
                 else:
                     kind = "http_error"
             except httpx.TimeoutException:
@@ -1850,6 +1890,8 @@ async def _tool_buscar(tab: str, ses: Optional[str], pagina: int, paginas: int,
                     "filas": []}
         return {"ok": True, **_cfg(s, tab, pagina, paginas, len(filas)),
                 "filas": filas}
+    except SearchHTTPError as e:
+        return {"ok": False, "error": str(e), **e.fields()}
     except RuntimeError as e:
         msg = str(e)
         out: dict[str, Any] = {"ok": False, "error": msg}

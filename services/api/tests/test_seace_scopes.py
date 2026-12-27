@@ -110,3 +110,82 @@ def test_scope_rejects_unknown_or_empty_sources(sources):
     for selected in ((), ("notices", "unknown")):
         with pytest.raises(ValueError, match="source"):
             asyncio.run(incremental.refresh_region("Arequipa", 2026, kinds=selected))
+
+
+def test_partial_details_publish_only_good_records_without_checkpoint(sources, calls, monkeypatch):
+    from publish import publish_updates
+
+    before = sources[0][0].read_bytes()
+    received = []
+
+    class Cloud:
+        def upsert_seace_records(self, rows):
+            received.extend(rows)
+
+        def upsert_seace_sync_state(self, row):
+            pytest.fail("incomplete checkpoints cannot advance")
+
+    async def incomplete(*args):
+        raise incremental.IncompleteProcesses(
+            [{"code": "AS-1", "published": "02/10/2026", "region": "Arequipa", "entity": "A"}], 1
+        )
+
+    monkeypatch.setattr(incremental, "process_updates", incomplete)
+    with pytest.raises(incremental.IncompleteProcesses, match="1 missing"):
+        asyncio.run(
+            incremental.refresh_region(
+                "Arequipa",
+                2026,
+                kinds=("processes",),
+                publisher=lambda *a, **kw: publish_updates(Cloud(), "Arequipa", 2026, *a, **kw),
+            )
+        )
+    assert [r["payload"]["code"] for r in received] == ["AS-1"]
+    assert sources[0][0].read_bytes() == before
+
+
+@pytest.mark.parametrize("partial", [True, False])
+@pytest.mark.parametrize("fresh", ["neither", "items", "documents", "both"])
+def test_process_publication_keeps_previous_lists_only_when_empty(
+    sources, calls, monkeypatch, partial, fresh
+):
+    path, variable, _ = sources[0]
+    snapshot = incremental.read_snapshot(path)
+    row = {"nomenclatura": "AS-1", "fecha_publicacion": "02/10/2026", "entidad": "A"}
+    prior = refresh.record(row, {}, "Arequipa")
+    prior.update(items=["Old item"], documents=[{"name": "Old PDF", "uuid": "old"}])
+    snapshot["records"] = [prior]
+    incremental.write_snapshot(path, variable, snapshot)
+    before = path.read_bytes()
+    has_items = fresh in ("items", "both")
+    has_documents = fresh in ("documents", "both")
+    detail = {
+        "items": [{"item": "New item"}] if has_items else [],
+        "documentos": [{"documento": "New PDF", "uuid": "new"}] if has_documents else [],
+    }
+    received = []
+
+    async def update(*args):
+        records = [refresh.record(row, detail, "Arequipa")]
+        if partial:
+            raise incremental.IncompleteProcesses(records, 1, status=403)
+        return records
+
+    def publish(kind, rows, *args, advance=True):
+        assert advance is not partial
+        received.extend(rows)
+
+    monkeypatch.setattr(incremental, "process_updates", update)
+    run = incremental.refresh_region("Arequipa", 2026, kinds=("processes",), publisher=publish)
+    if partial:
+        with pytest.raises(incremental.IncompleteProcesses):
+            asyncio.run(run)
+        assert path.read_bytes() == before
+    else:
+        asyncio.run(run)
+        assert incremental.read_snapshot(path)["records"] == received
+    assert len(received) == 1
+    assert received[0]["items"] == (["New item"] if has_items else prior["items"])
+    assert received[0]["documents"] == (
+        [{"name": "New PDF", "uuid": "new"}] if has_documents else prior["documents"]
+    )

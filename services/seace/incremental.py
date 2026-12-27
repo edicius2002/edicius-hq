@@ -85,7 +85,8 @@ def merge(snapshot, region, year, kind, updates, fetched_at):
         else:
             if kind == "processes" and prior.get("source"):
                 row["source"] = prior["source"]
-            if kind == "notices":
+            if kind in ("notices", "processes"):
+                # Missing sections can parse as empty lists even on a successful response.
                 for field in ("items", "documents"):
                     if not row.get(field) and prior.get(field):
                         row[field] = prior[field]
@@ -187,43 +188,49 @@ def potentially_open(row, now):
     return any(value and value > now for value in dates)
 
 
+class IncompleteProcesses(RuntimeError):
+    """Carry only complete records. The next pass must use the old checkpoint."""
+
+    def __init__(self, records, missing, denied=False, *, status=None, retry_after=None):
+        super().__init__(f"SEACE process details incomplete: {len(records)} complete, {missing} missing")
+        self.records = records
+        self.denied = denied or status == 403
+        self.status = 403 if self.denied else status
+        self.retry_after = retry_after
+
+    @classmethod
+    def from_failures(cls, records, expected, failures):
+        statuses = [refresh.http_status(f.get("status"), f.get("motivo")) for f in failures]
+        status = next((s for s in (403, 429, 503) if s in statuses), None)
+        if status is None:
+            status = next((s for s in reversed(statuses) if s is not None), None)
+        delay = max((f["retry_after"] for f in failures if f.get("retry_after") is not None),
+                    default=None)
+        return cls(records, expected - len(records), status=status, retry_after=delay)
+
+
 async def process_updates(session, region, year, previous, existing):
     cutoff = previous - timedelta(days=OVERLAP_DAYS)
     now = datetime.now(refresh.PERU_TIME)
     open_codes = {row.get("code") for row in existing if potentially_open(row, now)}
-    filters = refresh.process_filters(region, year)
-    first = refresh.unpack(await session.call_tool("buscar_procesos", {
-        **filters, "pagina": 1, "paginas": 8,
-    }))
-    rows = first["filas"]
-    page = first["pagina"] + 8
-    while page <= first["paginas"]:
+
+    def reached_cutoff(rows):
         older = any((source_date(row.get("fecha_publicacion")) or now) < cutoff for row in rows[-15:])
         seen = {row.get("nomenclatura") for row in rows}
-        if older and open_codes <= seen:
-            break
-        count = min(8, first["paginas"] - page + 1)
-        result = refresh.unpack(await session.call_tool("buscar_procesos", {
-            **filters, "ses": first["ses"], "pagina": page, "paginas": count,
-        }))
-        if not result["filas"]:
-            raise RuntimeError("SEACE process search ended before all requested pages were received")
-        rows.extend(result["filas"])
-        page += count
+        return older and open_codes <= seen
+
+    ses, _, rows = await refresh.process_search(session, region, year, stop=reached_cutoff)
+    # The parser can report zero when a search page lacks its pagination label.
+    # A valid search that only returned older rows is still allowed to advance.
+    if existing and not rows:
+        raise RuntimeError("Unexpected empty process search for a known SEACE year")
     selected = [row for row in rows if
                 (source_date(row.get("fecha_publicacion")) or now) >= cutoff
                 or row.get("nomenclatura") in open_codes]
-    details = {}
-    for offset in range(0, len(selected), 8):
-        batch = selected[offset:offset + 8]
-        result = refresh.unpack(await session.call_tool("fichas_procesos", {
-            "ses": first["ses"], "indices": [row["index"] for row in batch],
-            "profundidad": "completa",
-        }))
-        details.update((item["index"], item) for item in result.get("fichas", []))
-        if result.get("faltas"):
-            raise RuntimeError("Could not fetch every updated SEACE process detail")
-    return [refresh.record(row, details[row["index"]], region) for row in selected]
+    records, missing = await refresh.process_details(session, ses, selected, region)
+    if missing:
+        raise IncompleteProcesses.from_failures(records, len(selected), missing)
+    return records
 
 
 async def contract_updates(session, region, year, previous):
@@ -261,6 +268,7 @@ async def refresh_region(region, year, full=False, publisher=None,
     if pending is not None:
         pending.seed(region, year, existing["notices"])
     updates = {}
+    partial = None
     params = StdioServerParameters(
         command=sys.executable,
         args=[str(refresh.ROOT / "vendor" / "seace_mcp" / "server.py")],
@@ -272,8 +280,21 @@ async def refresh_region(region, year, full=False, publisher=None,
             updates["notices"] = (await minor_notice_updates(session, region, year, previous["notices"], existing["notices"], pending=pending)
                                   if previous["notices"] and not full else (await refresh.fetch_minor_notices(region, year, with_open_details=True, pending=pending))["records"])
         if "processes" in kinds:
-            updates["processes"] = (await process_updates(session, region, year, previous["processes"], existing["processes"])
-                                    if previous["processes"] and not full else (await refresh.fetch(region, year, 0))["records"])
+            try:
+                if previous["processes"] and not full:
+                    updates["processes"] = await process_updates(
+                        session, region, year, previous["processes"], existing["processes"])
+                else:
+                    result = await refresh.fetch(region, year, 0)
+                    if not result["complete"]:
+                        raise IncompleteProcesses.from_failures(
+                            result["records"], result["searched"], result["missing"])
+                    if existing["processes"] and not result["records"]:
+                        raise RuntimeError("Unexpected empty process search for a known SEACE year")
+                    updates["processes"] = result["records"]
+            except IncompleteProcesses as error:
+                partial = error
+                updates["processes"] = error.records
         if "contracts" in kinds:
             updates["contracts"] = (await contract_updates(session, region, year, previous["contracts"])
                                     if previous["contracts"] and not full else (await refresh.fetch_minor_contracts(region, year))["records"])
@@ -286,12 +307,21 @@ async def refresh_region(region, year, full=False, publisher=None,
             # Publish the same preserved fields as the local merge, including
             # old documents when a later archive request failed.
             rows = [row for row in merged[kind][0]["records"] if record_key(row, kind) in keys]
-            publisher(kind, rows, fetched_at,
-                      merged[kind][1]["total"], merged[kind][1]["added"])
+            if kind == "processes" and partial:
+                if rows:
+                    publisher(kind, rows, fetched_at, merged[kind][1]["total"],
+                              merged[kind][1]["added"], advance=False)
+            else:
+                publisher(kind, rows, fetched_at,
+                          merged[kind][1]["total"], merged[kind][1]["added"])
     for path, variable, kind in selected_sources:
+        if kind == "processes" and partial:
+            continue
         write_snapshot(path, variable, merged[kind][0])
     if publisher is not None and pending is not None:
         pending.acknowledge(region, year)
+    if partial:
+        raise partial
     return {kind: merged[kind][1] for _, _, kind in selected_sources}
 
 

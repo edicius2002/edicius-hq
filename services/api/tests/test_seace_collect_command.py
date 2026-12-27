@@ -91,7 +91,9 @@ def test_core_refresh_keeps_independent_success_and_reports_failure(
     monkeypatch.setattr(
         command,
         "publish_updates",
-        lambda cloud, region, year, kind, *args: published.append(kind) or 1,
+        lambda cloud, region, year, kind, *args, advance: (
+            published.append(kind) or 1 if advance else 0
+        ),
     )
     with pytest.raises(ExceptionGroup) as error:
         command.main()
@@ -169,7 +171,7 @@ def test_process_denial_is_shared_and_does_not_block_other_sources(
     assert calls == ["processes", "contracts"]
     assert not cooldown.exists()
     calls.clear()
-    clock[0] += 21599
+    clock[0] += 1799
     with pytest.raises(ExceptionGroup):
         command.run_sources(None, "Arequipa", 2026, "all", cooldown)
     assert calls == ["notices", "contracts"]
@@ -177,6 +179,103 @@ def test_process_denial_is_shared_and_does_not_block_other_sources(
     assert "processes" in command.run_sources(None, "Arequipa", 2026, "core", cooldown)
 
 
+def test_process_backoff_persists_resets_and_honours_longer_provider_delay(
+    command, monkeypatch, tmp_path
+):
+    clock = [1000]
+    cooldown = tmp_path / "prod6-cooldown-until"
+    hold = tmp_path / "prod2-cooldown-until"
+    error = RuntimeError("HTTP 403 en peticion parcial")
+
+    def run(*args, scope):
+        if error is not None:
+            raise ExceptionGroup("mcp", [error])
+        return {scope: {}}
+
+    monkeypatch.setattr(command, "run_pass", run)
+    monkeypatch.setattr(command, "time", SimpleNamespace(time=lambda: clock[0]))
+    for seconds in (1800, 3600, 7200, 14400, 21600, 21600):
+        with pytest.raises(ExceptionGroup):
+            command.run_sources(None, "Arequipa", 2026, "processes", cooldown)
+        assert int(hold.read_text()) == clock[0] + seconds
+        clock[0] += seconds
+
+    error = None
+    assert command.run_sources(None, "Arequipa", 2026, "processes", cooldown) == {"processes": {}}
+    assert not hold.exists()
+    error = command.IncompleteProcesses([], 1, denied=True)
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "processes", cooldown)
+    assert int(hold.read_text()) == clock[0] + 1800
+    clock[0] += 1800
+    error = RuntimeError("provider busy")
+    error.status = 429
+    error.retry_after = 36000
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "processes", cooldown)
+    assert int(hold.read_text()) == clock[0] + 36000
+
+
+def test_scheduled_defer_skips_only_processes_and_keeps_existing_hold(
+    command, monkeypatch, tmp_path, capsys
+):
+    hold = tmp_path / "prod2-cooldown-until"
+    deadline = str(int(time.time()) + 12345)
+    hold.write_text(deadline)
+    calls = []
+    monkeypatch.setenv("SEACE_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(sys, "argv", ["seace-collect.py", "--mode", "scheduled", "--scope", "core"])
+    monkeypatch.setattr(command, "new_collector_cloud", lambda: SimpleNamespace(close=lambda: None))
+    monkeypatch.setattr(command, "run_pass", lambda *a, scope: calls.append(scope) or {scope: {}})
+    assert command.main() == 0
+    assert calls == ["contracts"]
+    assert "deferred=" in capsys.readouterr().out
+    assert hold.read_text() == deadline
+
+    def fail_contracts(*args, scope):
+        raise RuntimeError("contract failure")
+
+    monkeypatch.setattr(command, "run_pass", fail_contracts)
+    with pytest.raises(ExceptionGroup) as caught:
+        command.main()
+    assert str(caught.value.exceptions[0]) == "contract failure"
+
+
 def test_unrelated_failures_do_not_trigger_process_pause(command):
-    assert not command.process_denied(RuntimeError("HTTP 500 en busqueda procesos"))
-    assert not command.process_denied(RuntimeError("HTTP 403 en contratos"))
+    assert command.process_rejection(command.IncompleteProcesses([], 1, denied=True)) == (403, 0)
+    assert command.process_rejection(command.IncompleteProcesses([], 1)) == (0, 0)
+    assert command.process_rejection(RuntimeError("HTTP 500 en busqueda procesos")) == (0, 0)
+    assert command.process_rejection(RuntimeError("HTTP 403 en contratos")) == (0, 0)
+
+
+def test_group_preserves_longest_provider_wait(command):
+    group = ExceptionGroup(
+        "mcp",
+        [
+            command.IncompleteProcesses([], 2, denied=True, retry_after=300),
+            command.IncompleteProcesses([], 1, status=503, retry_after=9000),
+            RuntimeError("irrelevant"),
+        ],
+    )
+    assert command.process_rejection(group) == (503, 9000)
+
+
+def test_unreadable_step_still_defers_processes_and_runs_contracts(command, monkeypatch, tmp_path):
+    calls = []
+    hold = tmp_path / "prod2-cooldown-until"
+    step = tmp_path / "prod2-cooldown-step"
+    step.write_text("invalid", encoding="ascii")
+
+    def run(*args, scope):
+        calls.append(scope)
+        if scope == "processes":
+            raise command.IncompleteProcesses([], 1, status=429, retry_after=2500)
+        return {scope: {}}
+
+    monkeypatch.setattr(command, "run_pass", run)
+    monkeypatch.setattr(command, "time", SimpleNamespace(time=lambda: 1000))
+    with pytest.raises(ExceptionGroup):
+        command.run_sources(None, "Arequipa", 2026, "core", tmp_path / "prod6-cooldown-until")
+    assert calls == ["processes", "contracts"]
+    assert hold.read_text() == "3500"
+    assert step.read_text() == "1"

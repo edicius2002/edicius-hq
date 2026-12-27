@@ -3,6 +3,7 @@
 import argparse
 import asyncio
 import fcntl
+import math
 import os
 import sys
 import time
@@ -13,12 +14,15 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "services" / "api"))
 sys.path.insert(0, str(ROOT / "services" / "seace"))
 
-from incremental import refresh_region, region_name  # noqa: E402
+from incremental import IncompleteProcesses, refresh_region, region_name  # noqa: E402
 from publish import publish_updates  # noqa: E402
 
 from app.services.collector_cloud import new_collector_cloud  # noqa: E402
 
 PERU_TIME = timezone(timedelta(hours=-5))
+# The normal hourly timer can resume after a single denial. Repeated denials
+# progressively reduce traffic. A longer provider deadline always wins.
+PROCESS_DELAYS = (1800, 3600, 7200, 14400, 21600)
 SCOPES = {
     "all": ("notices", "processes", "contracts"),
     "notices": ("notices",),
@@ -36,9 +40,19 @@ def run_pass(cloud, region, year, scope="all"):
     written = 0
     try:
 
-        def publisher(kind, updates, fetched_at, total, added):
+        def publisher(kind, updates, fetched_at, total, added, *, advance=True):
             nonlocal written
-            written += publish_updates(cloud, region, year, kind, updates, fetched_at, total, added)
+            written += publish_updates(
+                cloud,
+                region,
+                year,
+                kind,
+                updates,
+                fetched_at,
+                total,
+                added,
+                advance=advance,
+            )
 
         counts = asyncio.run(refresh_region(region, year, publisher=publisher, kinds=SCOPES[scope]))
         cloud.finish_run(
@@ -55,35 +69,75 @@ def run_pass(cloud, region, year, scope="all"):
         raise
 
 
-def process_denied(error):
-    # The MCP client wraps the HTTP failure in nested anyio task groups.
+def process_rejection(error):
+    """Extract the longest provider delay through the MCP client's anyio groups."""
     if isinstance(error, BaseExceptionGroup):
-        return any(process_denied(child) for child in error.exceptions)
-    return isinstance(error, RuntimeError) and str(error) in {
-        "HTTP 403 en busqueda procesos",
-        "HTTP 403 en peticion parcial",
-        "buscador no disponible (HTTP 403)",
-    }
+        return max(
+            (process_rejection(child) for child in error.exceptions),
+            key=lambda result: (result[1], result[0] == 403, result[0]),
+        )
+    status = getattr(error, "status", None)
+    if (isinstance(error, IncompleteProcesses) and error.denied) or (
+        isinstance(error, RuntimeError)
+        and str(error)
+        in {
+            "HTTP 403 en busqueda procesos",
+            "HTTP 403 en peticion parcial",
+            "buscador no disponible (HTTP 403)",
+        }
+    ):
+        status = 403
+    retry_after = getattr(error, "retry_after", None) or 0
+    if status in (403, 429, 503) or (status and retry_after > 0):
+        return status, retry_after
+    return 0, 0
 
 
-def run_sources(cloud, region, year, scope, cooldown_path):
+def save_number(path, value):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(str(value), encoding="ascii")
+    tmp.replace(path)
+
+
+def defer_processes(hold, streak, status, retry_after):
+    # Keep the existing integer deadline readable by older installations.
+    try:
+        previous = int(streak.read_text(encoding="ascii")) if streak.exists() else 0
+    except ValueError:
+        # A corrupt counter must not lose the provider deadline or block contracts.
+        print("SEACE source=processes invalid_cooldown_step reset=1", flush=True)
+        previous = 0
+    step = min(max(previous, 0), len(PROCESS_DELAYS) - 1)
+    delay = max(PROCESS_DELAYS[step], retry_after)
+    save_number(hold, math.ceil(time.time() + delay))
+    save_number(streak, step + 1)
+    print(
+        f"SEACE source=processes cooldown={delay}s status_http={status} step={step + 1}",
+        flush=True,
+    )
+
+
+def run_sources(cloud, region, year, scope, cooldown_path, *, scheduled=False):
     # A denied process search must not prevent the independent contracts API
     # from publishing. Each pass records its own run and advances only its
     # own checkpoint. Preserve the nonzero service exit for partial failures.
     failures = []
     counts = {}
     process_hold = cooldown_path.with_name("prod2-cooldown-until")
+    process_streak = cooldown_path.with_name("prod2-cooldown-step")
     for kind in SCOPES[scope]:
         try:
             if kind == "processes" and process_hold.exists():
                 remaining = int(process_hold.read_text(encoding="ascii")) - time.time()
                 if remaining > 0:
                     print(
-                        f"SEACE source=processes deferred=forbidden retry_in={remaining:.0f}s",
+                        f"SEACE source=processes deferred=cooldown retry_in={remaining:.0f}s",
                         flush=True,
                     )
-                    # Leave the last failed run visible. No fictitious new attempt.
-                    failures.append(RuntimeError("Process search waiting after access denial"))
+                    # A scheduled deferral is not another failed HTTP attempt.
+                    # A manual refresh still cannot claim all sources completed.
+                    if not scheduled:
+                        failures.append(RuntimeError("Process search waiting after rejection"))
                     continue
             if kind == "notices" and cooldown_path.exists():
                 remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
@@ -97,15 +151,16 @@ def run_sources(cloud, region, year, scope, cooldown_path):
                     raise RuntimeError("Notice provider cooldown active")
             print(f"SEACE source={kind} status=started", flush=True)
             counts.update(run_pass(cloud, region, year, scope=kind))
+            if kind == "processes":
+                process_hold.unlink(missing_ok=True)
+                process_streak.unlink(missing_ok=True)
             print(f"SEACE source={kind} status=finished", flush=True)
         except Exception as error:  # noqa: BLE001 - re-raised together after both sources
-            if kind == "processes" and process_denied(error):
+            status, retry_after = process_rejection(error) if kind == "processes" else (0, 0)
+            if status:
                 # Same lock and state directory for manual and scheduled refreshes.
                 try:
-                    tmp = process_hold.with_suffix(".tmp")
-                    tmp.write_text(str(int(time.time()) + 21601), encoding="ascii")
-                    tmp.replace(process_hold)
-                    print("SEACE source=processes cooldown=6h reason=forbidden", flush=True)
+                    defer_processes(process_hold, process_streak, status, retry_after)
                 except OSError as storage_error:
                     failures.append(storage_error)
             print(f"SEACE source={kind} status=failed", flush=True)
@@ -156,12 +211,17 @@ def main():
         if args.mode == "scheduled" and args.scope == "notices" and cooldown_path.exists():
             remaining = float(cooldown_path.read_text(encoding="ascii")) - time.time()
             if remaining > 0:
-                print(f"SEACE prod6 cooldown active; retry after {remaining:.0f}s", flush=True)
+                print(
+                    f"SEACE prod6 cooldown active; retry after {remaining:.0f}s",
+                    flush=True,
+                )
                 return 0
         cloud = new_collector_cloud()
         try:
             if args.mode == "scheduled":
-                run_sources(cloud, args.region, args.year, args.scope, cooldown_path)
+                run_sources(
+                    cloud, args.region, args.year, args.scope, cooldown_path, scheduled=True
+                )
             else:
                 request = cloud.claim_seace_refresh_request()
                 if request is None:

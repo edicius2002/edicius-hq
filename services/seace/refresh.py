@@ -15,6 +15,7 @@ from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+from mcp.shared.exceptions import MCPError
 
 ROOT = Path(__file__).resolve().parent
 STATE_DIR = Path(os.environ.get("SEACE_STATE_DIR", str(ROOT / "state")))
@@ -35,14 +36,30 @@ DEPARTMENT_CODES = {
 }
 
 
+def http_status(status, message):
+    """Older MCP servers include the HTTP status only in the error text."""
+    if isinstance(status, int) and 100 <= status <= 599:
+        return status
+    match = re.search(r"\bHTTP\s+(\d{3})\b", message or "", re.I)
+    return int(match[1]) if match else None
+
+
+class ToolError(RuntimeError):
+    def __init__(self, message, status=None, retry_after=None):
+        super().__init__(message)
+        self.status = http_status(status, message)
+        self.retry_after = retry_after
+
+
 def unpack(result):
     if result.is_error:
-        raise RuntimeError("MCP tool failed: " + " ".join(x.text for x in result.content if x.type == "text"))
+        raise ToolError("MCP tool failed: " + " ".join(x.text for x in result.content if x.type == "text"))
     data = result.structured_content
     if data is None:
         data = json.loads(next(x.text for x in result.content if x.type == "text"))
     if not data.get("ok"):
-        raise RuntimeError(data.get("error", "SEACE MCP returned no data"))
+        raise ToolError(data.get("error", "SEACE MCP returned no data"),
+                        data.get("status"), data.get("retry_after"))
     return data
 
 
@@ -588,6 +605,78 @@ def process_filters(region, year):
     return {"anio": str(year), "departamento": region.upper()}
 
 
+async def process_search(session, region, year, *, page_limit=0, stop=None):
+    """Validate each requested window before using its global indices for details."""
+    filters = process_filters(region, year)
+    rows = []
+    page = 1
+    count = min(page_limit or 8, 8)
+    while True:
+        result = unpack(await session.call_tool("buscar_procesos", {
+            **filters, "pagina": page, "paginas": count,
+        }))
+        if page == 1:
+            total = result["total"]
+            size = result.get("tamano_pagina", 15)
+            if size <= 0 or total < 0:
+                raise RuntimeError("Invalid SEACE process search counts")
+            pages = max(1, math.ceil(total / size))
+            last_page = min(pages, page_limit or pages)
+            filters["ses"] = result["ses"]
+        batch = result["filas"]
+        start = (page - 1) * size
+        end = min(total, start + count * size)
+        if (result["pagina"] != page or result["paginas"] != pages
+                or result["total"] != total or result.get("tamano_pagina", size) != size
+                or result["ses"] != filters["ses"] or len(batch) != end - start
+                or any(row.get("index") != start + i for i, row in enumerate(batch))):
+            raise RuntimeError(
+                f"Inconsistent SEACE process search at page {page}: "
+                f"expected {end - start} consecutive rows, received {len(batch)}"
+            )
+        rows.extend(batch)
+        page += count
+        if page > last_page or (stop and stop(rows)):
+            return filters["ses"], total, rows
+        count = min(8, last_page - page + 1)
+
+
+async def process_details(session, ses, rows, region):
+    """Keep earlier successes even when MCP rejects a whole later batch."""
+    records = []
+    missing = []
+    for offset in range(0, len(rows), 8):
+        batch = rows[offset:offset + 8]
+        indices = [row["index"] for row in batch]
+        try:
+            result = unpack(await session.call_tool("fichas_procesos", {
+                "ses": ses, "indices": indices, "profundidad": "completa",
+            }))
+        except (MCPError, RuntimeError, OSError) as exc:
+            missing.append({
+                "index": indices[0], "motivo": f"Batch failed ({type(exc).__name__})",
+                "status": http_status(getattr(exc, "status", None), str(exc)),
+                "retry_after": getattr(exc, "retry_after", None),
+            })
+            break
+        failures = result.get("faltas", [])
+        failed = {item["index"] for item in failures}
+        details = {item["index"]: item for item in result.get("fichas", [])
+                   if item["index"] in indices and item["index"] not in failed}
+        for row in batch:
+            index = row["index"]
+            if index in details:
+                records.append(record(row, details[index], region))
+            elif index not in failed:
+                missing.append({"index": index, "motivo": "Missing detail response"})
+        missing.extend(failures)
+        statuses = [http_status(item.get("status"), item.get("motivo")) for item in failures]
+        if (not details or any(f.get("retry_after") is not None for f in failures)
+                or any(s in (403, 429) or (s and s >= 500) for s in statuses)):
+            break
+    return records, missing
+
+
 async def fetch(region, year, page_limit):
     params = StdioServerParameters(
         command=sys.executable,
@@ -597,45 +686,18 @@ async def fetch(region, year, page_limit):
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
-            filters = process_filters(region, year)
-            first = unpack(await session.call_tool("buscar_procesos", {
-                **filters, "pagina": 1,
-                "paginas": min(page_limit or 8, 8),
-            }))
-            rows = first["filas"]
-            page = first["pagina"] + min(page_limit or 8, 8)
-            page_count = first["paginas"]
-            last_page = min(page_count, page_limit or page_count)
-            while page <= last_page:
-                count = min(8, last_page - page + 1)
-                result = unpack(await session.call_tool("buscar_procesos", {
-                    **filters, "ses": first["ses"], "pagina": page, "paginas": count,
-                }))
-                rows.extend(result["filas"])
-                page += count
-            print(f"Found {first['total']} processes; fetching details for {len(rows)} rows", flush=True)
-            details = {}
-            missing = []
-            for offset in range(0, len(rows), 8):
-                batch = rows[offset:offset + 8]
-                result = unpack(await session.call_tool("fichas_procesos", {
-                    "ses": first["ses"],
-                    "indices": [row["index"] for row in batch],
-                    "profundidad": "completa",
-                }))
-                details.update({item["index"]: item for item in result.get("fichas", [])})
-                missing.extend(result.get("faltas", []))
-                print(f"Details {min(offset + 8, len(rows))}/{len(rows)}", flush=True)
-            records = [record(row, details[row["index"]], region.title()) for row in rows if row["index"] in details]
+            ses, total, rows = await process_search(session, region, year, page_limit=page_limit)
+            print(f"Found {total} processes; fetching details for {len(rows)} rows", flush=True)
+            records, missing = await process_details(session, ses, rows, region.title())
             return {
                 "fetchedAt": datetime.now(PERU_TIME).isoformat(timespec="seconds"),
                 "source": "SEACE 3.0 via seace-mcp",
                 "region": region.title(),
                 "year": year,
-                "searched": first["total"],
+                "searched": total,
                 "fetched": len(rows),
                 "detailed": len(records),
-                "complete": len(rows) >= first["total"] and not missing,
+                "complete": len(records) == total and not missing,
                 "missing": missing,
                 "records": records,
             }
@@ -664,6 +726,8 @@ def main():
             exc = exc.exceptions[0]
         parser.exit(1, f"Refresh failed: {exc}\n")
     if snapshot is not None:
+        if snapshot["missing"]:
+            parser.exit(1, "Incomplete process details. Previous snapshot preserved.\n")
         OUTPUT.write_text("window.SEACE_DATA = " + json.dumps(snapshot, ensure_ascii=False, indent=2) + ";\n", encoding="utf-8")
         print(f"Saved {snapshot['detailed']} notice records to {OUTPUT}", flush=True)
     if minor_snapshot is not None:

@@ -2,13 +2,28 @@
 
 ## Activación
 
-Los rechazos HTTP 403 del buscador de procesos activan una espera local de
-seis horas en `prod2-cooldown-until`. La comparten las tareas manuales y
-programadas bajo el mismo bloqueo. El estado `deferred=forbidden` mantiene
-visible el fallo parcial y evita otra consulta durante la pausa. Los contratos y
-avisos se ejecutan de manera independiente. Tras el vencimiento se usa el
-próximo turno normal. Si persiste el rechazo, consultar el canal oficial del
-OECE sobre el acceso a convocatorias vigentes y los límites permitidos.
+El buscador de procesos comparte la espera entre tareas manuales y programadas.
+Una respuesta HTTP 403, 429 o 503 activa una espera inicial de 30 minutos.
+Si el rechazo se repite, la espera local aumenta a 1, 2, 4 y finalmente 6 horas.
+Un `Retry-After` mayor tiene prioridad, incluso si supera seis horas. La próxima
+consulta se realiza en el siguiente turno normal después del vencimiento. No se
+crea un temporizador adicional. Un ciclo completo de procesos reinicia la espera.
+
+Conservar `prod2-cooldown-until` (fecha límite Unix) y `prod2-cooldown-step`
+(nivel de espera) bajo el bloqueo compartido. Se respetan los vencimientos de
+versiones anteriores. Un intento rechazado falla y se registra con `status_http`.
+Un turno programado con `deferred=cooldown` omite procesos sin registrar otra
+consulta fallida. Comprobar también la última sincronización de procesos en
+`seace_sync_state`. Una solicitud manual incompleta sigue informando un fallo.
+Los contratos y avisos mantienen su programación independiente.
+
+Verificar los archivos activos con `systemctl show -p BindReadOnlyPaths` en
+las tres unidades de recolección. Desplegar juntos `scripts/seace-collect.py`,
+`services/seace/incremental.py`, `refresh.py`, `publish.py` y
+`vendor/seace_mcp/server.py` de la misma versión. Un montaje de una versión
+anterior puede ocultar el contenido del directorio de la publicación.
+Si persiste el rechazo, consultar el canal oficial del OECE sobre el acceso
+a convocatorias vigentes y los límites permitidos.
 
 Probar primero con una copia aislada. Conservar la versión previa del código y del temporizador y comprobar si hay reemplazos con `systemctl cat edicius-seace-scheduled.timer edicius-seace-scheduled.service`. La versión activa debe incluir el nuevo `scripts/seace-collect.py`. Instalar el archivo de temporizador del mismo cambio, recargar systemd y reiniciar solo el temporizador tras finalizar el ciclo en curso.
 

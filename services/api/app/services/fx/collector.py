@@ -152,7 +152,9 @@ def collect_once(
                         int(_MALFORMED_RETRY_EVERY.total_seconds())
                         if fast_retry
                         else retry_delay(
-                            error.retry_after, failure_now, maximum=2**31 if policy else 86400
+                            error.retry_after,
+                            failure_now,
+                            maximum=2**31 if policy or source in REFERENCES else 86400,
                         )
                         if error.retry_after is not None
                         else error.delay
@@ -197,20 +199,19 @@ def collect_once(
             last_success = health["last_success"]
             # Count the rejection on the request that received it. During the
             # mandatory pause keep reporting the gap alongside other fresh rates.
-            if (
-                source == "kambista"
-                and (
-                    paused
-                    or (
-                        health["last_error"]
-                        in {"forbidden", "http-error", "rate-limited", "transport-error"}
-                        and health["next_due"] is not None
-                        and now < health["next_due"]
-                    )
+            waiting = health["next_due"] is not None and now < health["next_due"]
+            error_code = health["last_error"]
+            if source == "kambista":
+                deferred = paused or (
+                    waiting
+                    and error_code in {"forbidden", "http-error", "rate-limited", "transport-error"}
                 )
-                and result["seen"] > 0
-            ):
-                result["deferred"] = 1
+            elif source in REFERENCES:
+                deferred = waiting and error_code in {"forbidden", "rate-limited"}
+            else:
+                deferred = source == "securex" and waiting and error_code == "maintenance"
+            if deferred and result["seen"] > 0:
+                result["deferred"] = result.get("deferred", 0) + 1
                 LOGGER.warning(
                     "FX source %s deferred: last_success=%s next_due=%s error=%s",
                     source,

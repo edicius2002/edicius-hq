@@ -372,6 +372,57 @@ def test_kambista_outage_counts_521_once_per_attempt(tmp_path, caplog):
         assert store.status("kambista")["last_success"] is None
 
 
+def test_securex_maintenance_counts_attempts_and_keeps_old_quote_visible(tmp_path, caplog):
+    import httpx
+
+    from app.services.fx.collector import collect_once
+    from app.services.fx.providers import ProviderError, fetch
+    from app.services.fx.store import Store
+
+    requests = []
+
+    def respond(request):
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(
+                503, text="<title>Mantenimiento</title>", headers={"Retry-After": "7200"}
+            )
+        return httpx.Response(200, json={"estado": True, "result": {"compra": 3.43, "venta": 3.46}})
+
+    def acquire(source, _, now, *_args):
+        if source == "securex":
+            return fetch(source, client, now)
+        if source == "kambista":
+            raise ProviderError("http-error", status=521)
+        return [observation(source, now)]
+
+    path = tmp_path / "fx.sqlite"
+    old = NOW - timedelta(days=1)
+    cloud = Cloud()
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        with Store(path, OWNER) as store:
+            store.save("securex", [observation("securex", old)], NOW, attempted_at=old)
+            sources = ["kambista", "securex", "dollarhouse"]
+            assert collect_once(store, cloud, sources, now=NOW, fetcher=acquire)["failed"] == 2
+        with Store(path, OWNER) as store:
+            shortly = NOW + timedelta(minutes=1)
+            waiting = collect_once(store, cloud, sources, now=shortly, fetcher=acquire)
+            assert waiting["failed"] == 0 and waiting["deferred"] == 2
+            assert "securex deferred" in caplog.text and "error=maintenance" in caplog.text
+            health = store.status("securex")
+            due = NOW + timedelta(hours=2)
+            assert health["next_due"] == due and health["last_success"] == old
+            assert health["consecutive_failures"] == 1
+            assert datetime.fromisoformat(store.latest("securex")["observed_at"]) == old
+            before = due - timedelta(seconds=1)
+            alone = collect_once(store, cloud, ["securex"], now=before, fetcher=acquire)
+            assert alone["failed"] == 1 and alone["seen"] == 0
+            assert len(requests) == 1
+            assert collect_once(store, cloud, ["securex"], now=due, fetcher=acquire)["failed"] == 0
+            assert len(requests) == 2 and store.status("securex")["last_error"] is None
+            assert datetime.fromisoformat(store.latest("securex")["observed_at"]) == due
+
+
 def test_stale_skipped_source_marks_pass_failed_without_fetching(tmp_path):
     from app.services.fx.collector import collect_once
     from app.services.fx.store import Store
@@ -546,6 +597,43 @@ def test_reference_sources_share_one_http_request_per_reconcile(tmp_path, monkey
         result = collect_once(store, cloud, ["bcrp", "sbs"], now=NOW)
     assert result == dict(seen=2, written=2, failed=0)
     assert {r["source"]: r["buy"] for r in cloud.rows.values()} == {"bcrp": "3.41", "sbs": "3.43"}
+
+
+@pytest.mark.parametrize(("status", "error"), [(403, "forbidden"), (429, "rate-limited")])
+def test_shared_reference_pause_is_visible_without_recounting_errors(
+    tmp_path, monkeypatch, status, error
+):
+    import httpx
+
+    from app.services.fx.collector import collect_once
+    from app.services.fx.store import Store
+
+    requests = []
+
+    def respond(request):
+        if request.url.host == "estadisticas.bcrp.gob.pe":
+            requests.append(request)
+            return httpx.Response(status, headers={"Retry-After": "28800"})
+        return httpx.Response(200, json={"estado": True, "result": {"compra": 3.43, "venta": 3.46}})
+
+    original = httpx.Client
+    monkeypatch.setattr(httpx, "Client", lambda: original(transport=httpx.MockTransport(respond)))
+    sources = ["bcrp", "sbs", "securex"]
+    old = NOW - timedelta(hours=4)
+    cloud = Cloud()
+    with Store(tmp_path / "fx.sqlite", OWNER) as store:
+        for source in sources[:2]:
+            store.save(source, [observation(source, old)], NOW, attempted_at=old)
+        assert collect_once(store, cloud, sources, now=NOW)["failed"] == 2
+        waiting = collect_once(store, cloud, sources, now=NOW + timedelta(hours=2))
+        assert waiting["failed"] == 0 and waiting["deferred"] == 2
+        for source in sources[:2]:
+            health = store.status(source)
+            assert health["last_error"] == error and health["last_success"] == old
+            assert health["next_due"] == NOW + timedelta(hours=8)
+        assert len(requests) == 1
+        assert collect_once(store, cloud, sources, now=NOW + timedelta(hours=8))["failed"] == 2
+        assert len(requests) == 2
 
 
 def test_reference_challenge_fails_both_sources_from_one_request(tmp_path, monkeypatch):
